@@ -1,15 +1,14 @@
-# freellm.hasit.in - Community-owned arena for indie AI models
+# ai.hasit.in - Hasit AI: community-owned arena for indie AI models
 User-agent: *
 Allow: /
 
 # Sitemap
-Sitemap: https://freellm.hasit.in/sitemap.xml
+Sitemap: https://ai.hasit.in/sitemap.xml
 
 # Disallow private/admin routes
 Disallow: /admin
 Disallow: /dashboard
 Disallow: /chat
-Disallow: /keys
 Disallow: /earn
 Disallow: /models
 Disallow: /usage

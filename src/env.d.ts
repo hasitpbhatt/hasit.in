@@ -32,8 +32,6 @@ export interface Env {
   ADMIN_EMAIL?: string;
   MAIL_FROM?: string;
   RESEND_API_KEY?: string;
-  GOOGLE_OAUTH_CLIENT_ID?: string;
-  GOOGLE_OAUTH_CLIENT_SECRET?: string;
   PUBLIC_ORIGIN?: string;
   JWT_PRIVATE_KEY: string;
   JWT_PUBLIC_KEY: string;

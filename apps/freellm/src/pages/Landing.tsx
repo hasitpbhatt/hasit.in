@@ -18,16 +18,11 @@ export default function Landing() {
           freellm
         </h1>
         <p className="text-xl text-muted mb-8 max-w-2xl mx-auto leading-relaxed">
-          The community-owned arena for indie AI models. Bring your own key and chat free forever,
-          or spend earned credits on <span className="text-content font-medium">The Pool</span> — models kept
-          alive by contributors. 1 credit = 1 token.
+          The community-owned arena for indie AI models. Sign in with Google and spend earned credits on <span className="text-content font-medium">The Pool</span> — models kept alive by contributors. 1 credit = 1 token.
         </p>
         <div className="flex flex-col sm:flex-row gap-4 justify-center">
           <Link to="/chat" className="btn-primary px-8 py-3 text-sm font-medium">
             Try a free chat →
-          </Link>
-          <Link to="/keys" className="btn-secondary px-8 py-3 text-sm font-medium">
-            Start with Your Key →
           </Link>
           <Link to="/models" className="btn-secondary px-8 py-3 text-sm font-medium">
             Browse The Pool →
@@ -45,102 +40,52 @@ export default function Landing() {
               </div>
             </section>
 
-            {/* Two doors */}
+            {/* The Pool */}
       <section className="border-t border-line bg-surface/30">
         <div className="mx-auto max-w-4xl px-4 py-12">
-          <div className="grid md:grid-cols-2 gap-8">
-            {/* Door 1: BYOK Vault */}
-            <Link to="/keys" className="block group">
-              <Card className="h-full overflow-hidden hover:scale-[1.02] transition-all duration-200 border-2 border-accent/40 bg-surface group-hover:border-accent/60">
-
-                <div className="flex items-center justify-between border-b border-line px-6 py-4">
-                  <h2 className="text-sm font-semibold tracking-wide text-accent uppercase">
-                    Door 1: BYOK Vault
-                  </h2>
-                </div>
-                <div className="p-6">
-                  <p className="text-sm text-muted mb-4">
-                    Bring your own AI endpoints
-                  </p>
-                  <div className="space-y-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 bg-accent rounded-full flex items-center justify-center text-white text-sm">
-                        🔑
-                      </div>
-                      <span className="text-sm text-content">
-                        Connect your own AI endpoints
-                      </span>
+          <Link to="/models" className="block group">
+            <Card className="h-full overflow-hidden hover:scale-[1.02] transition-all duration-200 border-2 border-gain/40 bg-surface group-hover:border-gain/60">
+              <div className="flex items-center justify-between border-b border-line px-6 py-4">
+                <h2 className="text-sm font-semibold tracking-wide text-gain uppercase">
+                  The Pool
+                </h2>
+              </div>
+              <div className="p-6">
+                <p className="text-sm text-muted mb-4">
+                  Browse and use AI models
+                </p>
+                <div className="space-y-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 bg-gain rounded-full flex items-center justify-center text-white text-sm">
+                      🔍
                     </div>
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 bg-accent rounded-full flex items-center justify-center text-white text-sm">
-                        ➕
-                      </div>
-                      <span className="text-sm text-content">
-                        Add manually or in bulk
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 bg-accent rounded-full flex items-center justify-center text-white text-sm">
-                        🔄
-                      </div>
-                      <span className="text-sm text-content">
-                        OAuth connect (Codex, Google, etc.)
-                      </span>
-                    </div>
+                    <span className="text-sm text-content">
+                      Browse AI models in The Pool
+                    </span>
                   </div>
-                  <button className="w-full mt-6 py-3 bg-accent text-white rounded-lg font-medium group-hover:bg-accent-hover transition-colors">
-                    Access Your Vault →
-                  </button>
-                </div>
-              </Card>
-            </Link>
-
-            {/* Door 2: Model Marketplace */}
-            <Link to="/models" className="block group">
-              <Card className="h-full overflow-hidden hover:scale-[1.02] transition-all duration-200 border-2 border-gain/40 bg-surface group-hover:border-gain/60">
-
-                <div className="flex items-center justify-between border-b border-line px-6 py-4">
-                  <h2 className="text-sm font-semibold tracking-wide text-gain uppercase">
-                    Door 2: Model Marketplace
-                  </h2>
-                </div>
-                <div className="p-6">
-                  <p className="text-sm text-muted mb-4">
-                    Browse and use AI models
-                  </p>
-                  <div className="space-y-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 bg-gain rounded-full flex items-center justify-center text-white text-sm">
-                        🔍
-                      </div>
-                      <span className="text-sm text-content">
-                        Browse AI models in The Pool
-                      </span>
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 bg-gain rounded-full flex items-center justify-center text-white text-sm">
+                      💬
                     </div>
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 bg-gain rounded-full flex items-center justify-center text-white text-sm">
-                        💬
-                      </div>
-                      <span className="text-sm text-content">
-                        Chat directly from browser
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 bg-gain rounded-full flex items-center justify-center text-white text-sm">
-                        ⚡
-                      </div>
-                      <span className="text-sm text-content">
-                        Pool billing, failover included
-                      </span>
-                    </div>
+                    <span className="text-sm text-content">
+                      Chat directly from browser
+                    </span>
                   </div>
-                  <button className="w-full mt-6 py-3 bg-gain text-white rounded-lg font-medium group-hover:opacity-90 transition-colors">
-                    Browse Models →
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 bg-gain rounded-full flex items-center justify-center text-white text-sm">
+                      ⚡
+                    </div>
+                    <span className="text-sm text-content">
+                      Pool billing, failover included
+                    </span>
+                  </div>
                 </div>
-              </Card>
-            </Link>
-          </div>
+                <button className="w-full mt-6 py-3 bg-gain text-white rounded-lg font-medium group-hover:opacity-90 transition-colors">
+                  Browse Models →
+                </button>
+              </div>
+            </Card>
+          </Link>
         </div>
       </section>
 
@@ -214,11 +159,10 @@ export default function Landing() {
               </p>
             </div>
             <div className="card p-6 text-center">
-              <div className="text-accent text-2xl mb-3" aria-hidden="true">🔌</div>
-              <h3 className="font-semibold text-content mb-2">Contribute keys</h3>
+              <div className="text-accent text-2xl mb-3" aria-hidden="true">🎮</div>
+              <h3 className="font-semibold text-content mb-2">Play the arcade</h3>
               <p className="text-muted text-sm leading-relaxed">
-                Share your keys with The Pool. You earn when the community uses them — your keys,
-                your terms, your rewards.
+                Earn credits through skill-based games on the arcade page — up to 61,000 credits a day.
               </p>
             </div>
           </div>

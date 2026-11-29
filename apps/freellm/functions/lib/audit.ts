@@ -5,7 +5,6 @@ import { newId } from './crypto'
 import type { Bindings } from './types'
 
 export type AuditAction =
-  | 'vault_reveal'           // admin revealed a user's BYOK key (api_key)
   | 'pool_key_reveal'        // admin revealed a pool upstream key
   | 'model_provider_reveal'  // admin revealed a model provider's pool keys
   | 'user_impersonate'       // admin impersonated a user
@@ -13,7 +12,6 @@ export type AuditAction =
   | 'role_change';           // admin changed user role (future)
 
 export type AuditTargetType =
-  | 'connection'             // freellm_connections row
   | 'upstream_key'           // freellm_upstream_keys row
   | 'upstream_provider'      // freellm_upstream_providers row (all keys revealed)
   | 'model_provider'         // freellm_model_providers row (pool keys revealed)

@@ -3,61 +3,67 @@
         xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://hasit.in/</loc>
-    <lastmod>2026-11-27</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
     <loc>https://trx2.hasit.in/</loc>
-    <lastmod>2026-11-27</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://freellm.hasit.in/</loc>
-    <lastmod>2026-11-27</lastmod>
+    <loc>https://ai.hasit.in/</loc>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://freellm.hasit.in/chat</loc>
-    <lastmod>2026-11-27</lastmod>
+    <loc>https://ai.hasit.in/chat</loc>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://freellm.hasit.in/keys</loc>
-    <lastmod>2026-11-27</lastmod>
+    <loc>https://ai.hasit.in/models</loc>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://freellm.hasit.in/models</loc>
-    <lastmod>2026-11-27</lastmod>
+    <loc>https://ai.hasit.in/providers</loc>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://freellm.hasit.in/settings</loc>
-    <lastmod>2026-11-27</lastmod>
+    <loc>https://ai.hasit.in/developers</loc>
+    <lastmod>2026-11-29</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://ai.hasit.in/earn</loc>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
     <loc>https://fitness.hasit.in/</loc>
-    <lastmod>2026-11-27</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
     <loc>https://quizify.hasit.in/</loc>
-    <lastmod>2026-11-27</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
     <loc>https://blog.hasit.in/</loc>
-    <lastmod>2026-11-27</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>

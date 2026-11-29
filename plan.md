@@ -129,9 +129,10 @@ npm run db:migrate:remote
 | `009_analytics.sql` | `analytics_events` | `core_users` |
 | `010_trx_faucet.sql` | TRX settings, claims, IPs, referrals, pages, locks, `trx_ProxyCheck`, `trx_NH_Log` | None |
 | `011_games_platform.sql` | Prefixed tables used by imported Games Pages handlers | None |
-| `012_freellm_runtime_state.sql` | D1-backed FreeLLM sessions, OAuth state, rate-limit counters | None |
+| `012_freellm_runtime_state.sql` | D1-backed FreeLLM session and rate-limit state | None |
+| `013_freellm_remove_user_credentials.sql` | Deletes personal vault rows and unbinds API tokens | Pool keys and usage history preserved |
 
-FreeLLM's imported current schema is maintained in `apps/freellm/migrations/`; the root `002_freellm.sql` predates it and creates an incompatible `freellm_api_keys` table. Do not apply either schema chain to production until a read-only schema inventory and data-preserving migration plan resolve the conflict. Migration 012 is separate and has not been applied remotely.
+FreeLLM's schema is maintained under `apps/freellm/migrations/` as the historical source; root migrations own the deployed chain. Forward cleanup is `013_freellm_remove_user_credentials.sql`; never edit historical migrations.
 
 Migration 008 was deleted with DevCheap. Migration 010 is idempotent: it uses `CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, and `INSERT OR IGNORE`, so it can safely run against a database where some TRX tables already exist.
 
@@ -339,7 +340,7 @@ A deploy must never be able to mutate the D1 schema, so a normal push to `main` 
 | `www.hasit.in` | Portfolio HTML |
 | `trx.hasit.in` | HTML faucet page (after route-ownership check) |
 | `trx2.hasit.in` | HTML faucet page |
-| `freellm.hasit.in` | FreeLLM SPA; `/api/*` and `/v1/*` use mounted Worker handlers |
+| `ai.hasit.in` | Hasit AI SPA; `/api/*` and `/v1/*` use mounted Worker handlers (`freellm.hasit.in` is a 308 alias) |
 | `fitness.hasit.in` | Fitness static app |
 | `finance.hasit.in` | Finance static app and API |
 | `blog.hasit.in` | `{ "name": "Blog", "status": "coming soon" }` |
@@ -367,7 +368,7 @@ A deploy must never be able to mutate the D1 schema, so a normal push to `main` 
 1. Verify ownership and route availability for `trx.hasit.in` and `blog.hasit.in`.
 2. Reconcile the legacy root FreeLLM schema with the imported upstream migration chain; inspect the actual D1 schema read-only and prepare a data-preserving migration plan before any D1 changes.
 3. Keep Interview on Pages with its planned Pages-local D1/password auth; add a shared Worker API only if an explicit plan specifies one.
-4. Configure the required Worker secrets, including FreeLLM's `ENCRYPTION_KEY`, email/OAuth settings, `ADMIN_PASSWORD` on a fresh database, and `FREELLM_API_KEY` for AI features (Quiz, Finance, Games).
+4. Configure the required Worker secrets, including FreeLLM's `ENCRYPTION_KEY`, `ADMIN_PASSWORD` on a fresh database, and `FREELLM_API_KEY` for AI features (Quiz, Finance, Games).
 5. Review and apply production D1 migrations only after an explicit production change window.
 6. Perform deployment, DNS cutover, and legacy-service retirement only after explicit approval.
 

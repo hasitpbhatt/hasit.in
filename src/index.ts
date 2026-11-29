@@ -7,7 +7,7 @@ import { freellmApp } from './apps/freellm';
 import { fitnessApp } from './apps/fitness';
 import { blogApp } from './apps/blog';
 import { authRoutes } from './lib/auth/routes';
-import { isLocalHostname, resolveAppKey, resolveSpaAssetPaths, type AppKey } from './lib/host-routing';
+import { isLocalHostname, legacyAiHostRedirect, resolveAppKey, resolveSpaAssetPaths, type AppKey } from './lib/host-routing';
 import { securityHeadersMiddleware } from './middleware/security-headers';
 
 type AppEnv = { Bindings: Env };
@@ -55,6 +55,11 @@ app.all('*', async (c) => {
   // Use Host header for routing when available (critical for local dev with custom Host headers)
   const hostHeader = request.headers.get('Host');
   const effectiveHostname = hostHeader ? hostHeader.toLowerCase() : url.hostname.toLowerCase();
+
+  const aiRedirect = legacyAiHostRedirect(url, effectiveHostname, env.ENVIRONMENT);
+  if (aiRedirect) {
+    return new Response(null, { status: 308, headers: { Location: aiRedirect } });
+  }
 
   // Miniflare rewrites the request URL to the first custom_domain route when
   // running locally, so localhost needs an explicit app selector. In

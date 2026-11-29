@@ -14,7 +14,7 @@ const BASE_URL = 'https://hasit.in';
 const SUBDOMAINS = [
   { subdomain: '', name: 'Portfolio', paths: ['/'] },
   { subdomain: 'trx2', name: 'TRX Faucet', paths: ['/'] },
-  { subdomain: 'freellm', name: 'FreeLLM', paths: ['/', '/chat', '/keys', '/models', '/settings'] },
+  { subdomain: 'ai', name: 'Hasit AI', paths: ['/', '/chat', '/models', '/providers', '/developers', '/earn'] },
   { subdomain: 'fitness', name: 'Fitness', paths: ['/'] },
   { subdomain: 'quizify', name: 'Quizify', paths: ['/'] },
   { subdomain: 'blog', name: 'Blog', paths: ['/'] },

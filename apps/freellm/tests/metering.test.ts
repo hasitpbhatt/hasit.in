@@ -167,58 +167,6 @@ test('settle: failed upstream charges nothing', async () => {
   assert.deepEqual(await readBalances(db, userId), { global: 5_000, scoped: 0 })
 })
 
-test('settle: BYOK (free) is recorded but never touches balances or ledger', async () => {
-  const userId = await seedUser(db, { balanceCredits: 5_000, scopedCredits: 100 })
-  const result = await settleRequest(db, {
-    userId,
-    requestId: 'req-byok',
-    model: testModel,
-    providerLabel: 'my-key',
-    settlement: { kind: 'completed', usage: USAGE },
-    latencyMs: 5,
-    usage: USAGE,
-    free: true,
-  })
-  assert.equal(result.creditsCharged, 0)
-  assert.equal(result.source, 'reported')
-  assert.equal(result.status, 'completed')
-
-  const event = await db
-    .prepare('SELECT credits_charged, key_mode FROM freellm_usage_events WHERE request_id = ?')
-    .bind('req-byok')
-    .first<{ credits_charged: number; key_mode: string }>()
-  assert.equal(event?.key_mode, 'byok')
-  assert.equal(event?.credits_charged, 0)
-
-  assert.deepEqual(await readBalances(db, userId), { global: 5_000, scoped: 100 })
-  const ledger = await db.prepare('SELECT COUNT(*) AS n FROM freellm_credit_ledger').first<{ n: number }>()
-  assert.equal(ledger?.n, 0, 'no ledger rows for free requests')
-})
-
-test('settle: BYOK (free) failures are also recorded as BYOK', async () => {
-  const userId = await seedUser(db, { balanceCredits: 5_000, scopedCredits: 100 })
-  const result = await settleRequest(db, {
-    userId,
-    requestId: 'req-byok-failed',
-    model: testModel,
-    providerLabel: 'my-key',
-    settlement: { kind: 'failed', reason: '502 upstream' },
-    latencyMs: 5,
-    free: true,
-  })
-  assert.equal(result.creditsCharged, 0)
-  assert.equal(result.status, 'failed')
-
-  const event = await db
-    .prepare('SELECT credits_charged, key_mode, status FROM freellm_usage_events WHERE request_id = ?')
-    .bind('req-byok-failed')
-    .first<{ credits_charged: number; key_mode: string; status: string }>()
-  assert.equal(event?.key_mode, 'byok')
-  assert.equal(event?.credits_charged, 0)
-  assert.equal(event?.status, 'failed')
-  assert.deepEqual(await readBalances(db, userId), { global: 5_000, scoped: 100 })
-})
-
 // ---------------------------------------------------------------- idempotency
 
 test('settle: retrying the same request_id never double-charges', async () => {
@@ -295,21 +243,6 @@ test('settle: hostile provider usage falls back to flat rate', async () => {
     assert.equal(result.source, 'flat_rate')
     assert.equal(result.creditsCharged, testModel.flat_rate_credits)
   }
-})
-
-test('settle: free aborted stays aborted with zero charge', async () => {
-  const userId = await seedUser(db, { balanceCredits: 5_000 })
-  const result = await settleRequest(db, {
-    userId,
-    requestId: 'req-free-abort',
-    model: testModel,
-    providerLabel: 'byok:key',
-    settlement: { kind: 'aborted', reason: 'client disconnected' },
-    latencyMs: 5,
-    free: true,
-  })
-  assert.equal(result.status, 'aborted')
-  assert.equal(result.creditsCharged, 0)
 })
 
 test('settle: scoped-only never touches global balance', async () => {

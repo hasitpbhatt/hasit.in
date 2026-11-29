@@ -6,7 +6,7 @@ This document provides guidance for AI agents working on the hasit.in codebase.
 
 hasit.in is a unified Cloudflare Worker that serves multiple subdomain applications:
 - **trx.hasit.in** / **trx2.hasit.in** - TRX Faucet (crypto faucet with claims, admin, user pages)
-- **freellm.hasit.in** - FreeLLM (AI chat interface with key vault, models, settings)
+- **ai.hasit.in** - Hasit AI (AI chat interface with shared model pool, models, providers; `freellm.hasit.in` is a 308 alias)
 - **fitness.hasit.in** - Fitness tracker (workouts, food logging, progress, quizzes)
 - **finance.hasit.in** - Finance tools (stock quotes, symbol search)
 - **quiz.hasit.in** - MindVault (interactive quiz platform for learning)
@@ -116,7 +116,7 @@ npm run deploy
 - `GOOGLE_CLIENT_SECRET` - Google OAuth secret
 - `FREELLM_API_KEY` - Default FreeLLM API key (Gemini)
 - `FREELLM_MODEL` - Default model (gemini-2.5-flash)
-- `ENCRYPTION_KEY` - FreeLLM key-vault encryption key
+- `ENCRYPTION_KEY` - FreeLLM admin pool-key encryption key
 - `RESEND_API_KEY` - FreeLLM email verification
 
 ## Common Patterns

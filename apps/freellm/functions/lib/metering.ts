@@ -108,9 +108,8 @@ export type Settlement =
 /**
  * Settles a request: writes the usage event, moves the credits (scoped
  * first), releases the hold, and returns what was charged. Idempotent —
- * a retry with the same request_id returns the original result untouched.
- * When free=true (BYOK mode): charge=0, no balance/ledger/grant changes,
- * key_mode='byok' in freellm_usage_events.
+ * a retry with the same request_id returns the original result
+ * untouched.
  */
 export async function settleRequest(
   db: D1Database,
@@ -123,13 +122,11 @@ export async function settleRequest(
     latencyMs: number
     battleId?: string
     usage?: Usage | null
-    free?: boolean
     /** Minimum charge for an aborted request (vision input already consumed). */
     abortedMinCharge?: number
   },
 ): Promise<{ creditsCharged: number; source: 'reported' | 'flat_rate'; status: string; balance: { global: number; scoped: number }; alreadySettled: boolean }> {
-  const { userId, requestId, model, settlement, latencyMs, usage, free } = params
-  const isFree = free === true
+  const { userId, requestId, model, settlement, latencyMs, usage } = params
 
   const existing = await db
     .prepare('SELECT credits_charged, source, status FROM freellm_usage_events WHERE request_id = ?')
@@ -161,17 +158,9 @@ export async function settleRequest(
   let status: 'completed' | 'aborted' | 'failed'
   let charge: number
 
-  if (isFree) {
-    status = settlement.kind === 'failed' ? 'failed' : settlement.kind === 'aborted' ? 'aborted' : 'completed'
-    const clean = sanitizeUsage(usage ?? null)
-    source = clean ? 'reported' : 'flat_rate'
-    inputTokens = clean?.input ?? null
-    outputTokens = clean?.output ?? null
-    totalTokens = clean?.total ?? null
-    charge = 0
-  } else if (settlement.kind === 'completed') {
+  if (settlement.kind === 'completed') {
     status = 'completed'
-    const clean = sanitizeUsage(settlement.usage)
+    const clean = sanitizeUsage(settlement.usage ?? usage)
     if (clean) {
       source = 'reported'
       inputTokens = clean.input
@@ -203,7 +192,7 @@ export async function settleRequest(
   const scopedAvailable = grant?.credits ?? 0
   // Scoped-only aliases (luna-class): global balance can never pay here, so a
   // caller without this alias's tokens cannot burn its provider quota.
-  const scopedOnly = model.scoped_only === 1 && !isFree
+  const scopedOnly = model.scoped_only === 1
   const fromScoped = Math.min(scopedAvailable, charge)
   const fromGlobal = scopedOnly ? 0 : charge - fromScoped
 
@@ -224,7 +213,7 @@ export async function settleRequest(
   // outstanding reserve.
   const timestamp = Date.now()
 
-  if (!isFree && fromGlobal > 0) {
+  if (fromGlobal > 0) {
     const debit = await db
       .prepare(
         `UPDATE freellm_users SET balance_credits = balance_credits - ?, updated_at = ?
@@ -240,7 +229,7 @@ export async function settleRequest(
     }
   }
 
-  if (!isFree && fromScoped > 0) {
+  if (fromScoped > 0) {
     const grantDebit = await db
       .prepare(
         `UPDATE freellm_model_credit_grants SET credits = credits - ?, updated_at = ?
@@ -254,7 +243,6 @@ export async function settleRequest(
     }
   }
 
-  const keyMode = isFree ? 'byok' : 'pool'
   const statements = [
     db
       .prepare(
@@ -275,7 +263,7 @@ export async function settleRequest(
         totalTokens,
         charge,
         status,
-        keyMode,
+        'pool',
         latencyMs,
         params.battleId ?? null,
         timestamp,
@@ -292,7 +280,7 @@ export async function settleRequest(
     ).bind(inputTokens ?? 0, outputTokens ?? 0, totalTokens ?? 0, model.slug),
   ]
 
-  if (!isFree && fromGlobal > 0) {
+  if (fromGlobal > 0) {
     statements.push(
       db
         .prepare(
@@ -323,7 +311,7 @@ export async function settleRequest(
     // gate debit made above and replay the original instead of throwing
     // UNIQUE (and instead of double-charging the user).
     if (err instanceof Error && err.message.includes('UNIQUE constraint failed: freellm_usage_events.request_id')) {
-      if (!isFree && fromGlobal > 0) {
+      if (fromGlobal > 0) {
         await db
           .prepare('UPDATE freellm_users SET balance_credits = balance_credits + ?, updated_at = ? WHERE id = ?')
           .bind(fromGlobal, Date.now(), userId)

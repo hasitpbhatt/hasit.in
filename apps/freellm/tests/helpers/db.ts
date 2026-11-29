@@ -11,10 +11,10 @@ import { join } from 'node:path'
 import { Miniflare } from 'miniflare'
 import type { D1Database } from '@cloudflare/workers-types'
 
-// Compiled to CommonJS for `node --test` into build-test/tests/helpers/, so
-// three levels up is the project root. Using __dirname keeps this identical
+// Compiled to CommonJS into build-test/apps/freellm/tests/helpers/, so five
+// levels up lands back at apps/freellm. Using __dirname keeps this identical
 // whether the file runs from source or from the compiled output.
-const migrationsDir = join(__dirname, '..', '..', '..', 'migrations')
+const migrationsDir = join(__dirname, '..', '..', '..', '..', '..', 'migrations')
 
 /**
  * Boots a miniflare instance with an isolated D1 database pre-loaded with the

@@ -17,6 +17,7 @@ export type AppKey =
 const SUBDOMAIN_APPS: Record<string, AppKey> = {
   trx: 'trx',
   trx2: 'trx',
+  ai: 'freellm',
   freellm: 'freellm',
   fitness: 'fitness',
   blog: 'blog',
@@ -24,6 +25,42 @@ const SUBDOMAIN_APPS: Record<string, AppKey> = {
 };
 
 const ROOT_DOMAIN = 'hasit.in';
+
+export const AI_CANONICAL_HOST = 'ai.hasit.in';
+export const AI_LEGACY_HOST = 'freellm.hasit.in';
+
+/**
+ * Canonicalise the old FreeLLM host in production. `308` preserves method and
+ * body, so API clients keep working after the rename. Development keeps the
+ * legacy host bound so local smoke tests can address it directly.
+ */
+export function legacyAiHostRedirect(
+  url: URL,
+  hostname: string,
+  environment: string | undefined
+): string | null {
+  const h = hostname.toLowerCase().replace(/:\d+$/, '');
+  if (environment === 'development' || h !== AI_LEGACY_HOST) return null;
+
+  const target = new URL(url.toString());
+  target.protocol = 'https:';
+  target.host = AI_CANONICAL_HOST;
+  return target.toString();
+}
+
+/**
+ * Production sends the old FreeLLM hostname to the canonical Hasit AI host.
+ * Local dev keeps the legacy host usable so existing dev flows and smoke
+ * checks can exercise the mounted app without following a cross-origin 308.
+ */
+export function resolveAiRedirectHost(
+  hostname: string,
+  environment: string | undefined
+): string | null {
+  const h = hostname.toLowerCase().replace(/:\d+$/, '');
+  if (h !== AI_LEGACY_HOST || environment === 'development') return null;
+  return AI_CANONICAL_HOST;
+}
 
 // Build output is staged under a private prefix. Clean browser URLs are
 // rewritten to these paths by the Worker so /apps/... is never public.

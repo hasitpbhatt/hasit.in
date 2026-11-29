@@ -1,5 +1,5 @@
 // Live connectivity probe for any OpenAI-compatible endpoint — used by admin
-// config tests and BYOK key validation.
+// config tests only.
 
 import { SLOW_THRESHOLD_MS } from './providers'
 import { assertSafeBaseUrl } from './validate'

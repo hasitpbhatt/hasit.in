@@ -40,7 +40,7 @@ export default function ReferralLanding() {
   const pageTitle = referrer
     ? `Join @${referrer.username} on freellm — Free AI chat + earn credits`
     : 'Join freellm — Free AI chat + earn credits'
-  const pageDesc = 'Free AI models, daily check-in rewards, arcade games, and referral bonuses. Bring your own keys — always free.'
+  const pageDesc = 'Free AI models on The Pool, daily check-in rewards, arcade games, and referral bonuses.'
   const pageImage = '/og-referral.svg'
 
   return (
@@ -66,7 +66,7 @@ export default function ReferralLanding() {
               <path d="M16 24l6 6 12-12" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>
             </svg>
             <h1 className="text-2xl font-bold">Free AI chat + earn credits</h1>
-            <p className="mt-2 text-muted">Bring your own keys — always free</p>
+            <p className="mt-2 text-muted">Free AI chat on The Pool</p>
           </div>
 
           {referrer && (
@@ -87,7 +87,7 @@ export default function ReferralLanding() {
             <ul className="text-left space-y-3 text-sm" role="list">
               <li className="flex items-center gap-2">
                 <span className="shrink-0 text-gain" aria-hidden="true">✓</span>
-                <span>Bring your own API keys — always free</span>
+                <span>Chat on The Pool — 1 credit = 1 token</span>
               </li>
               <li className="flex items-center gap-2">
                 <span className="shrink-0 text-gain" aria-hidden="true">✓</span>

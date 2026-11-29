@@ -43,6 +43,7 @@ const HOST_APPS = {
   'www.hasit.in': '',
   'trx.hasit.in': 'trx',
   'trx2.hasit.in': 'trx',
+  'ai.hasit.in': 'freellm',
   'freellm.hasit.in': 'freellm',
   'blog.hasit.in': 'blog',
   'auth.hasit.in': 'auth',
@@ -131,7 +132,7 @@ const SUBDOMAINS = [
   ['hasit.in', 'portfolio'],
   ['trx.hasit.in', 'trx-faucet'],
   ['trx2.hasit.in', 'trx-faucet'],
-  ['freellm.hasit.in', 'freellm'],
+  ['ai.hasit.in', 'freellm'],
   ['blog.hasit.in', 'blog'],
 ];
 
@@ -152,8 +153,8 @@ await check('GET /health on auth.hasit.in -> auth service', async () => {
 // SPA deep links must resolve at clean subdomain URLs, including dynamic
 // client-side routes. Otherwise the app shell loads but React renders nothing.
 for (const path of ['/', '/chat', '/r/test123']) {
-  await check(`GET ${path} on freellm.hasit.in serves the SPA`, async () => {
-    const { response, text } = await request(path, 'freellm.hasit.in');
+  await check(`GET ${path} on ai.hasit.in serves the SPA`, async () => {
+    const { response, text } = await request(path, 'ai.hasit.in');
     assert(response.status === 200, `status ${response.status}`);
     assert(text.includes('<div id="root"></div>'), 'SPA root element missing');
     assert(response.headers.get('x-hasit-app') === 'freellm', 'wrong app header');
@@ -162,7 +163,7 @@ for (const path of ['/', '/chat', '/r/test123']) {
 
 // A 307 to /_spa/... means the asset layer redirected the shell fetch instead
 // of returning it. That leaks the private prefix and leaves the app blank.
-for (const host of ['freellm.hasit.in']) {
+for (const host of ['ai.hasit.in']) {
   await check(`GET / on ${host} never redirects into /_spa/`, async () => {
     const { response } = await request('/', host);
     assert(response.status === 200, `status ${response.status}`);
@@ -172,11 +173,17 @@ for (const host of ['freellm.hasit.in']) {
 }
 
 for (const path of ['/apps', '/apps/freellm/chat', '/_spa/freellm/index.html']) {
-  await check(`GET ${path} is not publicly exposed`, async () => {
-    const { response } = await request(path, 'freellm.hasit.in');
+  await check(`GET ${path} on ai.hasit.in is not publicly exposed`, async () => {
+    const { response } = await request(path, 'ai.hasit.in');
     assert(response.status === 404, `status ${response.status}`);
   });
 }
+
+await check('legacy freellm.hasit.in redirects to ai.hasit.in', async () => {
+  const { response } = await request('/chat', 'freellm.hasit.in');
+  assert(response.status === 308, `status ${response.status}`);
+  assert(response.headers.get('location') === 'https://ai.hasit.in/chat', `location ${response.headers.get('location')}`);
+});
 
 // --- static assets are served by Cloudflare, not the Worker ---
 await check('GET /styles-trx.css is served', async () => {
