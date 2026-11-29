@@ -7,6 +7,8 @@
     "target": "ES2022",
     "module": "CommonJS",
     "moduleResolution": "node10",
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true,
     "lib": ["ES2022", "DOM"],
     "types": ["node", "@cloudflare/workers-types"],
     "outDir": "build-test",

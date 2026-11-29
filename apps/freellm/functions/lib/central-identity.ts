@@ -1,6 +1,6 @@
-import type { UserRow } from './types';
-import { newId } from './crypto';
-import { generateReferralCode } from './validate';
+import type { UserRow } from './types.ts';
+import { newId } from './crypto.ts';
+import { generateReferralCode } from './validate.ts';
 
 type CentralIdentity = {
   sub: string;

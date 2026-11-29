@@ -8,6 +8,7 @@ dumpyard/
 
 # Build output
 dist/
+build-test/
 .wrangler/
 .next/
 out/
