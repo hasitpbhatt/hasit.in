@@ -1,6 +1,6 @@
 import type { MiddlewareHandler } from 'hono';
 import type { Env } from '../env';
-import { resolveAppKey } from '../lib/host-routing.ts';
+import { isPagesProxyApp, resolveAppKey } from '../lib/host-routing.ts';
 
 type AppEnv = { Bindings: Env };
 
@@ -8,16 +8,16 @@ type AppEnv = { Bindings: Env };
  * Security headers middleware
  * Adds CSP, HSTS, frame-ancestors, Permissions-Policy and other security headers
  *
- * Reverse-proxied apps are skipped: they publish their own, tighter header set
- * (see hasitpbhatt/fitness public/_headers) and this layer would overwrite it.
- * That upstream allows camera=(self), which the policy below blocks.
+ * Reverse-proxied apps are skipped because they publish their own CSP and
+ * feature policies; this layer would otherwise overwrite them.
  */
 export function securityHeadersMiddleware(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     await next();
 
     const hostname = (c.req.header('Host') ?? new URL(c.req.url).hostname).toLowerCase();
-    if (resolveAppKey(hostname) === 'fitness') {
+    const app = resolveAppKey(hostname);
+    if (isPagesProxyApp(app) || app === 'aiapi') {
       return;
     }
 
@@ -29,11 +29,11 @@ export function securityHeadersMiddleware(): MiddlewareHandler<AppEnv> {
       'Content-Security-Policy',
       [
         "default-src 'self'",
-        "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://challenges.cloudflare.com https://fonts.googleapis.com https://fonts.gstatic.com https://pagead2.googlesyndication.com https://www.googletagmanager.com https://www.google-analytics.com https://apis.google.com https://accounts.google.com",
+        "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://challenges.cloudflare.com https://fonts.googleapis.com https://fonts.gstatic.com https://ajax.googleapis.com https://files.coinmarketcap.com https://pagead2.googlesyndication.com https://www.googletagmanager.com https://www.google-analytics.com https://apis.google.com https://accounts.google.com",
         "style-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://cdnjs.cloudflare.com https://fonts.googleapis.com",
         "font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com data:",
-        "img-src 'self' data: blob: https://raw.githubusercontent.com https://cdnjs.cloudflare.com https://www.google-analytics.com https://pagead2.googlesyndication.com https://tpc.googlesyndication.com https://*.googleusercontent.com",
-        "connect-src 'self' https://ai.hasit.in https://freellm.hasit.in https://api.hasit.in https://auth.hasit.in https://raw.githubusercontent.com https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com https://generativelanguage.googleapis.com https://*.googleapis.com wss://*.googleapis.com",
+        "img-src 'self' data: blob: https://raw.githubusercontent.com https://cdnjs.cloudflare.com https://s2.coinmarketcap.com https://files.coinmarketcap.com https://www.google-analytics.com https://pagead2.googlesyndication.com https://tpc.googlesyndication.com https://*.googleusercontent.com",
+        "connect-src 'self' https://ai.hasit.in https://freellm.hasit.in https://api.hasit.in https://auth.hasit.in https://3rdparty-apis.coinmarketcap.com https://widgets.coinmarketcap.com https://raw.githubusercontent.com https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com https://generativelanguage.googleapis.com https://*.googleapis.com wss://*.googleapis.com",
         "frame-src 'self' https://challenges.cloudflare.com https://www.google.com https://accounts.google.com https://www.youtube.com https://tpc.googlesyndication.com",
         "frame-ancestors 'none'",
         "base-uri 'self'",

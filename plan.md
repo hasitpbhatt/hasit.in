@@ -160,17 +160,17 @@ The Worker configuration includes:
 - The `AUTH_STATE` Durable Object binding and its `[[migrations]]` block
 - The `RATE_LIMITER` Durable Object binding
 - An `[assets]` block with `directory = "./public"` and `binding = "ASSETS"`
-- `routes` entries using `custom_domain = true` for configured hostnames. `trx.hasit.in` and `blog.hasit.in` remain excluded pending route-ownership checks.
+- `routes` entries using `custom_domain = true` for every custom hostname except `blog.hasit.in`. Detach existing Pages/Worker ownership before binding each host to this Worker.
 - A `[vars]` block for public environment configuration
 - No request-path KV binding: the CoinGecko price cache uses the Cache API and isolate-level request coalescing.
 
-### Static Assets
+### App Hosting
 
-`npm run build:apps` builds FreeLLM, Games, and Fitness, and stages the available Finance and Quiz static files under `public/apps/`. Cloudflare serves those files through the `[assets]` binding, with the Worker redirecting each SPA host root to its app directory. FreeLLM API and `/v1` handlers are mounted in the Worker; its session, OAuth, and rate-limit state uses D1 rather than KV. The upstream business schema remains gated by the legacy migration conflict. Interview is intentionally excluded from Worker assets and remains Pages SSR with its Pages-local D1/password auth.
-
-### DevCheap Removal
-
-DevCheap has been removed from the monorepo and migration 008 has been deleted. The Worker no longer serves `devcheap.click`; DevCheap remains an external site that the portfolio links to.
+The Worker serves the portfolio, TRX, Hasit AI, and auth broker directly. Fitness, Quizify,
+Airgap, validator, interview, finance, games, and DevCheap retain their current Pages projects as
+upstream application origins, but their public custom domains route through this Worker. The
+`aiapi.hasit.in` host is forwarded through a service binding to the existing `api` Worker.
+`blog.hasit.in` remains hosted independently and is not included in the Worker routes.
 
 ### Environment-Driven Identifiers
 
@@ -312,7 +312,9 @@ A deploy must never be able to mutate the D1 schema, so a normal push to `main` 
 
 ### Manual Pre-Deployment Checks
 
-- [ ] Verify `trx.hasit.in` and `blog.hasit.in` route ownership before adding them to `wrangler.toml`
+- [ ] Detach every non-blog custom domain from its previous Pages/Worker owner before deployment
+- [ ] Confirm the `aiapi.hasit.in` service binding resolves to the existing `api` Worker
+- [ ] Keep `blog.hasit.in` on its current independent host
 - [ ] All required Worker secrets are set
 - [ ] JWT keys are generated and set
 - [ ] Google OAuth is configured (redirect URI: `https://auth.hasit.in/callback`)
@@ -323,7 +325,7 @@ A deploy must never be able to mutate the D1 schema, so a normal push to `main` 
 
 - [ ] `https://trx.hasit.in` loads the faucet page
 - [ ] `https://trx.hasit.in/admin` shows the login page
-- [ ] `https://trx.hasit.in/api/price` returns JSON
+- [ ] `https://trx2.hasit.in/` redirects to `https://trx.hasit.in/`
 - [ ] `https://auth.hasit.in/health` returns OK
 - [ ] Claim flow works end-to-end
 - [ ] Admin login works
@@ -338,14 +340,18 @@ A deploy must never be able to mutate the D1 schema, so a normal push to `main` 
 |------|-------------------|
 | `hasit.in` | Portfolio HTML |
 | `www.hasit.in` | Portfolio HTML |
-| `trx.hasit.in` | HTML faucet page (after route-ownership check) |
-| `trx2.hasit.in` | HTML faucet page |
+| `trx.hasit.in` | HTML faucet page |
+| `trx2.hasit.in` | 308 redirect to `trx.hasit.in` |
 | `ai.hasit.in` | Hasit AI SPA; `/api/*` and `/v1/*` use mounted Worker handlers (`freellm.hasit.in` is a 308 alias) |
-| `fitness.hasit.in` | Fitness static app |
-| `finance.hasit.in` | Finance static app and API |
+| `fitness.hasit.in` | Fitness Pages app through the Worker |
+| `finance.hasit.in` | Finance app and API through Pages proxy |
 | `blog.hasit.in` | `{ "name": "Blog", "status": "coming soon" }` |
-| `quiz.hasit.in` | Quiz static app and AI proxy |
-| `games.hasit.in` | Games static app and API |
+| `quiz.hasit.in` | 308 redirect to `quizify.hasit.in` |
+| `quizify.hasit.in`, `airgap.hasit.in` | Their Pages apps through the Worker |
+| `validate-llm.hasit.in`, `interview.hasit.in` | Their Pages apps through the Worker |
+| `games.hasit.in` | Games Pages app and API through the Worker |
+| `aiapi.hasit.in` | Existing API Worker through service binding |
+| `devcheap.click` | DevCheap Pages app through the Worker |
 | `auth.hasit.in/health` | `{ "status": "ok", "service": "auth" }` |
 
 ---
@@ -365,7 +371,7 @@ A deploy must never be able to mutate the D1 schema, so a normal push to `main` 
 
 ## 📝 Remaining Manual Steps
 
-1. Verify ownership and route availability for `trx.hasit.in` and `blog.hasit.in`.
+1. Detach `trx.hasit.in` from the legacy Pages project and verify `blog.hasit.in` route ownership.
 2. Reconcile the legacy root FreeLLM schema with the imported upstream migration chain; inspect the actual D1 schema read-only and prepare a data-preserving migration plan before any D1 changes.
 3. Keep Interview on Pages with its planned Pages-local D1/password auth; add a shared Worker API only if an explicit plan specifies one.
 4. Configure the required Worker secrets, including FreeLLM's `ENCRYPTION_KEY`, `ADMIN_PASSWORD` on a fresh database, and `FREELLM_API_KEY` for AI features (Quiz, Finance, Games).

@@ -23,6 +23,8 @@ test('resolveTrxHost strips the port and lowercases', () => {
 });
 
 test('resolveTrxHost falls back to the live host for unknown or missing hosts', () => {
+  assert.equal(DEFAULT_TRX_HOST, 'trx.hasit.in');
+  assert.equal(TRX_PUBLIC_ORIGIN, 'https://trx.hasit.in');
   assert.equal(resolveTrxHost(request({ Host: 'evil.example.com' })), DEFAULT_TRX_HOST);
   assert.equal(resolveTrxHost(request({})), DEFAULT_TRX_HOST);
 });

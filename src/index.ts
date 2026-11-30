@@ -4,10 +4,19 @@ import type { Env } from './env';
 import { trxApp } from './apps/trx';
 import { portfolioApp } from './apps/portfolio';
 import { freellmApp } from './apps/freellm';
-import { fitnessApp } from './apps/fitness';
+import { pagesProxyApps } from './apps/pages-proxy';
 import { blogApp } from './apps/blog';
 import { authRoutes } from './lib/auth/routes';
-import { isLocalHostname, legacyAiHostRedirect, resolveAppKey, resolveSpaAssetPaths, type AppKey } from './lib/host-routing';
+import {
+  isPagesProxyApp,
+  isLocalHostname,
+  legacyAiHostRedirect,
+  legacyQuizHostRedirect,
+  legacyTrxHostRedirect,
+  resolveAppKey,
+  resolveSpaAssetPaths,
+  type AppKey,
+} from './lib/host-routing';
 import { securityHeadersMiddleware } from './middleware/security-headers';
 
 type AppEnv = { Bindings: Env };
@@ -17,7 +26,8 @@ const APP_ROUTES: Record<string, Hono<AppEnv>> = {
   trx: trxApp,
   trx2: trxApp,
   freellm: freellmApp,
-  fitness: fitnessApp,
+  ...pagesProxyApps,
+  aiapi: new Hono<AppEnv>().all('*', (c) => c.env.AI_API.fetch(c.req.raw)),
   blog: blogApp,
   auth: authRoutes,
   '': portfolioApp,
@@ -48,10 +58,6 @@ app.all('*', async (c) => {
   const url = new URL(request.url);
   const env = c.env;
 
-  if (isPrivatePath(url.pathname)) {
-    return c.body(null, 404);
-  }
-
   // Use Host header for routing when available (critical for local dev with custom Host headers)
   const hostHeader = request.headers.get('Host');
   const effectiveHostname = hostHeader ? hostHeader.toLowerCase() : url.hostname.toLowerCase();
@@ -59,6 +65,16 @@ app.all('*', async (c) => {
   const aiRedirect = legacyAiHostRedirect(url, effectiveHostname, env.ENVIRONMENT);
   if (aiRedirect) {
     return new Response(null, { status: 308, headers: { Location: aiRedirect } });
+  }
+
+  const trxRedirect = legacyTrxHostRedirect(url, effectiveHostname, env.ENVIRONMENT);
+  if (trxRedirect) {
+    return new Response(null, { status: 308, headers: { Location: trxRedirect } });
+  }
+
+  const quizRedirect = legacyQuizHostRedirect(url, effectiveHostname, env.ENVIRONMENT);
+  if (quizRedirect) {
+    return new Response(null, { status: 308, headers: { Location: quizRedirect } });
   }
 
   // Miniflare rewrites the request URL to the first custom_domain route when
@@ -91,6 +107,9 @@ app.all('*', async (c) => {
         : resolveAppKey(effectiveHostname, local);
 
   const pathname = url.pathname;
+  if (isPrivatePath(pathname) && !isPagesProxyApp(appKey) && appKey !== 'aiapi') {
+    return c.body(null, 404);
+  }
 
   const isPageRequest = request.method === 'GET' || request.method === 'HEAD';
   if (isPageRequest && !isApiPath(pathname)) {
@@ -124,7 +143,7 @@ app.all('*', async (c) => {
   // If the app returns 404, try serving from static Assets binding
   // (for custom domains where Assets binding isn't automatic).
   // Proxied apps own every path, so a 404 from them is authoritative.
-  if (response.status === 404 && appKey !== 'fitness') {
+  if (response.status === 404 && !isPagesProxyApp(appKey) && appKey !== 'aiapi') {
     const assetResponse = await env.ASSETS.fetch(request);
     if (assetResponse.status !== 404) {
       const responseHeaders = new Headers(assetResponse.headers);
@@ -137,7 +156,9 @@ app.all('*', async (c) => {
     }
   }
 
-  response.headers.set('X-Hasit-App', appKey);
+  if (appKey !== 'aiapi') {
+    response.headers.set('X-Hasit-App', appKey);
+  }
   return response;
 });
 

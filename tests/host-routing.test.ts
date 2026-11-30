@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 
 import {
   isKnownSubdomain,
+  isPagesProxyApp,
   legacyAiHostRedirect,
+  legacyQuizHostRedirect,
+  legacyTrxHostRedirect,
   resolveAppKey,
 } from '../src/lib/host-routing.ts';
 
@@ -15,6 +18,15 @@ test('known subdomains map to their app', () => {
   assert.equal(resolveAppKey('ai.hasit.in'), 'freellm');
   assert.equal(resolveAppKey('freellm.hasit.in'), 'freellm');
   assert.equal(resolveAppKey('fitness.hasit.in'), 'fitness');
+  assert.equal(resolveAppKey('quiz.hasit.in'), 'quizify');
+  assert.equal(resolveAppKey('quizify.hasit.in'), 'quizify');
+  assert.equal(resolveAppKey('airgap.hasit.in'), 'airgap');
+  assert.equal(resolveAppKey('validate-llm.hasit.in'), 'validator');
+  assert.equal(resolveAppKey('interview.hasit.in'), 'interview');
+  assert.equal(resolveAppKey('finance.hasit.in'), 'finance');
+  assert.equal(resolveAppKey('games.hasit.in'), 'games');
+  assert.equal(resolveAppKey('aiapi.hasit.in'), 'aiapi');
+  assert.equal(resolveAppKey('devcheap.click'), 'devcheap');
   assert.equal(resolveAppKey('blog.hasit.in'), 'blog');
   assert.equal(resolveAppKey('auth.hasit.in'), 'auth');
 });
@@ -37,6 +49,17 @@ test('isLocalHostname recognises loopback only', () => {
   assert.equal(isKnownSubdomain('ai.hasit.in'), true);
   assert.equal(isKnownSubdomain('freellm.hasit.in'), true);
   assert.equal(isKnownSubdomain('unknown.hasit.in'), false);
+  assert.equal(isKnownSubdomain('quiz.hasit.in'), true);
+  assert.equal(isKnownSubdomain('devcheap.click'), true);
+});
+
+test('Pages app routes are identified for header and asset handling', () => {
+  assert.equal(isPagesProxyApp('fitness'), true);
+  assert.equal(isPagesProxyApp('quizify'), true);
+  assert.equal(isPagesProxyApp('finance'), true);
+  assert.equal(isPagesProxyApp('devcheap'), true);
+  assert.equal(isPagesProxyApp('aiapi'), false);
+  assert.equal(isPagesProxyApp('trx'), false);
 });
 
 test('legacy freellm host redirects to canonical AI host in production', () => {
@@ -55,4 +78,35 @@ test('legacy host stays live in development', () => {
 test('canonical AI host never redirects', () => {
   const url = new URL('https://ai.hasit.in/chat');
   assert.equal(legacyAiHostRedirect(url, 'ai.hasit.in', 'production'), null);
+});
+
+test('temporary TRX host redirects to the canonical host and preserves the URL', () => {
+  const url = new URL('https://trx2.hasit.in/claim?address=abc');
+  assert.equal(
+    legacyTrxHostRedirect(url, 'trx2.hasit.in', 'production'),
+    'https://trx.hasit.in/claim?address=abc',
+  );
+});
+
+test('temporary TRX host stays available in development', () => {
+  const url = new URL('https://trx2.hasit.in/claim');
+  assert.equal(legacyTrxHostRedirect(url, 'trx2.hasit.in', 'development'), null);
+});
+
+test('canonical TRX host never redirects', () => {
+  const url = new URL('https://trx.hasit.in/claim');
+  assert.equal(legacyTrxHostRedirect(url, 'trx.hasit.in', 'production'), null);
+});
+
+test('legacy quiz host redirects to Quizify and preserves the URL', () => {
+  const url = new URL('https://quiz.hasit.in/quiz/abc?mode=review');
+  assert.equal(
+    legacyQuizHostRedirect(url, 'quiz.hasit.in', 'production'),
+    'https://quizify.hasit.in/quiz/abc?mode=review',
+  );
+});
+
+test('legacy quiz host stays available in development', () => {
+  const url = new URL('https://quiz.hasit.in/');
+  assert.equal(legacyQuizHostRedirect(url, 'quiz.hasit.in', 'development'), null);
 });

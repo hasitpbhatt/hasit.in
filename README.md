@@ -14,10 +14,12 @@ holding all app data behind per-app table prefixes.
 │  Host router (src/lib/host-routing.ts) resolves the app from  │
 │  the request hostname:                                        │
 │    hasit.in, www.hasit.in  → portfolio (server-rendered)      │
-│    trx2.hasit.in           → TRX faucet (server-rendered)     │
+│    trx.hasit.in            → TRX faucet (server-rendered)     │
+│    trx2.hasit.in           → 308 to trx.hasit.in              │
 │    ai.hasit.in             → Hasit AI (SPA + Worker API)       │
 │    freellm.hasit.in        → 308 to ai.hasit.in               │
-│    fitness.hasit.in        → reverse proxy to the fitness app │
+│    Pages-backed app hosts  → reverse proxy to their Pages app │
+│    aiapi.hasit.in          → service binding to API Worker    │
 │    auth.hasit.in           → shared OAuth / JWT broker (API)  │
 ├──────────────────────────────────────────────────────────────┤
 │  Static assets (public/, public/_spa/) served by ASSETS       │
@@ -30,12 +32,13 @@ holding all app data behind per-app table prefixes.
 ```
 
 This is a Worker deployment, not a Pages project. It is configured in `wrangler.toml` and
-released with `wrangler deploy`.
+released with `wrangler deploy`. Pages-backed app code remains in its existing Pages projects,
+but their custom domains enter through this Worker and are reverse-proxied to those origins.
+`blog.hasit.in` is the sole custom-domain exception and remains on its independent VPS.
 
 > **Deploy hazard.** `wrangler deploy` reconciles the account's Worker custom domains against
-> the `routes` array and **deletes** any custom domain that is not listed, which also removes
-> its DNS record. Every hostname must stay in `wrangler.toml`. Verify all six are bound after
-> each deploy.
+> the `routes` array. Before a host can be added here, detach it from its current Pages/Worker
+> owner; after deployment, verify every configured host is bound. `blog.hasit.in` is excluded.
 
 ## Quick Start
 
@@ -61,14 +64,15 @@ hasit.in/
 │   │   ├── portfolio/           # hasit.in and www.hasit.in
 │   │   ├── trx/                 # TRX faucet (claim, admin, api, user page, templates)
 │   │   ├── freellm/             # FreeLLM API mount
-│   │   ├── fitness/             # Thin pass-through to the fitness app
+│   │   ├── fitness/             # Fitness Pages proxy
+│   │   ├── pages-proxy.ts       # Reverse proxies to retained Pages projects
 │   │   └── blog/                # Blog stub (JSON only)
 │   ├── lib/
 │   │   ├── auth/                # JWT, Google OAuth, sessions, auth broker routes
 │   │   ├── db/                  # queries.ts (non-TRX), trx-queries.ts
 │   │   ├── host-routing.ts      # Hostname → app key, SPA asset roots
 │   │   ├── trx-host.ts          # Faucet host resolution (trx2 today, trx later)
-│   │   ├── fitness-proxy.ts     # Request/response forwarding for fitness
+│   │   ├── pages-proxy.ts       # Shared request/response forwarding
 │   │   ├── theme.ts             # Theme bootstrap and toggle markup
 │   │   ├── site-config.ts       # GA4, AdSense, Turnstile config
 │   │   ├── ui-components.ts     # Shared page chrome
@@ -103,16 +107,26 @@ hasit.in/
 | Hostname | App | Served by |
 |----------|-----|-----------|
 | `hasit.in`, `www.hasit.in` | Portfolio | Worker (server-rendered) |
-| `trx2.hasit.in` | TRX Faucet | Worker (server-rendered) |
+| `trx.hasit.in` | TRX Faucet | Worker (server-rendered) |
+| `trx2.hasit.in` | Temporary alias | Worker redirects with `308` to `trx.hasit.in` |
 | `ai.hasit.in` | Hasit AI | Worker API + SPA in `public/_spa/freellm/` |
 | `freellm.hasit.in` | Legacy alias | Worker redirects with `308` to `ai.hasit.in` |
 | `fitness.hasit.in` | Fitness | Worker reverse proxy → `FITNESS_ORIGIN` |
+| `quiz.hasit.in` | Legacy quiz alias | Worker redirects with `308` to `quizify.hasit.in` |
+| `quizify.hasit.in` | Quizify | Worker reverse proxy → Quizify Pages |
+| `airgap.hasit.in` | Airgap | Worker reverse proxy → Airgap Pages |
+| `validate-llm.hasit.in` | LLM API Validator | Worker reverse proxy → validator Pages |
+| `interview.hasit.in` | Interview | Worker reverse proxy → interview Pages |
+| `finance.hasit.in` | Finance | Worker reverse proxy → finance Pages |
+| `games.hasit.in` | Games | Worker reverse proxy → games Pages |
+| `aiapi.hasit.in` | API | Worker service binding → existing `api` Worker |
+| `devcheap.click` | DevCheap | Worker reverse proxy → DevCheap Pages |
 | `auth.hasit.in` | Auth broker | Worker, **API only** (no browsable UI) |
-| `quizify.hasit.in`, `blog.hasit.in` | Separate Pages projects | Not this Worker |
+| `blog.hasit.in` | Blog | Separate VPS; intentionally not this Worker |
 
-`trx.hasit.in` is a **legacy Pages project** (`trx-hasit-in`), not a route of this Worker. Do not
-add it to `wrangler.toml` until it has been detached from that Pages project; the faucet host
-will move from `trx2` to `trx` once parity is reached.
+Detach every listed host from its existing Pages/Worker owner before adding the Worker
+custom-domain bindings. Keep the Pages origins available as upstreams. The blog host stays
+outside this Worker.
 
 ## Hostname-resolution rule
 
@@ -122,7 +136,7 @@ working when a hostname moves:
 ```ts
 import { resolveTrxHost, resolveTrxOrigin } from './lib/trx-host';
 
-const host = resolveTrxHost(request);    // allowlisted, falls back to trx2.hasit.in
+const host = resolveTrxHost(request);    // allowlisted, falls back to trx.hasit.in
 const origin = resolveTrxOrigin(request); // `https://${host}`
 ```
 
@@ -196,13 +210,13 @@ Turnstile plus its own claim session. Hasit AI uses the shared broker for every 
 the verified Google identity to a FreeLLM account. Only admins provision upstream pool keys;
 users spend credits and never supply provider credentials.
 
-## Fitness proxy
+## Pages reverse proxy
 
-`fitness.hasit.in` is served by a separate app. The Worker forwards the request to
-`FITNESS_ORIGIN` unchanged (`src/lib/fitness-proxy.ts`) and returns the response as-is: the
-upstream app owns its cookies, redirects, and SPA fallback. `securityHeadersMiddleware()`
-deliberately skips fitness so its own CSP and `Permissions-Policy` (which must keep
-`camera=(self)`) survive.
+Pages-backed apps continue to own their application code, cookies, redirects, and SPA fallback.
+The Worker forwards each method, path, query, and body to the matching Pages origin and preserves
+the upstream response headers and status. `securityHeadersMiddleware()` leaves those responses'
+CSP and Permissions-Policy intact. `aiapi.hasit.in` is routed separately through a service
+binding to the existing `api` Worker.
 
 ## Configuration
 

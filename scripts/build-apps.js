@@ -84,25 +84,33 @@ async function buildFreeLlm() {
 function generateSitemap() {
   const BASE_URL = 'https://hasit.in';
 
-  // Only list URLs that actually resolve. Notably absent:
+  // Only list canonical URLs that actually resolve. Notably absent:
   //  - www: duplicate of the canonical root
-  //  - trx: legacy static faucet, serves / only and 404s on every app route
+  //  - trx2 and quiz: temporary hosts that redirect to canonical hosts
   //  - auth: API-only broker, no browsable pages
-  //  - trx2 /claim and /p: the claim form lives at /, and /p requires a slug
+  //  - aiapi: API-only service
+  //  - /claim and /p: the claim form lives at /, and /p requires a slug
   const SUBDOMAINS = [
     { subdomain: '', paths: ['/'], priority: '1.0' },
-    { subdomain: 'trx2', paths: ['/'] },
+    { subdomain: 'trx', paths: ['/'] },
     { subdomain: 'ai', paths: ['/', '/chat', '/models', '/providers', '/developers', '/earn'] },
     { subdomain: 'fitness', paths: ['/'] },
     { subdomain: 'quizify', paths: ['/'] },
+    { subdomain: 'airgap', paths: ['/'] },
+    { subdomain: 'validate-llm', paths: ['/'] },
+    { subdomain: 'interview', paths: ['/'] },
+    { subdomain: 'finance', paths: ['/'] },
+    { subdomain: 'games', paths: ['/'] },
     { subdomain: 'blog', paths: ['/'] },
+    { origin: 'https://devcheap.click', paths: ['/'] },
   ];
 
   const urls = [];
   const priorities = new Map();
 
   for (const sub of SUBDOMAINS) {
-    const subdomainUrl = sub.subdomain ? `https://${sub.subdomain}.hasit.in` : BASE_URL;
+    const subdomainUrl = sub.origin
+      || (sub.subdomain ? `https://${sub.subdomain}.hasit.in` : BASE_URL);
     for (const p of sub.paths) {
       const url = `${subdomainUrl}${p}`;
       urls.push(url);
