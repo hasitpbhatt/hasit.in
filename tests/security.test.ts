@@ -40,6 +40,20 @@ test('CSP permits the external origins required by Turnstile and Quiz', async ()
   assert.match(csp, /connect-src[^;]*https:\/\/raw\.githubusercontent\.com/);
 });
 
+test('CSP permits the CoinMarketCap TRX price widget', async () => {
+  const app = new Hono<{ Bindings: Env }>();
+  app.use('*', securityHeadersMiddleware());
+  app.get('/', (c) => c.text('ok'));
+
+  const response = await app.request('https://trx.hasit.in/');
+  const csp = response.headers.get('Content-Security-Policy') ?? '';
+
+  assert.match(csp, /script-src[^;]*https:\/\/files\.coinmarketcap\.com/);
+  assert.match(csp, /script-src[^;]*https:\/\/ajax\.googleapis\.com/);
+  assert.match(csp, /connect-src[^;]*https:\/\/3rdparty-apis\.coinmarketcap\.com/);
+  assert.match(csp, /img-src[^;]*https:\/\/s2\.coinmarketcap\.com/);
+});
+
 test('Pages-backed apps retain their upstream CSP', async () => {
   const app = new Hono<{ Bindings: Env }>();
   app.use('*', securityHeadersMiddleware());
