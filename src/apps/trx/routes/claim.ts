@@ -29,6 +29,7 @@ import { getSiteConfig } from '../../../lib/site-config';
 import type { Env } from '../../../env';
 import { computeStreak } from '../../../lib/streak';
 import { resolveTrxHost } from '../../../lib/trx-host';
+import { getLegacyPageRedirect } from '../../../lib/trx-author-pages';
 import { renderClaimPage, type PayoutRow } from './templates';
 
 export const claimRoutes = new Hono<{ Bindings: Env }>();
@@ -42,6 +43,9 @@ claimRoutes.use('*', rateLimitMiddleware('trx'));
 
 // GET / - Main claim page
 claimRoutes.get('/', async (c) => {
+  const destination = getLegacyPageRedirect(new URL(c.req.url));
+  if (destination) return c.redirect(destination, 308);
+
   const ip = getClientIP(c.req.raw);
   const address = c.req.query('address') || '';
   const ref = c.req.query('r') || '';

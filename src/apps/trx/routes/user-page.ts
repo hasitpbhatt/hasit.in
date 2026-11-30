@@ -3,6 +3,7 @@ import { cors } from 'hono/cors';
 
 import { trx } from '../../../lib/db/trx-queries';
 import { escapeHtml } from '../../../lib/html';
+import { getTrxAuthorPage, renderTrxAuthorPageContent } from '../../../lib/trx-author-pages';
 import { THEME_BOOTSTRAP, THEME_RUNTIME, renderThemeToggle } from '../../../lib/theme';
 import type { Env } from '../../../env';
 
@@ -19,14 +20,22 @@ userPageRoutes.get('/:slug', async (c) => {
 
   const page = await trx.pages.getByUrlName(c.env.DB, slug);
 
-  if (!page) {
-    return c.notFound();
+  if (page) {
+    // The page body is admin-authored HTML and is served raw on purpose.
+    const html = renderUserPage({
+      title: String(page.name ?? ''),
+      content: String(page.html ?? ''),
+    });
+
+    return c.html(html);
   }
 
-  // The page body is admin-authored HTML and is served raw on purpose.
+  const authorPage = getTrxAuthorPage(slug);
+  if (!authorPage) return c.notFound();
+
   const html = renderUserPage({
-    title: String(page.name ?? ''),
-    content: String(page.html ?? ''),
+    title: authorPage.title,
+    content: renderTrxAuthorPageContent(authorPage),
   });
 
   return c.html(html);

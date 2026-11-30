@@ -2,10 +2,10 @@
  * "Quote of the Day" and author navigation data for the TRX faucet.
  *
  * The old VPS version (trx.hasit.in, modeled on "Faucet in a BOX Ultimate")
- * showed a rotating daily quote plus a top-nav list of author links that point
- * at `?p=<slug>` pages. The Worker renders the quote and navigation; the legacy
- * author pages are not yet part of the unified app. This module is intentionally
- * self-contained so templates.ts can use it without other dependencies.
+ * showed a rotating daily quote plus a top-nav list of author links. The Worker
+ * serves the author pages at `/p/<slug>` and keeps the old `?p=<slug>` URLs
+ * working as redirects. This module is intentionally self-contained so
+ * templates.ts can use it without other dependencies.
  *
  * All quote text here is original and written in the spirit of the classic
  * faucet sections — no copyrighted passages are reproduced.
@@ -119,9 +119,9 @@ export function dailyQuote(nowMs: number = Date.now()): { theme: string; text: s
  * output is safe even if a caller passes an untrusted base URL.
  */
 export function renderAuthorNav(baseUrl: string): string {
-  const safeBaseUrl = escapeHtml(baseUrl);
+  const safeBaseUrl = escapeHtml(baseUrl.replace(/\/$/, ''));
   const items = AUTHORS.map(({ name, slug }) => {
-    const href = `${safeBaseUrl}?p=${escapeHtml(slug)}`;
+    const href = `${safeBaseUrl}/p/${encodeURIComponent(slug)}`;
     return `<li><a href="${href}">${escapeHtml(name)}</a></li>`;
   });
   return `<ul class="list-inline author-nav">${items.join('')}</ul>`;
