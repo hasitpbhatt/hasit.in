@@ -36,7 +36,7 @@ function exportUsage(format: "csv" | "json", days: number) {
   const url = `/api/usage/export?format=${format}&days=${days}`
   const a = document.createElement("a")
   a.href = url
-  a.download = `freellm-usage-${new Date().toISOString().split("T")[0]}.${format}`
+  a.download = `hasit-ai-usage-${new Date().toISOString().split("T")[0]}.${format}`
   document.body.appendChild(a)
   a.click()
   document.body.removeChild(a)

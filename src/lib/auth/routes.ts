@@ -10,11 +10,17 @@ import {
   encryptRefreshToken,
 } from './db';
 import type { Env } from '../../env';
+import {
+  ALLOWED_ORIGINS,
+  canonicalApp,
+  isValidApp,
+  trustedReturnUrl,
+  type ValidApp,
+} from './return-url';
+
+export { trustedReturnUrl } from './return-url';
 
 export const authRoutes = new Hono<{ Bindings: Env }>();
-
-const VALID_APPS = ['freellm', 'fitness', 'blog', 'trx', 'quizify'] as const;
-type ValidApp = typeof VALID_APPS[number];
 
 const AUTH_STATE_OBJECT = 'oauth-state';
 const AUTH_STATE_TTL_MS = 600_000;
@@ -41,31 +47,6 @@ function readCookie(cookieHeader: string | undefined, name: string): string | nu
   if (!cookieHeader) return null;
   const match = cookieHeader.match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`));
   return match ? decodeURIComponent(match[1]) : null;
-}
-
-function isValidApp(app: string): app is ValidApp {
-  return (VALID_APPS as readonly string[]).includes(app);
-}
-
-/** Only app subdomains may be used as a post-login redirect target. */
-const ALLOWED_ORIGINS = new Set([
-  'https://hasit.in',
-  'https://www.hasit.in',
-  'https://auth.hasit.in',
-  'https://trx2.hasit.in',
-  ...VALID_APPS.map((app) => `https://${app}.hasit.in`),
-]);
-
-function trustedReturnUrl(value: string | undefined, app: ValidApp): string {
-  const fallback = `https://${app}.hasit.in`;
-  if (!value) return fallback;
-  try {
-    const url = new URL(value);
-    if (url.protocol !== 'https:' || !ALLOWED_ORIGINS.has(url.origin)) return fallback;
-    return url.toString();
-  } catch {
-    return fallback;
-  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -154,10 +135,11 @@ authRoutes.use('*', cors({
 
 // Initiate OAuth flow
 authRoutes.get('/login/:app', async (c) => {
-  const app = c.req.param('app');
-  if (!isValidApp(app)) {
+  const requestedApp = c.req.param('app');
+  if (!isValidApp(requestedApp)) {
     return c.json({ error: 'Invalid app' }, 400);
   }
+  const app = canonicalApp(requestedApp);
 
   const returnUrl = trustedReturnUrl(c.req.query('return'), app);
   const state = crypto.randomUUID();
@@ -200,12 +182,13 @@ authRoutes.get('/callback', async (c) => {
   if (!oauthState) {
     return c.json({ error: 'Invalid or expired state' }, 400);
   }
+  const app = canonicalApp(oauthState.app);
 
   try {
     const { accessToken, refreshToken, sessionId } = await handleOAuthCallback(
       c.env,
       code,
-      oauthState.app
+      app
     );
     const exchangeCode = crypto.randomUUID();
 
@@ -258,7 +241,11 @@ authRoutes.post('/exchange', async (c) => {
 
 // Token refresh endpoint (called by apps)
 authRoutes.post('/refresh/:app', async (c) => {
-  const app = c.req.param('app');
+  const requestedApp = c.req.param('app');
+  if (!isValidApp(requestedApp)) {
+    return c.json({ error: 'Invalid app' }, 401);
+  }
+  const app = canonicalApp(requestedApp);
   const cookieName = `refresh_${app}`;
   const refreshToken = readCookie(c.req.header('Cookie'), cookieName);
 
@@ -318,7 +305,11 @@ authRoutes.post('/refresh/:app', async (c) => {
 
 // Revoke app access (disconnect)
 authRoutes.post('/revoke/:app', async (c) => {
-  const app = c.req.param('app');
+  const requestedApp = c.req.param('app');
+  if (!isValidApp(requestedApp)) {
+    return c.json({ error: 'Invalid app' }, 401);
+  }
+  const app = canonicalApp(requestedApp);
   const authHeader = c.req.header('Authorization');
 
   if (!authHeader?.startsWith('Bearer ')) {

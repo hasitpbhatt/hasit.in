@@ -13,17 +13,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return null
   })
 
-  // Attach access token to API requests
-    const makeAuthenticatedFetch = useCallback(
-      (accessToken: string) => async (path: string, init?: RequestInit): Promise<unknown> => {
-      if (!accessToken) {
+  const makeAuthenticatedFetch = useCallback(
+    (token: string) => async (path: string, init?: RequestInit): Promise<unknown> => {
+      if (!token) {
         throw new Error('No access token')
       }
       const res = await fetch(`/api${path}`, {
         credentials: 'same-origin',
         ...init,
         headers: {
-          'Authorization': `Bearer ${accessToken}`,
+          'Authorization': `Bearer ${token}`,
           ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
           ...init?.headers,
         },
@@ -35,11 +34,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         ;(err as any).code = (body?.error as string) ?? 'unknown'
         throw err
       }
-        return body
+      return body
     },
-      []
+    []
   )
-    const authenticatedFetch = makeAuthenticatedFetch(accessToken)
+
+  const loadUser = useCallback(async (token: string) => {
+    try {
+      const data = await makeAuthenticatedFetch(token)('/me') as { user: User | null }
+      setUserState(data.user)
+    } catch {
+      setUserState(null)
+    } finally {
+      setLoadingState(false)
+    }
+  }, [makeAuthenticatedFetch])
 
   const refresh = useCallback(async () => {
     if (!accessToken) {
@@ -47,15 +56,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoadingState(false)
       return
     }
-    try {
-          const data = await authenticatedFetch('/me') as { user: User | null }
-      setUserState(data.user)
-    } catch {
-      setUserState(null)
-    } finally {
-      setLoadingState(false)
-    }
-  }, [accessToken, authenticatedFetch])
+    await loadUser(accessToken)
+  }, [accessToken, loadUser])
 
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- session hydration on mount, synchronizing with an external system
@@ -63,26 +65,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh])
 
   const logout = useCallback(async () => {
-    try {
-      await authenticatedFetch('/auth/logout', { method: 'POST' })
-    } catch {
-      // Ignore logout errors
+    if (accessToken) {
+      try {
+        await makeAuthenticatedFetch(accessToken)('/auth/logout', { method: 'POST' })
+      } catch {
+        // Ignore logout errors
+      }
     }
     setAccessTokenState(null)
     setUserState(null)
     if (typeof window !== 'undefined') {
       localStorage.removeItem('freellm_access_token')
     }
-  }, [authenticatedFetch])
+  }, [accessToken, makeAuthenticatedFetch])
 
   const setToken = useCallback(async (token: string) => {
     setAccessTokenState(token)
     if (typeof window !== 'undefined') {
       localStorage.setItem('freellm_access_token', token)
     }
-    // Refresh user after setting token
-    await refresh()
-  }, [refresh])
+    await loadUser(token)
+  }, [loadUser])
 
   return (
     <AuthContext.Provider value={{ user, loading, logout, refresh, setToken }}>

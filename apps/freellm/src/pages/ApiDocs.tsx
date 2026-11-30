@@ -140,7 +140,7 @@ export default function ApiDocs() {
       <div>
         <h1 className="text-xl font-semibold">Use the Pool from your code</h1>
         <p className="mt-1 text-sm text-muted">
-          freellm is an OpenAI-compatible gateway to community-funded models. Credits are 1:1 with
+          Hasit AI is an OpenAI-compatible gateway to community-funded models. Credits are 1:1 with
           tokens — earn them on <Link to="/earn" className="text-accent hover:underline">/earn</Link> (daily
           check-in, tasks, referrals) and spend them here.
         </p>
@@ -410,7 +410,7 @@ for chunk in stream:
           Every pool completion is charged in credits equal to the tokens the provider reported. When a
           provider reports no usage, the model's flat rate applies (shown per model in{' '}
           <Link to="/models" className="text-accent hover:underline">/models</Link> and in the{' '}
-          <code className="num">freellm.credits_charged</code> field of the completion response). A failed
+          <code className="num">hasit.credits_charged</code> field of the completion response). A failed
           upstream call costs nothing.
         </p>
         <div className="flex flex-col divide-y divide-line">

@@ -27,7 +27,7 @@ export default function AppShell() {
       <header className="sticky top-0 z-30 border-b border-line bg-bg/90 backdrop-blur">
         <div className="mx-auto flex min-h-[48px] max-w-6xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-1">
           <Link to="/" className="flex min-h-[44px] items-center gap-2 font-semibold">
-            <span className="text-accent" aria-hidden="true">◈</span> freellm
+            <span className="text-accent" aria-hidden="true">◈</span> Hasit AI
           </Link>
           <nav aria-label="Primary" className="-mx-1 hidden max-w-full flex-1 items-center gap-1 overflow-x-auto whitespace-nowrap px-1 text-sm [scrollbar-width:thin] md:flex">
             {navItems.map((item) => (

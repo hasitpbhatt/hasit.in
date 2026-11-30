@@ -15,14 +15,14 @@ export default function Landing() {
       {/* Hero */}
       <section className="flex-1 flex flex-col items-center justify-center pt-10 pb-6 px-4 text-center">
         <h1 className="text-4xl font-bold text-content mb-4 tracking-tight">
-          freellm
+          Hasit AI
         </h1>
         <p className="text-xl text-muted mb-8 max-w-2xl mx-auto leading-relaxed">
-          The community-owned arena for indie AI models. Sign in with Google and spend earned credits on <span className="text-content font-medium">The Pool</span> — models kept alive by contributors. 1 credit = 1 token.
+          Chat with community-funded AI models. Sign in with Google and spend earned credits on <span className="text-content font-medium">The Pool</span> — models kept alive by contributors. 1 credit = 1 token.
         </p>
         <div className="flex flex-col sm:flex-row gap-4 justify-center">
-          <Link to="/chat" className="btn-primary px-8 py-3 text-sm font-medium">
-            Try a free chat →
+          <Link to="/login" className="btn-primary px-8 py-3 text-sm font-medium">
+            Sign in to chat →
           </Link>
           <Link to="/models" className="btn-secondary px-8 py-3 text-sm font-medium">
             Browse The Pool →
@@ -93,7 +93,7 @@ export default function Landing() {
       <section className="border-t border-line bg-bg">
         <div className="mx-auto max-w-4xl px-4 py-12">
           <div className="text-center mb-8">
-            <h2 className="text-2xl font-bold text-content mb-3">Door 3: Provider Directory</h2>
+            <h2 className="text-2xl font-bold text-content mb-3">Provider Directory</h2>
             <p className="text-muted max-w-lg mx-auto">
               Not sure which provider to use? Compare 20+ free LLM APIs and local runners side by side.
             </p>
@@ -114,7 +114,7 @@ export default function Landing() {
                   <li className="flex items-center gap-2"><span className="text-green-500">✓</span> Rate limits, free tier models, features compared</li>
                   <li className="flex items-center gap-2"><span className="text-green-500">✓</span> Gateways, direct providers, local runners categorized</li>
                   <li className="flex items-center gap-2"><span className="text-green-500">✓</span> Signup bonuses, pricing, best-for tags</li>
-                  <li className="flex items-center gap-2"><span className="text-green-500">✓</span> Affiliate links support freellm</li>
+                  <li className="flex items-center gap-2"><span className="text-green-500">✓</span> Affiliate links support Hasit AI</li>
                 </ul>
                 <button className="w-full mt-6 py-3 bg-blue-500 text-white rounded-lg font-medium group-hover:opacity-90 transition-colors">
                   Compare Providers →

@@ -27,7 +27,7 @@ export interface Provider {
 
 function withUtm(url: string, providerId: string): string {
   const u = new URL(url)
-  u.searchParams.set("utm_source", "freellm")
+  u.searchParams.set("utm_source", "hasit-ai")
   u.searchParams.set("utm_medium", "referral")
   u.searchParams.set("utm_campaign", "providers_page")
   u.searchParams.set("utm_content", providerId)

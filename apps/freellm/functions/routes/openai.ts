@@ -121,7 +121,7 @@ app.get('/v1/models', async (c) => {
         id: row.slug,
         object: 'model',
         created: 0,
-        owned_by: 'freellm',
+        owned_by: 'hasit-ai',
         access_tier: row.access_tier,
         scoped_only: row.scoped_only,
         ...(row.description ? { description: row.description } : {}),
@@ -432,6 +432,13 @@ app.post('/v1/chat/completions', centralAuthMiddleware, async (c) => {
     }
 
     const result = await settle('completed', usage)
+      const metadata = {
+        request_id: requestId,
+        credits_charged: result ? result.creditsCharged : null,
+        billed_source: result?.source ?? null,
+        provider: provider.upstream.label,
+      }
+
     return c.json({
       id: completionId,
       object: 'chat.completion',
@@ -441,12 +448,9 @@ app.post('/v1/chat/completions', centralAuthMiddleware, async (c) => {
       usage: usage
         ? { prompt_tokens: usage.input, completion_tokens: usage.output, total_tokens: usage.total }
         : undefined,
-      freellm: {
-        request_id: requestId,
-        credits_charged: result ? result.creditsCharged : null,
-        billed_source: result?.source ?? null,
-        provider: provider.upstream.label,
-      },
+      hasit: metadata,
+      // Legacy clients still read this field; remove only with a versioned API break.
+      freellm: metadata,
     })
   }
 

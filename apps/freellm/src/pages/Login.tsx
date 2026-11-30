@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Navigate, useSearchParams } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { Card } from '../components/ui'
 import { GoogleButton } from '../components/GoogleButton'
 import { useAuth } from '../lib/useAuth'
@@ -16,14 +16,19 @@ function stashedReferral(): string {
   }
 }
 
+function safeNext(value: string | null): string {
+  return value && /^\/[^/\\]/.test(value) ? value : '/dashboard'
+}
+
 export default function Login() {
   const { user, loading, setToken } = useAuth()
   const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
+  const exchanged = useRef(false)
   const [referred] = useState(() => stashedReferral() !== '')
   const [referral] = useState(stashedReferral)
 
-  const redirectTo = searchParams.get('next') ?? '/dashboard'
-  // OAuth failures come back as /login?error=… from the Google callback.
+  const redirectTo = safeNext(searchParams.get('next'))
   const rawOAuthError = searchParams.get('error')
   let oauthError: string | null = null
   try {
@@ -36,24 +41,19 @@ export default function Login() {
   useEffect(() => {
     const code = searchParams.get('code')
     const session = searchParams.get('session')
-    
-    if (code && session) {
-      // Exchange the one-time code for an access token
-      exchangeCode(code)
-        .then(({ accessToken }) => {
-          setToken(accessToken)
-          // Clean up URL and redirect
-          window.history.replaceState({}, '', redirectTo)
-          window.location.href = redirectTo
-        })
-        .catch((err) => {
-          console.error('OAuth exchange failed:', err)
-          // Show error and let user retry
-          window.history.replaceState({}, '', '/login?error=auth_failed')
-          window.location.href = '/login?error=auth_failed'
-        })
-    }
-  }, [searchParams, redirectTo, setToken])
+    if (!code || !session || exchanged.current) return
+    exchanged.current = true
+
+    exchangeCode(code)
+      .then(async ({ accessToken }) => {
+        await setToken(accessToken)
+        navigate(redirectTo, { replace: true })
+      })
+      .catch((err) => {
+        console.error('OAuth exchange failed:', err)
+        navigate('/login?error=auth_failed', { replace: true })
+      })
+  }, [navigate, redirectTo, searchParams, setToken])
 
   if (!loading && user) {
     return <Navigate to={redirectTo} replace />
@@ -91,11 +91,11 @@ async function exchangeCode(code: string): Promise<{ accessToken: string; sessio
     credentials: 'include',
     body: JSON.stringify({ code }),
   })
-  
+
   if (!response.ok) {
     const error = await response.json().catch(() => ({ error: 'Exchange failed' }))
     throw new Error(error.error || 'Exchange failed')
   }
-  
+
   return response.json()
 }
