@@ -84,14 +84,14 @@ async function buildFreeLlm() {
 function generateSitemap() {
   const BASE_URL = 'https://hasit.in';
 
-  // Only list URLs that actually resolve. Notably absent:
+  // Only list canonical URLs that actually resolve. Notably absent:
   //  - www: duplicate of the canonical root
-  //  - trx: legacy static faucet, serves / only and 404s on every app route
+  //  - trx2: temporary host that redirects to the canonical TRX host
   //  - auth: API-only broker, no browsable pages
-  //  - trx2 /claim and /p: the claim form lives at /, and /p requires a slug
+  //  - /claim and /p: the claim form lives at /, and /p requires a slug
   const SUBDOMAINS = [
     { subdomain: '', paths: ['/'], priority: '1.0' },
-    { subdomain: 'trx2', paths: ['/'] },
+    { subdomain: 'trx', paths: ['/'] },
     { subdomain: 'ai', paths: ['/', '/chat', '/models', '/providers', '/developers', '/earn'] },
     { subdomain: 'fitness', paths: ['/'] },
     { subdomain: 'quizify', paths: ['/'] },

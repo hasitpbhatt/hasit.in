@@ -7,7 +7,14 @@ import { freellmApp } from './apps/freellm';
 import { fitnessApp } from './apps/fitness';
 import { blogApp } from './apps/blog';
 import { authRoutes } from './lib/auth/routes';
-import { isLocalHostname, legacyAiHostRedirect, resolveAppKey, resolveSpaAssetPaths, type AppKey } from './lib/host-routing';
+import {
+  isLocalHostname,
+  legacyAiHostRedirect,
+  legacyTrxHostRedirect,
+  resolveAppKey,
+  resolveSpaAssetPaths,
+  type AppKey,
+} from './lib/host-routing';
 import { securityHeadersMiddleware } from './middleware/security-headers';
 
 type AppEnv = { Bindings: Env };
@@ -59,6 +66,11 @@ app.all('*', async (c) => {
   const aiRedirect = legacyAiHostRedirect(url, effectiveHostname, env.ENVIRONMENT);
   if (aiRedirect) {
     return new Response(null, { status: 308, headers: { Location: aiRedirect } });
+  }
+
+  const trxRedirect = legacyTrxHostRedirect(url, effectiveHostname, env.ENVIRONMENT);
+  if (trxRedirect) {
+    return new Response(null, { status: 308, headers: { Location: trxRedirect } });
   }
 
   // Miniflare rewrites the request URL to the first custom_domain route when

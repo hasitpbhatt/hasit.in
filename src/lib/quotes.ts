@@ -3,9 +3,9 @@
  *
  * The old VPS version (trx.hasit.in, modeled on "Faucet in a BOX Ultimate")
  * showed a rotating daily quote plus a top-nav list of author links that point
- * at `?p=<slug>` pages. The unified Worker (trx2.hasit.in) is missing both.
- * This module is intentionally self-contained so templates.ts can wire it in
- * without pulling in any other dependencies.
+ * at `?p=<slug>` pages. The Worker renders the quote and navigation; the legacy
+ * author pages are not yet part of the unified app. This module is intentionally
+ * self-contained so templates.ts can use it without other dependencies.
  *
  * All quote text here is original and written in the spirit of the classic
  * faucet sections — no copyrighted passages are reproduced.

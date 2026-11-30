@@ -1,23 +1,19 @@
 /**
  * Resolve the public faucet host from an incoming request.
  *
- * Pinning the host in templates is how every trx2 visitor ended up with a
- * referral link pointing at the legacy `trx.hasit.in` Pages app. Deriving it
- * from the request keeps referral links, share links and nav links on whichever
- * host the visitor actually used, and survives the planned `trx2` -> `trx` move
- * without another sweep for literals.
+ * Deriving the host from each request keeps referral and share links on the
+ * canonical faucet host while the temporary `trx2` host redirects to `trx`.
  */
 
 /** Hosts the faucet may legitimately be served from. */
 const TRX_HOSTS = new Set(['trx.hasit.in', 'trx2.hasit.in']);
 
 /** Used when a request arrives without a usable Host header. */
-export const DEFAULT_TRX_HOST = 'trx2.hasit.in';
+export const DEFAULT_TRX_HOST = 'trx.hasit.in';
 
 /**
- * Public faucet origin used by pages that are NOT served on the faucet host
- * (the portfolio, marketing copy). Single place to change when the faucet moves
- * from `trx2.hasit.in` to `trx.hasit.in`.
+ * Canonical faucet origin used by pages outside the faucet host, such as the
+ * portfolio and marketing copy.
  */
 export const TRX_PUBLIC_ORIGIN = `https://${DEFAULT_TRX_HOST}`;
 

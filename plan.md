@@ -160,7 +160,7 @@ The Worker configuration includes:
 - The `AUTH_STATE` Durable Object binding and its `[[migrations]]` block
 - The `RATE_LIMITER` Durable Object binding
 - An `[assets]` block with `directory = "./public"` and `binding = "ASSETS"`
-- `routes` entries using `custom_domain = true` for configured hostnames. `trx.hasit.in` and `blog.hasit.in` remain excluded pending route-ownership checks.
+- `routes` entries using `custom_domain = true` for configured hostnames. `trx.hasit.in` is the canonical faucet host; detach it from the legacy Pages project before deployment. `blog.hasit.in` remains excluded pending route-ownership checks.
 - A `[vars]` block for public environment configuration
 - No request-path KV binding: the CoinGecko price cache uses the Cache API and isolate-level request coalescing.
 
@@ -312,7 +312,8 @@ A deploy must never be able to mutate the D1 schema, so a normal push to `main` 
 
 ### Manual Pre-Deployment Checks
 
-- [ ] Verify `trx.hasit.in` and `blog.hasit.in` route ownership before adding them to `wrangler.toml`
+- [ ] Detach `trx.hasit.in` from the legacy Pages project before deploying the Worker route
+- [ ] Verify `blog.hasit.in` route ownership before adding it to `wrangler.toml`
 - [ ] All required Worker secrets are set
 - [ ] JWT keys are generated and set
 - [ ] Google OAuth is configured (redirect URI: `https://auth.hasit.in/callback`)
@@ -323,7 +324,7 @@ A deploy must never be able to mutate the D1 schema, so a normal push to `main` 
 
 - [ ] `https://trx.hasit.in` loads the faucet page
 - [ ] `https://trx.hasit.in/admin` shows the login page
-- [ ] `https://trx.hasit.in/api/price` returns JSON
+- [ ] `https://trx2.hasit.in/` redirects to `https://trx.hasit.in/`
 - [ ] `https://auth.hasit.in/health` returns OK
 - [ ] Claim flow works end-to-end
 - [ ] Admin login works
@@ -338,8 +339,8 @@ A deploy must never be able to mutate the D1 schema, so a normal push to `main` 
 |------|-------------------|
 | `hasit.in` | Portfolio HTML |
 | `www.hasit.in` | Portfolio HTML |
-| `trx.hasit.in` | HTML faucet page (after route-ownership check) |
-| `trx2.hasit.in` | HTML faucet page |
+| `trx.hasit.in` | HTML faucet page |
+| `trx2.hasit.in` | 308 redirect to `trx.hasit.in` |
 | `ai.hasit.in` | Hasit AI SPA; `/api/*` and `/v1/*` use mounted Worker handlers (`freellm.hasit.in` is a 308 alias) |
 | `fitness.hasit.in` | Fitness static app |
 | `finance.hasit.in` | Finance static app and API |
@@ -365,7 +366,7 @@ A deploy must never be able to mutate the D1 schema, so a normal push to `main` 
 
 ## 📝 Remaining Manual Steps
 
-1. Verify ownership and route availability for `trx.hasit.in` and `blog.hasit.in`.
+1. Detach `trx.hasit.in` from the legacy Pages project and verify `blog.hasit.in` route ownership.
 2. Reconcile the legacy root FreeLLM schema with the imported upstream migration chain; inspect the actual D1 schema read-only and prepare a data-preserving migration plan before any D1 changes.
 3. Keep Interview on Pages with its planned Pages-local D1/password auth; add a shared Worker API only if an explicit plan specifies one.
 4. Configure the required Worker secrets, including FreeLLM's `ENCRYPTION_KEY`, `ADMIN_PASSWORD` on a fresh database, and `FREELLM_API_KEY` for AI features (Quiz, Finance, Games).

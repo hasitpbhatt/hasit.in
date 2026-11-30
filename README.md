@@ -14,7 +14,8 @@ holding all app data behind per-app table prefixes.
 │  Host router (src/lib/host-routing.ts) resolves the app from  │
 │  the request hostname:                                        │
 │    hasit.in, www.hasit.in  → portfolio (server-rendered)      │
-│    trx2.hasit.in           → TRX faucet (server-rendered)     │
+│    trx.hasit.in            → TRX faucet (server-rendered)     │
+│    trx2.hasit.in           → 308 to trx.hasit.in              │
 │    ai.hasit.in             → Hasit AI (SPA + Worker API)       │
 │    freellm.hasit.in        → 308 to ai.hasit.in               │
 │    fitness.hasit.in        → reverse proxy to the fitness app │
@@ -103,16 +104,16 @@ hasit.in/
 | Hostname | App | Served by |
 |----------|-----|-----------|
 | `hasit.in`, `www.hasit.in` | Portfolio | Worker (server-rendered) |
-| `trx2.hasit.in` | TRX Faucet | Worker (server-rendered) |
+| `trx.hasit.in` | TRX Faucet | Worker (server-rendered) |
+| `trx2.hasit.in` | Temporary alias | Worker redirects with `308` to `trx.hasit.in` |
 | `ai.hasit.in` | Hasit AI | Worker API + SPA in `public/_spa/freellm/` |
 | `freellm.hasit.in` | Legacy alias | Worker redirects with `308` to `ai.hasit.in` |
 | `fitness.hasit.in` | Fitness | Worker reverse proxy → `FITNESS_ORIGIN` |
 | `auth.hasit.in` | Auth broker | Worker, **API only** (no browsable UI) |
 | `quizify.hasit.in`, `blog.hasit.in` | Separate Pages projects | Not this Worker |
 
-`trx.hasit.in` is a **legacy Pages project** (`trx-hasit-in`), not a route of this Worker. Do not
-add it to `wrangler.toml` until it has been detached from that Pages project; the faucet host
-will move from `trx2` to `trx` once parity is reached.
+`trx.hasit.in` must be detached from the legacy `trx-hasit-in` Pages project before deploying
+the Worker custom-domain route. Keep `trx2.hasit.in` bound while it serves as the redirect alias.
 
 ## Hostname-resolution rule
 
@@ -122,7 +123,7 @@ working when a hostname moves:
 ```ts
 import { resolveTrxHost, resolveTrxOrigin } from './lib/trx-host';
 
-const host = resolveTrxHost(request);    // allowlisted, falls back to trx2.hasit.in
+const host = resolveTrxHost(request);    // allowlisted, falls back to trx.hasit.in
 const origin = resolveTrxOrigin(request); // `https://${host}`
 ```
 

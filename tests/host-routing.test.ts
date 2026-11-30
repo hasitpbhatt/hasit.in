@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   isKnownSubdomain,
   legacyAiHostRedirect,
+  legacyTrxHostRedirect,
   resolveAppKey,
 } from '../src/lib/host-routing.ts';
 
@@ -55,4 +56,22 @@ test('legacy host stays live in development', () => {
 test('canonical AI host never redirects', () => {
   const url = new URL('https://ai.hasit.in/chat');
   assert.equal(legacyAiHostRedirect(url, 'ai.hasit.in', 'production'), null);
+});
+
+test('temporary TRX host redirects to the canonical host and preserves the URL', () => {
+  const url = new URL('https://trx2.hasit.in/claim?address=abc');
+  assert.equal(
+    legacyTrxHostRedirect(url, 'trx2.hasit.in', 'production'),
+    'https://trx.hasit.in/claim?address=abc',
+  );
+});
+
+test('temporary TRX host stays available in development', () => {
+  const url = new URL('https://trx2.hasit.in/claim');
+  assert.equal(legacyTrxHostRedirect(url, 'trx2.hasit.in', 'development'), null);
+});
+
+test('canonical TRX host never redirects', () => {
+  const url = new URL('https://trx.hasit.in/claim');
+  assert.equal(legacyTrxHostRedirect(url, 'trx.hasit.in', 'production'), null);
 });

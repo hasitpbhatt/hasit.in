@@ -28,6 +28,8 @@ const ROOT_DOMAIN = 'hasit.in';
 
 export const AI_CANONICAL_HOST = 'ai.hasit.in';
 export const AI_LEGACY_HOST = 'freellm.hasit.in';
+export const TRX_CANONICAL_HOST = 'trx.hasit.in';
+export const TRX_LEGACY_HOST = 'trx2.hasit.in';
 
 /**
  * Canonicalise the old FreeLLM host in production. `308` preserves method and
@@ -60,6 +62,21 @@ export function resolveAiRedirectHost(
   const h = hostname.toLowerCase().replace(/:\d+$/, '');
   if (h !== AI_LEGACY_HOST || environment === 'development') return null;
   return AI_CANONICAL_HOST;
+}
+
+/** Redirect the temporary TRX hostname to the canonical faucet host. */
+export function legacyTrxHostRedirect(
+  url: URL,
+  hostname: string,
+  environment: string | undefined
+): string | null {
+  const h = hostname.toLowerCase().replace(/:\d+$/, '');
+  if (environment === 'development' || h !== TRX_LEGACY_HOST) return null;
+
+  const target = new URL(url.toString());
+  target.protocol = 'https:';
+  target.host = TRX_CANONICAL_HOST;
+  return target.toString();
 }
 
 // Build output is staged under a private prefix. Clean browser URLs are
