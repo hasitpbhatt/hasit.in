@@ -2,7 +2,6 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 
 import { trx, toSettingsMap } from '../../../lib/db/trx-queries';
-import { coingecko } from '../../../lib/coingecko';
 import { parseRewards } from '../../../lib/validator';
 import { getClientIP } from '../../../lib/validator';
 import { rateLimitMiddleware } from '../../../middleware/rate-limit';
@@ -16,23 +15,6 @@ apiRoutes.use('*', cors({
 }));
 
 apiRoutes.use('*', rateLimitMiddleware('trx'));
-
-// GET /api/price - Get TRX price
-apiRoutes.get('/price', async (c) => {
-  const price = await coingecko.getPrice(c.env, 'TRX');
-  
-  if (!price) {
-    return c.json({ error: 'Price unavailable' }, 503);
-  }
-  
-  return c.json({
-    symbol: 'TRX',
-    usd: price.usd,
-    usd_24h_change: price.usd_24h_change,
-    btc: price.btc,
-    last_updated: price.last_updated,
-  });
-});
 
 // GET /api/stats - Get faucet stats
 apiRoutes.get('/stats', async (c) => {

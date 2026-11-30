@@ -99,12 +99,9 @@ await check('GET /admin/login serves the admin login', async () => {
   assert(text.includes('Admin Login'), 'no admin login markup in body');
 });
 
-await check('GET /api/price returns json', async () => {
-  const { response, body } = await request('/api/price', 'localhost');
-  assert(response.status === 200, `status ${response.status}`);
-  assert(body && typeof body.usd === 'number', 'no usd price');
-  assert(typeof body.btc === 'number', 'no btc price');
-  assert(typeof body.usd_24h_change === 'number', 'no 24h change');
+await check('GET /api/price is not exposed', async () => {
+  const { response } = await request('/api/price', 'localhost');
+  assert(response.status === 404, `status ${response.status}`);
 });
 
 await check('GET /api/stats returns json', async () => {
