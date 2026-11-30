@@ -10,11 +10,9 @@ import {
   encryptRefreshToken,
 } from './db';
 import type { Env } from '../../env';
+import { ALLOWED_ORIGINS, isValidApp, trustedReturnUrl, type ValidApp } from './return-url';
 
 export const authRoutes = new Hono<{ Bindings: Env }>();
-
-const VALID_APPS = ['freellm', 'fitness', 'blog', 'trx', 'quizify'] as const;
-type ValidApp = typeof VALID_APPS[number];
 
 const AUTH_STATE_OBJECT = 'oauth-state';
 const AUTH_STATE_TTL_MS = 600_000;
@@ -41,31 +39,6 @@ function readCookie(cookieHeader: string | undefined, name: string): string | nu
   if (!cookieHeader) return null;
   const match = cookieHeader.match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`));
   return match ? decodeURIComponent(match[1]) : null;
-}
-
-function isValidApp(app: string): app is ValidApp {
-  return (VALID_APPS as readonly string[]).includes(app);
-}
-
-/** Only app subdomains may be used as a post-login redirect target. */
-const ALLOWED_ORIGINS = new Set([
-  'https://hasit.in',
-  'https://www.hasit.in',
-  'https://auth.hasit.in',
-  'https://trx2.hasit.in',
-  ...VALID_APPS.map((app) => `https://${app}.hasit.in`),
-]);
-
-function trustedReturnUrl(value: string | undefined, app: ValidApp): string {
-  const fallback = `https://${app}.hasit.in`;
-  if (!value) return fallback;
-  try {
-    const url = new URL(value);
-    if (url.protocol !== 'https:' || !ALLOWED_ORIGINS.has(url.origin)) return fallback;
-    return url.toString();
-  } catch {
-    return fallback;
-  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

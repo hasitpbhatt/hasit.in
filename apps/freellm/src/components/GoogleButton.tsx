@@ -21,12 +21,14 @@ export function GoogleButton({
   const safeNext = next && /^\/[^/\\]/.test(next) ? next : null
   const safeRef = referral && /^[a-z0-9]{2,32}$/i.test(referral) ? referral.toLowerCase() : null
   
-  // Build the return URL with ref for referral attribution
-  const params = new URLSearchParams()
-  if (safeNext) params.set('return', safeNext)
-  if (safeRef) params.set('ref', safeRef)
-  const query = params.toString()
-  const href = query ? `${AUTH_DOMAIN}/login/freellm?${query}` : `${AUTH_DOMAIN}/login/freellm`
+  // Return to the SPA login route so it can exchange the one-time callback code.
+  const returnParams = new URLSearchParams()
+  if (safeNext) returnParams.set('next', safeNext)
+  if (safeRef) returnParams.set('ref', safeRef)
+  const returnQuery = returnParams.toString()
+  const returnUrl = `https://ai.hasit.in/login${returnQuery ? `?${returnQuery}` : ''}`
+  const params = new URLSearchParams({ return: returnUrl })
+  const href = `${AUTH_DOMAIN}/login/freellm?${params.toString()}`
   
   // NOTE: href stays put during the navigating state. An earlier version
   // swapped href to undefined on click for feedback, which cancelled the
@@ -36,7 +38,7 @@ export function GoogleButton({
     <a
       href={href}
       onClick={() => setNavigating(true)}
-      title="Leaves freellm for Google sign-in, then returns here"
+      title="Leaves Hasit AI for Google sign-in, then returns here"
       className={`btn-secondary flex w-full items-center justify-center gap-2.5 ${navigating ? 'opacity-60' : ''}`}
     >
       <svg aria-hidden="true" viewBox="0 0 48 48" className="h-4 w-4">
