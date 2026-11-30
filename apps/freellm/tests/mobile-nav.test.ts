@@ -12,10 +12,12 @@ const bottomNav = read("./src/components/nav/MobileBottomNav.tsx")
 const mobileMenu = read("./src/components/nav/MobileMenu.tsx")
 const appShell = read("./src/components/AppShell.tsx")
 
-test("mobile bottom nav: five core tabs, all thumb-reachable", () => {
-  for (const to of ["/dashboard", "/chat", "/keys", "/earn", "/models"]) {
+test("mobile bottom nav: four core tabs, all thumb-reachable", () => {
+  for (const to of ["/dashboard", "/chat", "/earn", "/models"]) {
     assert.ok(bottomNav.includes(to), "bottom nav links to " + to)
   }
+  assert.ok(!bottomNav.includes("/keys"), "BYOK keys tab is gone")
+  assert.ok(!bottomNav.includes("KeyIcon"), "unused KeyIcon is gone")
   assert.ok(bottomNav.includes("fixed inset-x-0 bottom-0"), "bar is pinned to the bottom")
   assert.ok(bottomNav.includes("min-h-[56px]"), "each tab is >=56px tall")
   assert.ok(bottomNav.includes("md:hidden"), "bottom nav is mobile-only")
@@ -41,6 +43,7 @@ test("mobile drawer: secondary destinations and account controls", () => {
   assert.ok(mobileMenu.includes("help@freellm.hasit.in"), "drawer surfaces support email")
   assert.ok(mobileMenu.includes("logout"), "drawer can sign out")
   assert.ok(mobileMenu.includes("user.balance_credits"), "drawer shows the credit balance")
+  assert.ok(!mobileMenu.includes("vault"), "vault wording is gone")
 })
 
 test("mobile drawer: is a proper modal dialog with keyboard escape", () => {
@@ -67,8 +70,9 @@ test("app shell: desktop nav and mobile controls are mutually exclusive", () => 
 })
 
 test("app shell: still renders every primary destination on desktop", () => {
-  for (const label of ["Dashboard", "Chat", "Your Keys", "Earn", "Models", "Providers", "API"]) {
+  for (const label of ["Dashboard", "Chat", "Earn", "Models", "Providers", "API"]) {
     assert.ok(appShell.includes("label: '" + label + "'"), "top nav keeps " + label)
   }
+  assert.ok(!appShell.includes("Your Keys"), "Your Keys nav item is gone")
   assert.ok(appShell.includes("user?.role === \"admin\""), "admin link stays gated by role")
 })

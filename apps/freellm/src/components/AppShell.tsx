@@ -9,7 +9,6 @@ import ThemeToggle from './ThemeToggle'
 const navItems = [
   { to: '/dashboard', label: 'Dashboard' },
   { to: '/chat', label: 'Chat' },
-  { to: '/keys', label: 'Your Keys' },
   { to: '/earn', label: 'Earn' },
   { to: '/models', label: 'Models' },
   { to: '/providers', label: 'Providers' },

@@ -1,6 +1,6 @@
 // Crypto primitives for the Workers runtime (WebCrypto only).
 //   * passwords  — PBKDF2-SHA256, 100k iterations, per-user salt
-//   * secrets    — AES-256-GCM (provider bearers, BYOK vault)
+//   * secrets    — AES-256-GCM (pool upstream bearer keys)
 //   * tokens     — UUIDv4 session tokens; SHA-256 for state-store key derivation
 
 const PBKDF2_ITERATIONS = 100_000

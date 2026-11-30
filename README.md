@@ -15,7 +15,8 @@ holding all app data behind per-app table prefixes.
 │  the request hostname:                                        │
 │    hasit.in, www.hasit.in  → portfolio (server-rendered)      │
 │    trx2.hasit.in           → TRX faucet (server-rendered)     │
-│    freellm.hasit.in        → FreeLLM (SPA + Worker API)       │
+│    ai.hasit.in             → Hasit AI (SPA + Worker API)       │
+│    freellm.hasit.in        → 308 to ai.hasit.in               │
 │    fitness.hasit.in        → reverse proxy to the fitness app │
 │    auth.hasit.in           → shared OAuth / JWT broker (API)  │
 ├──────────────────────────────────────────────────────────────┤
@@ -103,7 +104,8 @@ hasit.in/
 |----------|-----|-----------|
 | `hasit.in`, `www.hasit.in` | Portfolio | Worker (server-rendered) |
 | `trx2.hasit.in` | TRX Faucet | Worker (server-rendered) |
-| `freellm.hasit.in` | FreeLLM | Worker API + SPA in `public/_spa/freellm/` |
+| `ai.hasit.in` | Hasit AI | Worker API + SPA in `public/_spa/freellm/` |
+| `freellm.hasit.in` | Legacy alias | Worker redirects with `308` to `ai.hasit.in` |
 | `fitness.hasit.in` | Fitness | Worker reverse proxy → `FITNESS_ORIGIN` |
 | `auth.hasit.in` | Auth broker | Worker, **API only** (no browsable UI) |
 | `quizify.hasit.in`, `blog.hasit.in` | Separate Pages projects | Not this Worker |
@@ -171,7 +173,8 @@ Table names above are suffixes of their prefix (`core_users`, `analytics_events`
 | `009_analytics.sql` | Cross-app analytics |
 | `010_trx_faucet.sql` | Faucet tables (idempotent; includes `ProxyCheck` and `NH_Log`) |
 | `011_trx_streaks.sql` | Daily claim streaks |
-| `012_freellm_runtime_state.sql` | D1-backed FreeLLM sessions, OAuth state, rate-limit counters |
+| `012_freellm_runtime_state.sql` | D1-backed FreeLLM sessions and rate-limit counters |
+| `013_freellm_remove_user_credentials.sql` | Deletes personal vault rows and token bindings |
 
 ```bash
 npm run db:migrate:local    # local D1
@@ -189,9 +192,9 @@ ES256 JWTs (15-minute access tokens, 30-day refresh tokens) that apps validate l
 per-app revocation path. There is no sign-in page on that host.
 
 The TRX faucet is unauthenticated by design and does not use Google sign-in; it relies on
-Turnstile plus its own claim session. FreeLLM keeps its own account model and needs
-`ENCRYPTION_KEY` for its key vault and `RESEND_API_KEY` for verification mail, with Google OAuth
-allowing `https://freellm.hasit.in/api/auth/google/callback`.
+Turnstile plus its own claim session. Hasit AI uses the shared broker for every login and maps
+the verified Google identity to a FreeLLM account. Only admins provision upstream pool keys;
+users spend credits and never supply provider credentials.
 
 ## Fitness proxy
 
@@ -228,7 +231,7 @@ hardcoded in templates.
 | `JWT_PRIVATE_KEY` / `JWT_PUBLIC_KEY` | ES256 signing (public key derived if absent) |
 | `GOOGLE_CLIENT_SECRET` | Google OAuth |
 | `FREELLM_API_KEY` / `FREELLM_MODEL` | Default FreeLLM upstream |
-| `ENCRYPTION_KEY` | FreeLLM key-vault encryption |
+| `ENCRYPTION_KEY` | FreeLLM admin pool-key encryption |
 | `RESEND_API_KEY` | FreeLLM email verification |
 | `ADMIN_PASSWORD` | Bootstraps the first faucet admin login only |
 

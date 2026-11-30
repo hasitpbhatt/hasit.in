@@ -1,28 +1,23 @@
 // The OpenAI-compatible surface — /v1.
 //
 //   GET  /v1/models              the catalog in OpenAI's shape (public)
-//   POST /v1/chat/completions    chat through The Pool, billed 1:1 on tokens;
-//                                or through your own vault credential with
-//                                key_mode=byok + key_id (free, unmetered)
+//   POST /v1/chat/completions    chat through The Pool, billed 1:1 on tokens
 //
 // Auth: session cookie OR `Authorization: Bearer fl_…` (see routes/apikeys.ts).
 // The wire contract is OpenAI's, so the OpenAI SDKs and every
 // OpenAI-compatible tool work unchanged with:
-//   new OpenAI({ baseURL: 'https://freellm.hasit.in/v1', apiKey: 'fl_…' })
+//   new OpenAI({ baseURL: 'https://ai.hasit.in/v1', apiKey: 'fl_…' })
 //
-// Pool billing reuses the pool metering path exactly — reserve, failover
+// Every request uses the admin-managed upstream pool: reserve, failover
 // across provider configs, settle on provider-reported usage (flat rate as
-// the fallback). BYOK dials the caller's own vault row (api_key or oauth,
-// one of possibly several personal accounts) and settles free with
-// key_mode='byok' — it never touches The Pool or any shared credential.
+// the fallback). Bearer tokens are plain credentials; they bill pool credits.
 
-import { Hono, type Context } from 'hono'
+import { Hono } from 'hono'
 import { centralAuthMiddleware, getCentralUser, canAccessCentralUserModel } from '../lib/middleware'
 import { computeSpendable, estimateReserve, placeHold, settleRequest, IMAGE_RESERVE_TOKENS, type Usage } from '../lib/metering'
-import { contentImageCount, contentTextLength, parseOpenAiMessages, type ChatMessage } from '../lib/openai-messages'
+import { contentImageCount, contentTextLength, parseOpenAiMessages } from '../lib/openai-messages'
 import { aliasSupportsVision, loadAlias, openCall, recordOutcome } from '../lib/providers'
-import { newId, sha256Hex } from '../lib/crypto'
-import { dialConnection, connectionSettleModel, getUsableConnection } from '../lib/connections'
+import { newId } from '../lib/crypto'
 import { readJsonBody } from '../lib/request-body'
 import { allowRequest } from '../lib/ratelimit'
 import { EMPTY_COMPLETION_REASON, isBillableCompletion } from '../lib/completion'
@@ -41,8 +36,6 @@ const V1_RATE_WINDOW_SECONDS = 60
 // Fitness aborts a scan at 60s. Leave headroom for response parsing and
 // settlement by capping the whole upstream failover walk for non-stream calls.
 const V1_NON_STREAM_DEADLINE_MS = 50_000
-
-type OpenAiMessage = ChatMessage
 
 /** OpenAI's error envelope, so SDKs surface a useful message instead of "undefined". */
 const openAiBody = (type: string, message: string, code: string | null = null) => ({ error: { message, type, code } })
@@ -210,9 +203,6 @@ app.post('/v1/chat/completions', centralAuthMiddleware, async (c) => {
     temperature?: unknown
     top_p?: unknown
     required_capabilities?: unknown
-    key_mode?: unknown
-    key_id?: unknown
-    connection_id?: unknown
   }>(c.req.raw)
   if (!parsed.ok) {
     return c.json(openAiBody('invalid_request_error', 'Request body is too large.', 'payload_too_large'), 413)
@@ -244,48 +234,6 @@ app.post('/v1/chat/completions', centralAuthMiddleware, async (c) => {
   const stream = payload?.stream === true
   const includeUsage =
     stream && (payload?.stream_options as { include_usage?: unknown } | undefined)?.include_usage === true
-
-  // ---- Connection: the caller's own credential, selected without magic ----
-  // Precedence: an explicit body field (connection_id, or the legacy
-  // key_mode=byok + key_id) over the connection this API token is bound to.
-  const auth = c.req.header('Authorization') ?? ''
-  const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : ''
-  const bodyConnectionId =
-    typeof payload?.connection_id === 'string' && payload.connection_id
-      ? payload.connection_id
-      : payload?.key_mode === 'byok' && typeof payload?.key_id === 'string'
-        ? payload.key_id
-        : ''
-  const connectionId = bodyConnectionId || (bearer ? ((await connectionIdForToken(c.env, bearer)) ?? '') : '')
-
-  const requestedMax =
-    typeof payload?.max_tokens === 'number' && payload.max_tokens > 0
-      ? Math.floor(payload.max_tokens)
-      : typeof payload?.max_completion_tokens === 'number' && payload.max_completion_tokens > 0
-        ? Math.floor(payload.max_completion_tokens)
-        : 8192
-
-  if (connectionId) {
-    if (imageCount > 0) {
-      return c.json(
-        openAiBody(
-          'invalid_request_error',
-          'Image input is not available with a personal connection yet.',
-          'vision_unsupported',
-        ),
-        400,
-      )
-    }
-    return chatWithConnection(c, {
-      user,
-      messages,
-      upstreamModel: slug,
-      maxTokens: requestedMax,
-      stream,
-      includeUsage,
-      connectionId,
-    })
-  }
 
   // ---- Pool: resolve the alias, reserve, failover ----
   const alias = await loadAlias(c.env, slug)
@@ -352,7 +300,7 @@ app.post('/v1/chat/completions', centralAuthMiddleware, async (c) => {
     return c.json(
       openAiBody(
         'billing_error',
-        `This request needs about ${reserve.toLocaleString('en-US')} credits — you have ${spendable.available.toLocaleString('en-US')} spendable. Earn more at https://freellm.hasit.in/earn.`,
+        `This request needs about ${reserve.toLocaleString('en-US')} credits — you have ${spendable.available.toLocaleString('en-US')} spendable. Earn more at https://ai.hasit.in/earn.`,
         'insufficient_credits',
       ),
       402,
@@ -607,335 +555,5 @@ app.post('/v1/chat/completions', centralAuthMiddleware, async (c) => {
     },
   })
 })
-
-// ------------------------------------------------------- connection completions
-// Dials the caller's own connection (a personal api_key/oauth account, or a
-// shared one) instead of The Pool. No reserve, no hold, no charge — the usage
-// event records key_mode='byok' for attribution only.
-
-/** The connection an API token is bound to, if any (the no-magic-param path). */
-async function connectionIdForToken(env: Bindings, bearer: string): Promise<string | null> {
-  if (!bearer) return null
-  const rec = await env.DB.prepare('SELECT connection_id FROM freellm_api_tokens WHERE token_hash = ?')
-    .bind(await sha256Hex(bearer))
-    .first<{ connection_id: string | null }>()
-  return rec?.connection_id ?? null
-}
-
-/** A free, zero-cost model row so connection usage has something to attribute to. */
-// Dials the caller's own connection (personal or shared), free and unmetered.
-// `upstreamModel` is the request's `model` field, passed straight through — the
-// wire contract stays plain OpenAI: no key_mode, no key_id.
-async function chatWithConnection(
-  c: Context<{ Bindings: Bindings; Variables: Variables }>,
-  opts: {
-    user: { id: string; balance_credits: number }
-    messages: OpenAiMessage[]
-    upstreamModel: string
-    maxTokens: number
-    stream: boolean
-    includeUsage: boolean
-    connectionId: string
-  },
-): Promise<Response> {
-  const { user, messages, upstreamModel, maxTokens, stream, includeUsage, connectionId } = opts
-  const conn = await getUsableConnection(c.env, user.id, connectionId)
-  if (!conn) {
-    return c.json(openAiBody('invalid_request_error', 'Connection not found or access denied.', 'connection_not_found'), 404)
-  }
-
-  const requestId = newId()
-  const startedAt = Date.now()
-  const completionId = `chatcmpl-${requestId.replace(/-/g, '').slice(0, 24)}`
-  const created = Math.floor(Date.now() / 1000)
-  const isCodex = conn.protocol === 'codex'
-  const settleModel = connectionSettleModel(conn.id, upstreamModel)
-
-  let upstream: Response
-  try {
-    upstream = await dialConnection(c, conn, { messages, upstreamModel, maxTokens, stream })
-  } catch (err) {
-    await settleRequest(c.env.DB, {
-              userId: user.id,
-      requestId,
-      model: settleModel,
-      providerLabel: conn.label,
-      settlement: { kind: 'failed', reason: err instanceof Error ? err.message : 'network error' },
-      latencyMs: Date.now() - startedAt,
-      free: true,
-    })
-    // Log health event: chat failure (network error)
-    const failEventId = newId()
-    const failTimestamp = Date.now()
-    await c.env.DB.prepare(
-      `INSERT INTO freellm_key_health_events (id, connection_id, user_id, event_type, error_code, error_message, latency_ms, request_model, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).bind(failEventId, conn.id, user.id, 'chat_failure', 'network_error', err instanceof Error ? err.message : 'network error', failTimestamp - startedAt, upstreamModel, failTimestamp).run()
-    return c.json(
-      openAiBody('server_error', `${conn.label} is unreachable: ${err instanceof Error ? err.message : 'network error'}`, 'upstream_failed'),
-      502,
-    )
-  }
-  if (!upstream.ok) {
-    const errText = (await upstream.text().catch(() => '')).slice(0, 300)
-    await settleRequest(c.env.DB, {
-              userId: user.id,
-      requestId,
-      model: settleModel,
-      providerLabel: conn.label,
-      settlement: { kind: 'failed', reason: `${upstream.status} ${errText}` },
-      latencyMs: Date.now() - startedAt,
-      free: true,
-    })
-    // Log health event: chat failure (upstream error)
-    const failEventId = newId()
-    const failTimestamp = Date.now()
-    await c.env.DB.prepare(
-      `INSERT INTO freellm_key_health_events (id, connection_id, user_id, event_type, error_code, error_message, latency_ms, request_model, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).bind(failEventId, conn.id, user.id, 'chat_failure', `http_${upstream.status}`, errText, failTimestamp - startedAt, upstreamModel, failTimestamp).run()
-    return c.json(
-      openAiBody('server_error', `${conn.label} returned ${upstream.status}: ${errText}`, 'upstream_failed'),
-      502,
-    )
-  }
-
-  const settle = async (kind: 'completed' | 'aborted' | 'failed', usage?: Usage | null, reason?: string) => {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        return await settleRequest(c.env.DB, {
-                          userId: user.id,
-          requestId,
-          model: settleModel,
-          providerLabel: conn.label,
-          settlement: kind === 'completed' ? { kind, usage: usage ?? null } : { kind, reason },
-          latencyMs: Date.now() - startedAt,
-          usage: usage ?? null,
-          free: true,
-        })
-      } catch (err) {
-        console.error('[v1:connection] settleRequest failed (attempt %d)', attempt, completionId, err)
-      }
-    }
-    return null
-  }
-
-  const baseChunk = {
-    id: completionId,
-    object: 'chat.completion.chunk' as const,
-    created,
-    model: upstreamModel,
-  }
-  const sse = (choices: unknown[], extra: Record<string, unknown> = {}) =>
-    `data: ${JSON.stringify({ ...baseChunk, choices, ...extra })}\n\n`
-
-  // ---- non-streaming: aggregate the upstream body into one completion ----
-  if (!stream) {
-    let content = ''
-    let finishReason: string | null = null
-    let usage: Usage | null = null
-    try {
-      if (isCodex) {
-        // Translated OpenAI SSE — same aggregation as the pool path.
-        const text = await upstream.text()
-        for (const line of text.split('\n')) {
-          const parsed = parseSseLine(line)
-          if (!parsed) continue
-          usage = usageFromChunk(parsed) ?? usage
-          const choice = (parsed.choices as Array<{ delta?: { content?: unknown }; finish_reason?: unknown }> | undefined)?.[0]
-          if (typeof choice?.delta?.content === 'string') content += choice.delta.content
-          if (typeof choice?.finish_reason === 'string') finishReason = choice.finish_reason
-        }
-      } else {
-        const data = (await upstream.json().catch(() => ({} as Record<string, unknown>))) as Record<string, unknown>
-        const choices = data.choices as Array<{ message?: { content?: string }; finish_reason?: string }> | undefined
-        const choice = choices?.[0]
-        if (choice?.message?.content) content = choice.message.content
-        if (choice?.finish_reason) finishReason = choice.finish_reason
-        const u = data.usage as { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } | undefined
-        if (u && typeof u.prompt_tokens === 'number' && typeof u.completion_tokens === 'number' && typeof u.total_tokens === 'number') {
-          usage = { input: u.prompt_tokens, output: u.completion_tokens, total: u.total_tokens }
-        }
-      }
-    } catch (err) {
-      await settle('failed', null, err instanceof Error ? err.message : 'upstream response failed')
-      // Log health event: chat failure (parse error)
-      const failEventId = newId()
-      const failTimestamp = Date.now()
-      await c.env.DB.prepare(
-        `INSERT INTO freellm_key_health_events (id, connection_id, user_id, event_type, error_code, error_message, latency_ms, request_model, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            ).bind(failEventId, conn.id, user.id, 'chat_failure', 'parse_error', err instanceof Error ? err.message : 'upstream response failed', failTimestamp - startedAt, upstreamModel, failTimestamp).run()
-      return c.json(openAiBody('server_error', 'The upstream response failed — no charge was made.', 'upstream_failed'), 502)
-    }
-    if (!isBillableCompletion(content)) {
-      await settle('failed', null, EMPTY_COMPLETION_REASON)
-      // Log health event: chat failure (empty completion)
-      const failEventId = newId()
-      const failTimestamp = Date.now()
-      await c.env.DB.prepare(
-        `INSERT INTO freellm_key_health_events (id, connection_id, user_id, event_type, error_code, error_message, latency_ms, request_model, request_tokens, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                ).bind(failEventId, conn.id, user.id, 'chat_failure', 'empty_completion', EMPTY_COMPLETION_REASON, failTimestamp - startedAt, upstreamModel, usage?.total ?? 0, failTimestamp).run()
-      return c.json(
-        openAiBody(
-          'server_error',
-          'The model returned an empty answer — no charge was made.',
-          'upstream_empty',
-        ),
-        502,
-      )
-    }
-    const result = await settle('completed', usage)
-    // Log health event: chat success
-    const successEventId = newId()
-    const successTimestamp = Date.now()
-    await c.env.DB.prepare(
-      `INSERT INTO freellm_key_health_events (id, connection_id, user_id, event_type, latency_ms, request_model, request_tokens, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-            ).bind(successEventId, conn.id, user.id, 'chat_success', successTimestamp - startedAt, upstreamModel, usage?.total ?? 0, successTimestamp).run()
-    return c.json({
-      id: completionId,
-      object: 'chat.completion',
-      created,
-      model: upstreamModel,
-      choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: finishReason ?? 'stop' }],
-      usage: usage
-        ? { prompt_tokens: usage.input, completion_tokens: usage.output, total_tokens: usage.total }
-        : undefined,
-      freellm: {
-        request_id: requestId,
-        key_mode: 'byok',
-        credits_charged: result ? result.creditsCharged : null,
-        billed_source: result?.source ?? null,
-        provider: conn.label,
-      },
-    })
-  }
-
-  // ---- streaming: pass upstream chunks through, capture usage ----
-  const body = upstream.body
-  if (!body) {
-    await settle('failed', null, 'upstream returned no body')
-    return c.json(openAiBody('server_error', 'Empty upstream response.', 'upstream_failed'), 502)
-  }
-
-  const decoder = new TextDecoder()
-  const encoder = new TextEncoder()
-  let buffer = ''
-  let usage: Usage | null = null
-  let roleSent = false
-  let finishReason: string | null = null
-  let settled = false
-  let sawContent = false
-
-  const flushChunks = (controller: TransformStreamDefaultController<Uint8Array>) => {
-    if (!roleSent) {
-      controller.enqueue(encoder.encode(sse([{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }])))
-    }
-    controller.enqueue(
-      encoder.encode(
-        sse([{ index: 0, delta: {}, finish_reason: finishReason ?? 'stop' }], includeUsage ? {} : usage ? { usage: { prompt_tokens: usage.input, completion_tokens: usage.output, total_tokens: usage.total } } : {}),
-      ),
-    )
-    if (includeUsage) {
-      controller.enqueue(
-        encoder.encode(
-          sse([], { usage: usage ? { prompt_tokens: usage.input, completion_tokens: usage.output, total_tokens: usage.total } : null }),
-        ),
-      )
-    }
-    controller.enqueue(encoder.encode('data: [DONE]\n\n'))
-  }
-
-  const transform = new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      buffer += decoder.decode(chunk, { stream: true })
-      const lines = buffer.split('\n')
-      buffer = lines.pop() ?? ''
-      for (const line of lines) {
-        const parsed = parseSseLine(line)
-        if (!parsed) continue
-        usage = usageFromChunk(parsed) ?? usage
-        const choice = (
-          parsed.choices as Array<{ delta?: { role?: unknown; content?: unknown }; finish_reason?: unknown }> | undefined
-        )?.[0]
-        if (!choice) continue
-
-        if (!roleSent && (typeof choice.delta?.role === 'string' || typeof choice.delta?.content === 'string')) {
-          roleSent = true
-          controller.enqueue(
-            encoder.encode(sse([{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }])),
-          )
-        }
-        if (typeof choice.delta?.content === 'string' && choice.delta.content.length > 0) {
-          sawContent = true
-          controller.enqueue(
-            encoder.encode(sse([{ index: 0, delta: { content: choice.delta.content }, finish_reason: null }])),
-          )
-        }
-        if (typeof choice.finish_reason === 'string' && finishReason === null) {
-          finishReason = choice.finish_reason
-        }
-      }
-    },
-    async flush(controller) {
-      if (settled) return
-      settled = true
-      try {
-        const latencyMs = Date.now() - startedAt
-        if (sawContent) {
-          await settle('completed', usage)
-          // Log health event: chat success (streaming)
-          const successEventId = newId()
-          const successTimestamp = Date.now()
-          await c.env.DB.prepare(
-            `INSERT INTO freellm_key_health_events (id, connection_id, user_id, event_type, latency_ms, request_model, request_tokens, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-                              ).bind(successEventId, conn.id, user.id, 'chat_success', latencyMs, upstreamModel, usage?.total ?? 0, successTimestamp).run()
-        } else {
-          await settle('failed', null, EMPTY_COMPLETION_REASON)
-          // Log health event: chat failure (empty completion)
-          const failEventId = newId()
-          const failTimestamp = Date.now()
-          await c.env.DB.prepare(
-            `INSERT INTO freellm_key_health_events (id, connection_id, user_id, event_type, error_code, error_message, latency_ms, request_model, request_tokens, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                              ).bind(failEventId, conn.id, user.id, 'chat_failure', 'empty_completion', EMPTY_COMPLETION_REASON, failTimestamp - startedAt, upstreamModel, usage?.total ?? 0, failTimestamp).run()
-        }
-      } catch (err) {
-        console.error('[v1:connection] settle failed in flush', completionId, err)
-      }
-      flushChunks(controller)
-    },
-    cancel() {
-      if (settled) return
-      settled = true
-      void (async () => {
-        try {
-          await settle('aborted', usage, 'client disconnected')
-          // Log health event: chat failure (aborted)
-          const failEventId = newId()
-          const failTimestamp = Date.now()
-          await c.env.DB.prepare(
-            `INSERT INTO freellm_key_health_events (id, connection_id, user_id, event_type, error_code, error_message, latency_ms, request_model, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-                              ).bind(failEventId, conn.id, user.id, 'chat_failure', 'client_disconnected', 'Client disconnected', failTimestamp - startedAt, upstreamModel, failTimestamp).run()
-        } catch (err) {
-          console.error('[v1:connection] settle failed in cancel', completionId, err)
-        }
-      })()
-    },
-  })
-
-  return new Response(body.pipeThrough(transform), {
-    headers: {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
-      Connection: 'keep-alive',
-      'X-Freellm-Completion-Id': completionId,
-    },
-  })
-}
 
 export default app

@@ -1,6 +1,6 @@
 // Chat: the metered proxy.
 //
-// POST /api/chat  { model: slug, messages, request_id, max_tokens?, key_mode?, key_id? }
+// POST /api/chat  { model: slug, messages, request_id, max_tokens? }
 //   -> SSE stream. Passthrough deltas, then usage/settled events, [DONE].
 //
 // Flow: validate -> load alias -> reserve (hold) -> pick config by routing
@@ -8,8 +8,7 @@
 //   completed  provider-reported usage
 //   aborted    flat rate (client disconnected before the usage chunk)
 //   failed     no charge (upstream error)
-//
-// BYOK mode (key_mode=byok): free, direct, no reserve/hold/balance checks.
+// Every request uses the admin-managed upstream pool and is metered.
 
 import { Hono } from 'hono'
 import { centralAuthMiddleware, getCentralUser, canAccessCentralUserModel } from '../lib/middleware'
@@ -18,8 +17,7 @@ import { contentImageCount, contentTextLength, parseOpenAiMessages } from '../li
 import { aliasSupportsVision, loadAlias, openCall, recordOutcome, resolveCandidates, type ModelProviderRow, type UpstreamProviderWithModel } from '../lib/providers' // up_labels is unused and can be removed in future
 import { readJsonBody } from '../lib/request-body'
 import { tierGatedMessage } from '../lib/tiers'
-import { dialConnection, connectionSettleModel, getUsableConnection } from '../lib/connections'
-import type { Bindings, ModelRow, UpstreamKeyRow, Variables } from '../lib/types'
+import type { Bindings, UpstreamKeyRow, Variables } from '../lib/types'
 
 
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
@@ -58,9 +56,6 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
     messages?: unknown
     request_id?: unknown
     max_tokens?: unknown
-    key_mode?: unknown
-    key_id?: unknown
-    connection_id?: unknown
     required_capabilities?: unknown
   }>(c.req.raw)
   if (!parsed.ok) {
@@ -76,16 +71,6 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
   }
   const messages = parsedMessages.messages
   const imageCount = messages.reduce((count, message) => count + contentImageCount(message.content), 0)
-  const keyMode = payload?.key_mode === 'byok' ? 'byok' : 'pool'
-  // A connection call dials one of the caller's own stored credentials. New
-  // clients send connection_id; key_mode=byok + key_id stays as an alias.
-  const connectionId =
-    typeof payload?.connection_id === 'string' && payload.connection_id
-      ? payload.connection_id
-      : keyMode === 'byok' && typeof payload?.key_id === 'string'
-        ? payload.key_id
-        : ''
-  const isConnectionCall = connectionId !== ''
   // required_capabilities: array of capability strings (e.g., ["tools", "vision"]).
   // Images are authoritative: add vision automatically so routing can never
   // send them to a text-only config.
@@ -94,19 +79,11 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
     : []
   if (imageCount > 0 && !requiredCapabilities.includes('vision')) requiredCapabilities.push('vision')
 
-  // A connection call does not need a Pool alias: its model comes from the
-  // stored credential. Only the Pool path requires a model slug.
-  if ((!slug && !isConnectionCall) || messages.length === 0 || !/^[\w.-]{2,48}$/.test(requestId)) {
+  if (!slug || messages.length === 0 || !/^[\w.-]{2,48}$/.test(requestId)) {
     return c.json({ error: 'invalid_input', message: 'model, messages, and a request_id are required.' }, 400)
   }
   if (messages.some((m) => contentTextLength(m.content) > 100_000)) {
     return c.json({ error: 'invalid_input', message: 'A single message is too long.' }, 400)
-  }
-  if (isConnectionCall && imageCount > 0) {
-    return c.json(
-      { error: 'vision_unsupported', message: 'Image input is not available with a personal connection yet.' },
-      400,
-    )
   }
 
   // Idempotency + alias load are independent: run them together so a
@@ -117,7 +94,7 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
     )
       .bind(requestId, user.id)
       .first<{ credits_charged: number; source: string; status: string }>(),
-    isConnectionCall ? Promise.resolve(null) : loadAlias(c.env, slug),
+    loadAlias(c.env, slug),
   ])
   if (priorEvent) {
     // Failed requests cost nothing — allow the same request_id to retry by
@@ -140,10 +117,10 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
     }
   }
 
-  if (!isConnectionCall && (!alias || alias.providers.length === 0)) {
+  if (!alias || alias.providers.length === 0) {
     return c.json({ error: 'model_unavailable', message: `"${slug}" is not in The Pool right now.` }, 404)
   }
-  if (!isConnectionCall && alias && imageCount > 0 && !aliasSupportsVision(alias)) {
+  if (imageCount > 0 && !aliasSupportsVision(alias)) {
     return c.json(
       {
         error: 'vision_unsupported',
@@ -154,93 +131,34 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
   }
 
   // Tier gate runs before any reserve/hold so a denied caller is never charged.
-    if (!isConnectionCall && alias && !canAccessCentralUserModel(user, alias.model)) {
+  if (!canAccessCentralUserModel(user, alias.model)) {
     return c.json(
       { error: 'upgrade_required', message: tierGatedMessage(alias.model), required_tier: alias.model.access_tier },
       403,
     )
   }
 
-  // The metering/usage attribution row. A Pool call uses its real alias; a
-  // connection call synthesises a free, zero-cost stand-in.
-  const settleModel: ModelRow = alias?.model ?? connectionSettleModel(connectionId, slug)
-
+  const settleModel = alias.model
   const maxTokens = Math.min(
     typeof payload?.max_tokens === 'number' && payload.max_tokens > 0
       ? Math.floor(payload.max_tokens)
-      : settleModel.max_output_tokens,
-    settleModel.max_output_tokens,
+      : alias.model.max_output_tokens,
+    alias.model.max_output_tokens,
   )
 
-  // ---- Step 1: Acquire the upstream call (BYOK or Pool) ----
-  let call: { response: Response } | null = null
+  // ---- Step 1: reserve, candidates, failover ----
   let response: Response | null = null
   let providerLabel = ''
   let startedAt = Date.now()
-  let isByok = false
-  // The winning Pool candidate (full row incl. upstream), set in the failover
-  // loop so the success path can record health + impact. BYOK leaves it null
-  // (recordOutcome is skipped for BYOK anyway).
+  // The winning pool candidate (full row incl. upstream), set in the failover
+  // loop so the success path can record health + impact.
   let selectedProvider: (ModelProviderRow & { upstream: UpstreamProviderWithModel }) | null = null
   // The key that served the winning Pool candidate, so the success outcome is
   // recorded against the same key that was used.
   let selectedKey: UpstreamKeyRow | null = null
 
-  if (isConnectionCall) {
-    // --- Connection path: the caller's own stored credential, free, no reserve/hold ---
-    const conn = await getUsableConnection(c.env, user.id, connectionId)
-    if (!conn) {
-      return c.json({ error: 'not_found', message: 'Connection not found or access denied.' }, 404)
-    }
-
-    startedAt = Date.now()
-    isByok = true
-    providerLabel = conn.label
-
-    try {
-      response = await dialConnection(c, conn, {
-        messages,
-        upstreamModel: slug || conn.upstream_model,
-        maxTokens,
-        stream: true,
-      })
-    } catch (err) {
-      await settleRequest(c.env.DB, {
-        userId: user.id,
-        requestId,
-        model: settleModel,
-        providerLabel: conn.label,
-        settlement: { kind: 'failed', reason: err instanceof Error ? err.message : 'network error' },
-        latencyMs: Date.now() - startedAt,
-        free: true,
-      })
-      return c.json(
-        { error: 'upstream_failed', message: `Your connection (${conn.label}) is unreachable: ${err instanceof Error ? err.message : 'network error'}` },
-        502,
-      )
-    }
-
-    if (!response.ok || !response.body) {
-      const errText = (await response.text().catch(() => '')).slice(0, 300)
-      await settleRequest(c.env.DB, {
-        userId: user.id,
-        requestId,
-        model: settleModel,
-        providerLabel: conn.label,
-        settlement: { kind: 'failed', reason: `${response.status} ${errText}` },
-        latencyMs: Date.now() - startedAt,
-        free: true,
-      })
-      return c.json(
-        { error: 'upstream_failed', message: `Your connection (${conn.label}) returned ${response.status}: ${errText}` },
-        502,
-      )
-    }
-
-    call = { response }
-  } else {
-    // --- Pool path: reserve, candidates, failover ---
-    if (!alias) {
+  // --- Pool path: reserve, candidates, failover ---
+  if (!alias) {
       return c.json({ error: 'model_unavailable', message: `"${slug}" is not in The Pool right now.` }, 404)
     }
     const reserve = estimateReserve(messages, maxTokens)
@@ -338,7 +256,6 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
         settlement: { kind: 'completed', usage },
         latencyMs: Date.now() - startedAt,
         usage,
-        free: false,
       })
       // Record outcome for the key
       if (selectedKey) {
@@ -362,16 +279,11 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
       })
     }
 
-  }
-
   // ---- Step 2: Shared streaming + settle ----
-  // For Pool path, `response` is from `opened`. For BYOK, `call.response` is set.
-  const upstream = isByok ? call?.response : response
+  const upstream = response
   if (!upstream) {
     return c.json({ error: 'upstream_failed', message: 'No upstream response.' }, 502)
   }
-  // `provider` is the winning Pool candidate (with its upstream); it stays null on the
-  // BYOK path, where health bookkeeping is skipped anyway.
   const prov = selectedProvider
   const streamStart = Date.now()
 
@@ -399,11 +311,10 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
           settlement: kind === 'completed' ? { kind, usage } : { kind, reason },
           latencyMs: Date.now() - startedAt,
           usage,
-          free: isByok,
           abortedMinCharge: imageCount * IMAGE_RESERVE_TOKENS,
         })
         const outcomePromise =
-          kind === 'completed' && !isByok && prov
+          kind === 'completed' && prov
             ? recordOutcome(c.env, prov.upstream.id, prov.id, { ok: true, latencyMs: Date.now() - streamStart, keyId: selectedKey?.id }).catch((err) => {
                 console.error('[chat] recordOutcome failed', requestId, err)
               })

@@ -1,13 +1,12 @@
 import { NavLink } from 'react-router-dom'
 import { useAuth } from '../../lib/useAuth'
 
-// Core destinations for the mobile bottom bar — kept to 5 so every target
+// Core destinations for the mobile bottom bar — kept to 4 so every target
 // stays thumb-reachable on a phone. Secondary pages (Battle, API docs, Admin)
 // live in the hamburger menu instead.
 const tabs = [
   { to: '/dashboard', label: 'Home', icon: HomeIcon },
   { to: '/chat', label: 'Chat', icon: ChatIcon },
-  { to: '/keys', label: 'Keys', icon: KeyIcon },
   { to: '/earn', label: 'Earn', icon: EarnIcon },
   { to: '/models', label: 'Models', icon: ModelsIcon },
 ]
@@ -24,14 +23,6 @@ function ChatIcon({ active }: { active: boolean }) {
   return (
     <svg className="h-6 w-6" fill={active ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={active ? 0 : 1.5} viewBox="0 0 24 24" aria-hidden="true">
       <path strokeLinecap="round" strokeLinejoin="round" d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z" />
-    </svg>
-  )
-}
-
-function KeyIcon({ active }: { active: boolean }) {
-  return (
-    <svg className="h-6 w-6" fill={active ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={active ? 0 : 1.5} viewBox="0 0 24 24" aria-hidden="true">
-      <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 5.25a3 3 0 013 3m3 0a6 6 0 01-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1121.75 8.25z" />
     </svg>
   )
 }

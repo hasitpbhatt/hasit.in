@@ -33,7 +33,7 @@ export function securityHeadersMiddleware(): MiddlewareHandler<AppEnv> {
         "style-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://cdnjs.cloudflare.com https://fonts.googleapis.com",
         "font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com data:",
         "img-src 'self' data: blob: https://raw.githubusercontent.com https://cdnjs.cloudflare.com https://www.google-analytics.com https://pagead2.googlesyndication.com https://tpc.googlesyndication.com https://*.googleusercontent.com",
-        "connect-src 'self' https://freellm.hasit.in https://api.hasit.in https://auth.hasit.in https://raw.githubusercontent.com https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com https://generativelanguage.googleapis.com https://*.googleapis.com wss://*.googleapis.com",
+        "connect-src 'self' https://ai.hasit.in https://freellm.hasit.in https://api.hasit.in https://auth.hasit.in https://raw.githubusercontent.com https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com https://generativelanguage.googleapis.com https://*.googleapis.com wss://*.googleapis.com",
         "frame-src 'self' https://challenges.cloudflare.com https://www.google.com https://accounts.google.com https://www.youtube.com https://tpc.googlesyndication.com",
         "frame-ancestors 'none'",
         "base-uri 'self'",

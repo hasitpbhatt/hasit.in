@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { Miniflare } from 'miniflare'
 import type { D1Database } from '@cloudflare/workers-types'
 
-const migrationsDir = join(__dirname, '..', '..', 'migrations')
+const migrationsDir = join(__dirname, '..', '..', '..', '..', 'migrations')
 
 let db: D1Database
 let _dispose: () => Promise<void>

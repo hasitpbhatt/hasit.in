@@ -70,7 +70,7 @@ interface ErrorBody {
  * upstream `data: {...}` chunks are decoded for delta content.
  */
 export async function streamChat(
-  payload: { model: string; messages: WireMessage[]; request_id: string; max_tokens?: number; connection_id?: string },
+  payload: { model: string; messages: WireMessage[]; request_id: string; max_tokens?: number },
   handlers: StreamHandlers,
   signal?: AbortSignal,
 ): Promise<StreamResult> {

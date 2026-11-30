@@ -4,8 +4,8 @@ import { createMiddleware } from 'hono/factory'
 import type { Bindings, UserRow, Variables } from './types'
 import { getSession } from './session'
 import { sha256Hex } from './crypto'
-import { authMiddleware as centralAuthMiddlewareFactory } from '../../../../src/lib/auth/middleware'
-import type { HasitJWTPayload } from '../../../../src/lib/auth/jwt'
+import { verifyJWT, type HasitJWTPayload } from '../../../../src/lib/auth/jwt'
+import { resolveFreellmUser } from './central-identity'
 
 type Env = { Bindings: Bindings; Variables: Variables }
 
@@ -69,25 +69,24 @@ export const requireAdmin = createMiddleware<Env>(async (c, next) => {
  * Uses JWT validation from auth.hasit.in.
  */
 export const centralAuthMiddleware = createMiddleware<Env>(async (c, next) => {
-  // First run the centralized auth middleware to validate the JWT
-  const centralMiddleware = centralAuthMiddlewareFactory<Bindings>('freellm')
-  await centralMiddleware(c as any, async () => {
-    // Now we have the JWT payload in c.get('user')
-    const jwtUser = c.get('user') as unknown as HasitJWTPayload | undefined
-    if (!jwtUser) {
-      c.json({ error: 'unauthorized', message: 'Sign in to continue.' }, 401)
-      return
+  const authHeader = c.req.header('Authorization')
+  if (!authHeader?.startsWith('Bearer ')) {
+    return c.json({ error: 'unauthorized', message: 'Sign in to continue.' }, 401)
+  }
+
+  try {
+    const payload = await verifyJWT(authHeader.slice(7), c.env as any)
+    if (!payload || payload.app !== 'freellm' || !payload.sub || !payload.email) {
+      return c.json({ error: 'unauthorized', message: 'Sign in to continue.' }, 401)
     }
-    
-    // Look up the user in freellm_users using the centralized user's sub (core_users ID)
-    const user = await c.env.DB.prepare('SELECT * FROM freellm_users WHERE id = ?').bind(jwtUser.sub).first<UserRow>()
-    if (!user) {
-      c.json({ error: 'unauthorized', message: 'User not found in freellm system.' }, 401)
-      return
-    }
+
+    const user = await resolveFreellmUser(c.env.DB, payload as HasitJWTPayload, c.env.ADMIN_EMAIL)
     c.set('user', user)
     await next()
-  })
+  } catch (error) {
+    console.error('[freellm] central auth failed:', error)
+    return c.json({ error: 'unauthorized', message: 'Sign in to continue.' }, 401)
+  }
 })
 
 // Re-export for convenience

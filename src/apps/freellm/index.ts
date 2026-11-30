@@ -9,7 +9,7 @@ import { D1FreellmStateStore } from './state-store';
 export const freellmApp = new Hono<{ Bindings: Env }>();
 
 freellmApp.use('*', cors({
-  origin: ['https://freellm.hasit.in'],
+  origin: ['https://ai.hasit.in', 'https://freellm.hasit.in'],
   credentials: true,
 }));
 

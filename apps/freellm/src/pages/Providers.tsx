@@ -137,8 +137,8 @@ export default function Providers() {
 
   const pageTitle = "Free LLM Providers & Gateways — Compare Free Tiers | freellm"
   const pageDescription = "Compare 20+ free LLM providers: OpenRouter, Together, Groq, Fireworks, OpenAI, Anthropic, Google, Mistral, Cohere, xAI, plus local runners (Ollama, LM Studio, vLLM). Rate limits, models, features, and affiliate links."
-  const pageUrl = "https://freellm.hasit.in/providers"
-  const ogImage = "https://freellm.hasit.in/og-providers.png"
+  const pageUrl = "https://ai.hasit.in/providers"
+  const ogImage = "https://ai.hasit.in/og-providers.png"
 
   return (
     <>

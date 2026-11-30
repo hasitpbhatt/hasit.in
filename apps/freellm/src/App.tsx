@@ -13,7 +13,6 @@ import Dashboard from './pages/Dashboard'
 import Usage from './pages/Usage'
 import VerifyEmail from './pages/VerifyEmail'
 import ReferralLanding from './pages/ReferralLanding'
-import Keys from './pages/Keys'
 import ApiDocs from './pages/ApiDocs'
 import Providers from './pages/Providers'
 
@@ -31,7 +30,7 @@ export default function App() {
             <Route path='/models' element={<Models />} />
             <Route path='/developers' element={<ApiDocs />} />
             <Route path='/usage' element={<Usage />} />
-            <Route path='/keys' element={<Keys />} />
+            <Route path='/keys' element={<Navigate to='/chat' replace />} />
             <Route path='/admin' element={<Admin />} />
             <Route path='/verify-email' element={<VerifyEmail />} />
             <Route path='/r/:code' element={<ReferralLanding />} />

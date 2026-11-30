@@ -124,7 +124,7 @@ export function MobileMenu({ open, onClose }: MobileMenuProps) {
                 {({ isActive }) => (
                   <>
                     <span className="text-sm font-medium" aria-current={isActive ? 'page' : undefined}>Admin</span>
-                    <span className="text-xs text-muted">Users, vault, catalog</span>
+                    <span className="text-xs text-muted">Users, providers, catalog</span>
                   </>
                 )}
               </NavLink>

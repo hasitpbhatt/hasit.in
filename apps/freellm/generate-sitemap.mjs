@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 
-const baseUrl = "https://freellm.hasit.in";
+const baseUrl = "https://ai.hasit.in";
 const lastmod = new Date().toISOString().split("T")[0];
 
 // Public routes that should be indexed

@@ -2,21 +2,19 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../lib/useAuth'
 import AdminModels from '../components/AdminModels'
 import AdminPromos from '../components/AdminPromos'
-import AdminVault from '../components/AdminVault'
 import AdminUsers from '../components/AdminUsers'
 import AdminEmailBlocks from '../components/AdminEmailBlocks'
 import AdminUpstreamProviders from '../components/AdminUpstreamProviders'
 import AdminProxies from '../components/AdminProxies'
 import AdminAudit from '../components/AdminAudit'
 
-type Tab = 'models' | 'providers' | 'proxies' | 'promos' | 'vault' | 'users' | 'blocks' | 'audit'
+type Tab = 'models' | 'providers' | 'proxies' | 'promos' | 'users' | 'blocks' | 'audit'
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'models', label: 'Model catalog' },
   { id: 'providers', label: 'Upstream providers' },
   { id: 'proxies', label: 'Proxies' },
   { id: 'promos', label: 'Promo codes' },
-  { id: 'vault', label: 'Vault (BYOK)' },
   { id: 'users', label: 'Users' },
   { id: 'blocks', label: 'Email blocks' },
   { id: 'audit', label: 'Audit log' },
@@ -27,7 +25,7 @@ export default function Admin() {
   const [searchParams, setSearchParams] = useSearchParams()
   const rawTab = searchParams.get('tab')
   const tab: Tab =
-    rawTab === 'providers' || rawTab === 'proxies' || rawTab === 'promos' || rawTab === 'vault' || rawTab === 'users' || rawTab === 'blocks' || rawTab === 'audit' ? rawTab : 'models'
+    rawTab === 'providers' || rawTab === 'proxies' || rawTab === 'promos' || rawTab === 'users' || rawTab === 'blocks' || rawTab === 'audit' ? rawTab : 'models'
 
   if (authLoading) return <p className="py-12 text-center text-sm text-muted" role="status">Checking admin access…</p>
   if (!user) {
@@ -68,8 +66,6 @@ export default function Admin() {
           <AdminProxies />
         ) : tab === 'promos' ? (
           <AdminPromos />
-        ) : tab === 'vault' ? (
-          <AdminVault />
         ) : tab === 'users' ? (
           <AdminUsers />
         ) : tab === 'blocks' ? (

@@ -9,6 +9,9 @@ routes = [
   { pattern = "www.hasit.in", custom_domain = true },
   { pattern = "trx2.hasit.in", custom_domain = true },
   # trx.hasit.in is intentionally absent: being reverted to its previous hosting.
+  { pattern = "ai.hasit.in", custom_domain = true },
+  # Legacy alias stays bound during the 308 redirect window. Keep both entries
+  # here: wrangler prunes custom domains that are not listed on deploy.
   { pattern = "freellm.hasit.in", custom_domain = true },
   # fitness.hasit.in is proxied by this Worker to the standalone
   # hasitpbhatt/fitness Cloudflare Pages project (see src/lib/fitness-proxy.ts).
@@ -99,4 +102,4 @@ FITNESS_ORIGIN = "https://fitness-8lk.pages.dev"
 # FREELLM_MODEL (default: gemini-2.5-flash)
 # ENCRYPTION_KEY (FreeLLM key-vault encryption)
 # RESEND_API_KEY (FreeLLM email verification)
-# ADMIN_EMAIL, MAIL_FROM, GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET (optional aliases for GOOGLE_CLIENT_ID/SECRET)
+# ADMIN_EMAIL, MAIL_FROM (optional FreeLLM runtime settings)

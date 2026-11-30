@@ -5,11 +5,9 @@ import adminRoutes from '../routes/admin'
 import promoRoutes from '../routes/promos'
 import chatRoutes from '../routes/chat'
 import economyRoutes from '../routes/economy'
-import keysRoutes from '../routes/keys'
 import apiKeyRoutes from '../routes/apikeys'
 import openAiRoutes from '../routes/openai'
 import gamesRoutes from '../routes/games'
-import oauthRoutes from '../routes/oauth'
 import type { Bindings, Variables } from '../lib/types'
 
 /**
@@ -17,9 +15,9 @@ import type { Bindings, Variables } from '../lib/types'
  *
  * Bindings (see wrangler.toml):
  *   DB        — D1 (SQLite): users, ledgers, usage events, model catalog
- *   freellm_sessions — D1-backed expiring state for sessions, OAuth, and rate limits
+ *   freellm_sessions — D1-backed expiring state for sessions and rate limits
  *   ENVIRONMENT — 'development' | 'production'
- *   ENCRYPTION_KEY — base64 32-byte key for AES-256-GCM (provider bearers, BYOK)
+ *   ENCRYPTION_KEY — base64 32-byte key for AES-256-GCM (pool provider bearers)
  *   ADMIN_EMAIL — address that auto-gets the admin role at registration
  */
 export const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
@@ -70,10 +68,8 @@ app.route('/', adminRoutes)
 app.route('/', promoRoutes)
 app.route('/', chatRoutes)
 app.route('/', economyRoutes)
-app.route('/', keysRoutes)
 app.route('/', apiKeyRoutes)
 app.route('/', openAiRoutes)
 app.route('/', gamesRoutes)
-app.route('/', oauthRoutes)
 
 export const onRequest = handle(app)

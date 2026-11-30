@@ -7,15 +7,17 @@
     "target": "ES2022",
     "module": "CommonJS",
     "moduleResolution": "node10",
-    "ignoreDeprecations": "6.0",
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true,
     "lib": ["ES2022", "DOM"],
     "types": ["node", "@cloudflare/workers-types"],
     "outDir": "build-test",
-    "rootDir": ".",
+    "rootDir": "../..",
     "strict": true,
     "skipLibCheck": true,
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["functions/lib/**/*.ts", "src/lib/api.ts", "src/lib/chat.ts", "tests/**/*.ts"]
+  "include": ["functions/lib/**/*.ts", "src/lib/api.ts", "src/lib/chat.ts", "tests/**/*.ts"],
+  "exclude": ["functions/lib/middleware.ts", "functions/lib/central-identity.ts"]
 }
