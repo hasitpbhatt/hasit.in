@@ -45,6 +45,16 @@ const HOST_APPS = {
   'trx2.hasit.in': 'trx',
   'ai.hasit.in': 'freellm',
   'freellm.hasit.in': 'freellm',
+  'fitness.hasit.in': 'fitness',
+  'quiz.hasit.in': 'quizify',
+  'quizify.hasit.in': 'quizify',
+  'airgap.hasit.in': 'airgap',
+  'validate-llm.hasit.in': 'validator',
+  'interview.hasit.in': 'interview',
+  'finance.hasit.in': 'finance',
+  'games.hasit.in': 'games',
+  'aiapi.hasit.in': 'aiapi',
+  'devcheap.click': 'devcheap',
   'blog.hasit.in': 'blog',
   'auth.hasit.in': 'auth',
 };
@@ -141,6 +151,26 @@ for (const [host, app] of SUBDOMAINS) {
   });
 }
 
+const PAGES_APPS = [
+  ['fitness.hasit.in', 'fitness'],
+  ['quiz.hasit.in', 'quizify'],
+  ['quizify.hasit.in', 'quizify'],
+  ['airgap.hasit.in', 'airgap'],
+  ['validate-llm.hasit.in', 'validator'],
+  ['interview.hasit.in', 'interview'],
+  ['finance.hasit.in', 'finance'],
+  ['games.hasit.in', 'games'],
+  ['devcheap.click', 'devcheap'],
+];
+
+for (const [host, app] of PAGES_APPS) {
+  await check(`GET / on ${host} reaches ${app} Pages app`, async () => {
+    const { response } = await request('/', host);
+    assert(response.status >= 200 && response.status < 400, `status ${response.status}`);
+    assert(response.headers.get('x-hasit-app') === app, `app ${response.headers.get('x-hasit-app')}`);
+  });
+}
+
 await check('GET /health on auth.hasit.in -> auth service', async () => {
   const { response, body } = await request('/health', 'auth.hasit.in');
   assert(response.status === 200, `status ${response.status}`);
@@ -176,10 +206,10 @@ for (const path of ['/apps', '/apps/freellm/chat', '/_spa/freellm/index.html']) 
   });
 }
 
-await check('legacy freellm.hasit.in redirects to ai.hasit.in', async () => {
+await check('legacy freellm.hasit.in stays available in local development', async () => {
   const { response } = await request('/chat', 'freellm.hasit.in');
-  assert(response.status === 308, `status ${response.status}`);
-  assert(response.headers.get('location') === 'https://ai.hasit.in/chat', `location ${response.headers.get('location')}`);
+  assert(response.status === 200, `status ${response.status}`);
+  assert(response.headers.get('x-hasit-app') === 'freellm', 'wrong app header');
 });
 
 // --- static assets are served by Cloudflare, not the Worker ---

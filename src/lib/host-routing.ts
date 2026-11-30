@@ -10,6 +10,14 @@ export type AppKey =
   | 'trx'
   | 'freellm'
   | 'fitness'
+  | 'quizify'
+  | 'airgap'
+  | 'validator'
+  | 'interview'
+  | 'finance'
+  | 'games'
+  | 'devcheap'
+  | 'aiapi'
   | 'blog'
   | 'auth';
 
@@ -20,9 +28,36 @@ const SUBDOMAIN_APPS: Record<string, AppKey> = {
   ai: 'freellm',
   freellm: 'freellm',
   fitness: 'fitness',
+  quiz: 'quizify',
+  quizify: 'quizify',
+  airgap: 'airgap',
+  'validate-llm': 'validator',
+  interview: 'interview',
+  finance: 'finance',
+  games: 'games',
+  aiapi: 'aiapi',
   blog: 'blog',
   auth: 'auth',
 };
+
+const EXTERNAL_HOST_APPS: Record<string, AppKey> = {
+  'devcheap.click': 'devcheap',
+};
+
+const PAGES_PROXY_APPS: ReadonlySet<AppKey> = new Set([
+  'fitness',
+  'quizify',
+  'airgap',
+  'validator',
+  'interview',
+  'finance',
+  'games',
+  'devcheap',
+]);
+
+export function isPagesProxyApp(app: AppKey): boolean {
+  return PAGES_PROXY_APPS.has(app);
+}
 
 const ROOT_DOMAIN = 'hasit.in';
 
@@ -30,6 +65,8 @@ export const AI_CANONICAL_HOST = 'ai.hasit.in';
 export const AI_LEGACY_HOST = 'freellm.hasit.in';
 export const TRX_CANONICAL_HOST = 'trx.hasit.in';
 export const TRX_LEGACY_HOST = 'trx2.hasit.in';
+export const QUIZ_CANONICAL_HOST = 'quizify.hasit.in';
+export const QUIZ_LEGACY_HOST = 'quiz.hasit.in';
 
 /**
  * Canonicalise the old FreeLLM host in production. `308` preserves method and
@@ -79,6 +116,21 @@ export function legacyTrxHostRedirect(
   return target.toString();
 }
 
+/** Redirect the historical quiz hostname to Quizify in production. */
+export function legacyQuizHostRedirect(
+  url: URL,
+  hostname: string,
+  environment: string | undefined
+): string | null {
+  const h = hostname.toLowerCase().replace(/:\d+$/, '');
+  if (environment === 'development' || h !== QUIZ_LEGACY_HOST) return null;
+
+  const target = new URL(url.toString());
+  target.protocol = 'https:';
+  target.host = QUIZ_CANONICAL_HOST;
+  return target.toString();
+}
+
 // Build output is staged under a private prefix. Clean browser URLs are
 // rewritten to these paths by the Worker so /apps/... is never public.
 const SPA_ASSET_ROOTS: Partial<Record<AppKey, string>> = {
@@ -123,6 +175,7 @@ export function isLocalHostname(hostname: string): boolean {
  */
 export function isKnownSubdomain(hostname: string): boolean {
   const h = hostname.toLowerCase().replace(/:\d+$/, '');
+  if (EXTERNAL_HOST_APPS[h]) return true;
   if (h.endsWith(`.${ROOT_DOMAIN}`)) {
     const sub = h.slice(0, -1 * (`.${ROOT_DOMAIN}`.length));
     return sub in SUBDOMAIN_APPS;
@@ -144,6 +197,7 @@ export function resolveAppKey(hostname: string, local = isLocalHostname(hostname
   const h = hostname.toLowerCase().replace(/:\d+$/, '');
 
   if (h === ROOT_DOMAIN || h === `www.${ROOT_DOMAIN}`) return '';
+  if (EXTERNAL_HOST_APPS[h]) return EXTERNAL_HOST_APPS[h];
 
   if (h.endsWith(`.${ROOT_DOMAIN}`)) {
     const sub = h.slice(0, -1 * (`.${ROOT_DOMAIN}`.length));

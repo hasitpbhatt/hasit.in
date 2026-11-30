@@ -2,25 +2,26 @@ name = "hasit-in"
 main = "src/index.ts"
 compatibility_date = "2026-05-03"
 
-# One Worker, every subdomain. custom_domain provisions DNS and TLS.
-# interview.hasit.in remains on its separate Cloudflare Pages SSR deployment.
+# One Worker owns every custom hostname except blog.hasit.in.
 routes = [
   { pattern = "hasit.in", custom_domain = true },
   { pattern = "www.hasit.in", custom_domain = true },
   { pattern = "trx.hasit.in", custom_domain = true },
   { pattern = "trx2.hasit.in", custom_domain = true },
   { pattern = "ai.hasit.in", custom_domain = true },
-  # Legacy alias stays bound during the 308 redirect window. Keep both entries
-  # here: wrangler prunes custom domains that are not listed on deploy.
   { pattern = "freellm.hasit.in", custom_domain = true },
-  # fitness.hasit.in is proxied by this Worker to the standalone
-  # hasitpbhatt/fitness Cloudflare Pages project (see src/lib/fitness-proxy.ts).
-  # It must stay bound here, otherwise wrangler prunes the custom domain on
-  # deploy and the hostname stops resolving.
   { pattern = "fitness.hasit.in", custom_domain = true },
-  # blog.hasit.in is intentionally absent: hosted on a separate VPS.
-  # quiz.hasit.in is intentionally absent: served by the quizify Pages project.
+  { pattern = "quiz.hasit.in", custom_domain = true },
+  { pattern = "quizify.hasit.in", custom_domain = true },
+  { pattern = "airgap.hasit.in", custom_domain = true },
+  { pattern = "validate-llm.hasit.in", custom_domain = true },
+  { pattern = "interview.hasit.in", custom_domain = true },
+  { pattern = "finance.hasit.in", custom_domain = true },
+  { pattern = "games.hasit.in", custom_domain = true },
+  { pattern = "aiapi.hasit.in", custom_domain = true },
   { pattern = "auth.hasit.in", custom_domain = true },
+  { pattern = "devcheap.click", custom_domain = true },
+  # blog.hasit.in remains on its independent VPS.
 ]
 
 # Static assets are served by Cloudflare directly, without invoking the Worker.
@@ -44,19 +45,9 @@ html_handling = "none"
 # misses with an app shell before the Worker can pick the right app.
 not_found_handling = "none"
 
-# /_spa/* and /apps/* must reach the Worker so isPrivatePath() can 404 them.
-# Without these entries the asset layer serves the staged build output
-# directly, exposing the private prefix the Worker rewrites to.
-run_worker_first = [
-  "/",
-  "/api/*",
-  "/v1/*",
-  "/health",
-  "/auth/*",
-  "/admin/*",
-  "/_spa/*",
-  "/apps/*",
-]
+# Route every path through the Worker first. Otherwise a matching asset in the
+# monorepo could shadow a proxied app's static file on another hostname.
+run_worker_first = true
 
 [[d1_databases]]
 binding = "DB"
@@ -70,6 +61,10 @@ class_name = "AuthState"
 [[durable_objects.bindings]]
 name = "RATE_LIMITER"
 class_name = "RateLimiter"
+
+[[services]]
+binding = "AI_API"
+service = "api"
 
 [[migrations]]
 tag = "v1"
@@ -87,9 +82,7 @@ TURNSTILE_SITE_KEY = "0x4AAAAAAGLkTZr2vBCLFfZJ"
 GOOGLE_CLIENT_ID = "790517677532-hbolt3juspd1pqvenepc8708msss5hag.apps.googleusercontent.com"
 GOOGLE_REDIRECT_URI = "https://auth.hasit.in/callback"
 
-# fitness.hasit.in is reverse-proxied to its standalone Pages deployment.
-# The upstream owns its own CSP and Permissions-Policy, so the Worker's
-# security middleware steps aside for this hostname only.
+# Fitness and the other Pages-backed apps are reverse-proxied through the Worker.
 FITNESS_ORIGIN = "https://fitness-8lk.pages.dev"
 
 # Secrets (set via: wrangler secret put SECRET_NAME)
