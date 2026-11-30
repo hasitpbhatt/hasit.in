@@ -34,7 +34,9 @@ holding all app data behind per-app table prefixes.
 This is a Worker deployment, not a Pages project. It is configured in `wrangler.toml` and
 released with `wrangler deploy`. Pages-backed app code remains in its existing Pages projects,
 but their custom domains enter through this Worker and are reverse-proxied to those origins.
-`blog.hasit.in` is the sole custom-domain exception and remains on its independent VPS.
+`quizify.hasit.in` keeps its own Pages custom domain because its DNS records are externally
+managed; `blog.hasit.in` remains on its independent VPS. Both are exceptions to the Worker
+routing table.
 
 > **Deploy hazard.** `wrangler deploy` reconciles the account's Worker custom domains against
 > the `routes` array. Before a host can be added here, detach it from its current Pages/Worker
@@ -113,7 +115,7 @@ hasit.in/
 | `freellm.hasit.in` | Legacy alias | Worker redirects with `308` to `ai.hasit.in` |
 | `fitness.hasit.in` | Fitness | Worker reverse proxy → `FITNESS_ORIGIN` |
 | `quiz.hasit.in` | Legacy quiz alias | Worker redirects with `308` to `quizify.hasit.in` |
-| `quizify.hasit.in` | Quizify | Worker reverse proxy → Quizify Pages |
+| `quizify.hasit.in` | Quizify | Dedicated Pages project; intentionally not this Worker |
 | `airgap.hasit.in` | Airgap | Worker reverse proxy → Airgap Pages |
 | `validate-llm.hasit.in` | LLM API Validator | Worker reverse proxy → validator Pages |
 | `interview.hasit.in` | Interview | Worker reverse proxy → interview Pages |
