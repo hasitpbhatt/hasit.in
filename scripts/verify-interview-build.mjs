@@ -6,7 +6,12 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const generatedRoot = path.join(repoRoot, 'apps', 'interview', '.vercel', 'output', 'static', '_worker.js');
 const localRoot = path.join(repoRoot, 'apps', 'interview', 'runtime');
 const root = await stat(generatedRoot).then(() => generatedRoot).catch(() => localRoot);
-const required = ['index.js'];
+const required = [
+  'index.js',
+  '__next-on-pages-dist__/functions/api/auth/login.func.js',
+  '__next-on-pages-dist__/functions/api/auth/me.func.js',
+  '__next-on-pages-dist__/functions/api/llm.func.js',
+];
 
 for (const file of required) {
   try {
