@@ -6,7 +6,7 @@ compatibility_date = "2026-05-03"
 routes = [
   { pattern = "hasit.in", custom_domain = true },
   { pattern = "www.hasit.in", custom_domain = true },
-  { pattern = "trx.hasit.in", custom_domain = true },
+  { pattern = "trx.hasit.in/*", zone_name = "hasit.in" },
   { pattern = "trx2.hasit.in", custom_domain = true },
   { pattern = "ai.hasit.in", custom_domain = true },
   { pattern = "freellm.hasit.in", custom_domain = true },
