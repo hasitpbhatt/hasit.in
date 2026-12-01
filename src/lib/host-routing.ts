@@ -50,7 +50,6 @@ const PAGES_PROXY_APPS: ReadonlySet<AppKey> = new Set([
   'validator',
   'interview',
   'finance',
-  'games',
 ]);
 
 export function isPagesProxyApp(app: AppKey): boolean {

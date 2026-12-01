@@ -110,13 +110,13 @@ app.all('*', async (c) => {
   const staticFrontendApps: AppKey[] = ['quizify', 'airgap', 'validator', 'finance', 'games', 'devcheap'];
   if (staticFrontendApps.includes(appKey) && (request.method === 'GET' || request.method === 'HEAD')) {
     const staticPath = url.pathname === '/' || url.pathname.endsWith('/') || /\.[a-z0-9]+$/i.test(url.pathname);
-    const usesApiFallback = ['quizify', 'finance', 'games'].includes(appKey);
+    const usesApiFallback = ['quizify', 'finance'].includes(appKey);
     const staticAppPath = appKey === 'airgap'
       ? !url.pathname.startsWith('/api/')
       : appKey === 'validator'
         ? !url.pathname.startsWith('/api/')
         : staticPath;
-    if (staticAppPath && (usesApiFallback || appKey === 'airgap' || appKey === 'validator')) {
+    if (staticAppPath && (usesApiFallback || appKey === 'airgap' || appKey === 'validator' || appKey === 'games')) {
       const candidate = appKey === 'airgap'
         ? (url.pathname === '/' || url.pathname.endsWith('/') ? '/_spa/airgap/index.html' : `/_spa/airgap${url.pathname}`)
         : resolveSpaAssetPaths(appKey, url.pathname)[0];

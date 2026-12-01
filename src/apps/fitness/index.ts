@@ -34,14 +34,19 @@ fitnessApp.all('*', async (c) => {
     return c.text('Method not allowed', 405);
   }
   const pathname = new URL(c.req.url).pathname;
-  const isStatic = /\.[a-z0-9]+$/i.test(pathname) || pathname.startsWith('/.well-known/');
-  if (isStatic) {
-    const asset = await c.env.ASSETS.fetch(c.req.raw);
-    if (asset.status !== 404) {
-      const headers = new Headers(asset.headers);
-      headers.set('X-Hasit-App', 'fitness');
-      return new Response(asset.body, { status: asset.status, statusText: asset.statusText, headers });
-    }
+  const path = pathname.replace(/\/+$/, '') || '/';
+  const assetPath = path === '/sw.js'
+    ? '/_spa/fitness/sw.js'
+    : path.startsWith('/_next/') || path.startsWith('/assets/') || /\.[a-z0-9]+$/i.test(path)
+      ? `/_spa/fitness/${path.slice(1)}`
+      : '/_spa/fitness/index.html';
+  const assetUrl = new URL(c.req.url);
+  assetUrl.pathname = assetPath;
+  const asset = await c.env.ASSETS.fetch(new Request(assetUrl, c.req.raw));
+  if (asset.status !== 404) {
+    const headers = new Headers(asset.headers);
+    headers.set('X-Hasit-App', 'fitness');
+    return new Response(asset.body, { status: asset.status, statusText: asset.statusText, headers });
   }
   return c.notFound();
 });

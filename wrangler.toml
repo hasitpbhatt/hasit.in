@@ -60,6 +60,14 @@ binding = "INTERVIEW_DB"
 database_name = "interview"
 database_id = "c9337b7b-c8f9-4e79-a59c-403807207bdd"
 
+# Games' existing Pages project points at the same D1 database id as Interview.
+# Keep a separate binding name for its own tables/migrations and do not apply
+# the Games migration set automatically; the schemas need explicit reconciliation.
+[[d1_databases]]
+binding = "games"
+database_name = "hasit-in-games"
+database_id = "c9337b7b-c8f9-4e79-a59c-403807207bdd"
+
 [[durable_objects.bindings]]
 name = "AUTH_STATE"
 class_name = "AuthState"

@@ -38,22 +38,20 @@ export const pagesProxyApps: Record<Exclude<PagesAppKey, 'devcheap' | 'validator
  * available until backend bindings and data stores are migrated. */
 const legacyApiApps: Partial<Record<PagesAppKey, Hono<AppEnv>>> = {
   quizify: createPagesProxyApp('quizify', 'https://quizify-dsx.pages.dev'),
-  games: createPagesProxyApp('games', 'https://hasit-in-games.pages.dev'),
   finance: createPagesProxyApp('finance', 'https://finance-hasit-in.pages.dev'),
 };
 
-const PAGES_ORIGINS: Record<PagesAppKey, string> = {
+const PAGES_ORIGINS: Record<Exclude<PagesAppKey, 'games'>, string> = {
   fitness: 'https://fitness-8lk.pages.dev',
   quizify: 'https://quizify-dsx.pages.dev',
   airgap: 'https://airgap.pages.dev',
   validator: 'https://llm-api-validator.pages.dev',
   interview: 'https://interview-hasit-in.pages.dev',
   finance: 'https://finance-hasit-in.pages.dev',
-  games: 'https://hasit-in-games.pages.dev',
   devcheap: 'https://devcheap-3uq.pages.dev',
 };
 
-export function createPagesApiFallbackApp(app: PagesAppKey): Hono<AppEnv> {
+export function createPagesApiFallbackApp(app: Exclude<PagesAppKey, 'games'>): Hono<AppEnv> {
   return legacyApiApps[app] ?? createPagesProxyApp(app, PAGES_ORIGINS[app]);
 }
 
