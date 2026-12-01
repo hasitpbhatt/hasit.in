@@ -4,7 +4,7 @@ import type { Env } from './env';
 import { trxApp } from './apps/trx';
 import { portfolioApp } from './apps/portfolio';
 import { freellmApp } from './apps/freellm';
-import { pagesProxyApps, devcheapFunctionsApp, createPagesApiFallbackApp } from './apps/pages-proxy';
+import { pagesProxyApps, devcheapFunctionsApp } from './apps/pages-proxy';
 import { blogApp } from './apps/blog';
 import { authRoutes } from './lib/auth/routes';
 import {
