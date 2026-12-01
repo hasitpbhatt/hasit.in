@@ -174,6 +174,41 @@ async function buildViteApp(appName) {
   }
 }
 
+async function buildInterview() {
+  const appRoot = path.join(appsRoot, 'interview');
+  if (!await exists(path.join(appRoot, 'node_modules'))) {
+    runNpm(appRoot, ['install', '--dangerously-allow-all-scripts', '--no-audit', '--no-fund', '--package-lock=false']);
+  }
+  const generatedOutput = path.join(appRoot, '.vercel', 'output', 'static');
+  const generatedWorker = path.join(generatedOutput, '_worker.js', 'index.js');
+  const checkedRuntime = path.join(appRoot, 'runtime', 'index.js');
+
+  // @cloudflare/next-on-pages' Vercel CLI shell is broken under Windows. CI
+  // runs this build on Ubuntu; local Windows builds can reuse the validated
+  // runtime artifact downloaded from that CI job.
+  if (process.platform !== 'win32' || process.env.INTERVIEW_BUILD_FORCE === '1') {
+    runNpm(appRoot, ['run', 'pages:build']);
+  }
+
+  if (await exists(generatedWorker)) {
+    const targetRuntime = path.join(appRoot, 'runtime');
+    await rm(targetRuntime, { recursive: true, force: true });
+    await mkdir(targetRuntime, { recursive: true });
+    await cp(generatedWorker, path.join(targetRuntime, 'index.js'));
+    await cp(path.join(appRoot, '.vercel', 'output', 'static', '_worker.js', '__next-on-pages-dist__'), path.join(targetRuntime, '__next-on-pages-dist__'), { recursive: true });
+    await cp(generatedOutput, path.join(targetRuntime, 'static'), { recursive: true });
+    await copyAppTree(generatedOutput, path.join(outputRoot, 'interview'), new Set(['_worker.js', '_routes.json', '_headers']));
+  } else if (process.platform === 'win32' && await exists(checkedRuntime)) {
+    const staticSnapshot = path.join(appRoot, 'runtime', 'static');
+    if (!await exists(path.join(staticSnapshot, '_routes.json'))) {
+      throw new Error('Interview runtime artifact is missing runtime/static; refresh it with the Ubuntu CI artifact.');
+    }
+    await copyAppTree(staticSnapshot, path.join(outputRoot, 'interview'), new Set(['_worker.js', '_routes.json', '_headers']));
+  } else {
+    throw new Error('Interview runtime is missing; run npm run pages:build on Linux/Ubuntu before building the monorepo.');
+  }
+}
+
 async function buildCopiedStaticApp(appName, sourceRoot, outputName = appName, omitted = new Set()) {
   if (!await exists(sourceRoot)) {
     throw new Error(`${appName} source directory is missing: ${path.relative(root, sourceRoot)}`);
@@ -246,7 +281,7 @@ async function buildApps() {
   await buildCopiedStaticApp('validator', path.join(root, 'apps', 'validator'), 'validator', new Set(['functions', 'worker.js', 'wrangler.toml', 'README.md', 'package.json', 'package-lock.json']));
   await buildCopiedStaticApp('finance', path.join(root, 'apps', 'finance', 'public'));
   await buildViteApp('games');
-  await copyAppTree(path.join(root, 'apps', 'interview', 'public'), path.join(outputRoot, 'interview'));
+  await buildInterview();
 
   // Generate sitemap.xml
   const sitemap = generateSitemap();

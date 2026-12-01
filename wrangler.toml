@@ -1,6 +1,7 @@
 name = "hasit-in"
 main = "src/index.ts"
 compatibility_date = "2026-05-03"
+compatibility_flags = ["nodejs_compat"]
 
 # One Worker owns every custom hostname except blog.hasit.in.
 routes = [
@@ -53,6 +54,11 @@ run_worker_first = true
 binding = "DB"
 database_name = "hasit-in"
 database_id = "ea3f54ed-75e6-4a45-b7b9-d80509efe4e8"
+
+[[d1_databases]]
+binding = "INTERVIEW_DB"
+database_name = "interview"
+database_id = "c9337b7b-c8f9-4e79-a59c-403807207bdd"
 
 [[durable_objects.bindings]]
 name = "AUTH_STATE"

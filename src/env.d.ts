@@ -70,4 +70,9 @@ export interface Env {
   FINANCE_MISTRAL_API_KEY?: string;
   GAMES_FAUCETPAY_API_KEY?: string;
   GAMES_ADMIN_SECRET?: string;
+  INTERVIEW_DB: D1Database;
+  INTERVIEW_AUTH_SECRET?: string;
+  INTERVIEW_AUTH_HASIT_HASH?: string;
+  INTERVIEW_AUTH_MONIKA_HASH?: string;
+  INTERVIEW_MISTRAL_API_KEY?: string;
 }

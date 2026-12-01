@@ -1,10 +1,12 @@
-import { stat } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const root = path.join(repoRoot, 'apps', 'interview', '.vercel', 'output', 'static');
-const required = ['_worker.js/index.js'];
+const generatedRoot = path.join(repoRoot, 'apps', 'interview', '.vercel', 'output', 'static', '_worker.js');
+const localRoot = path.join(repoRoot, 'apps', 'interview', 'runtime');
+const root = await stat(generatedRoot).then(() => generatedRoot).catch(() => localRoot);
+const required = ['index.js'];
 
 for (const file of required) {
   try {
@@ -16,4 +18,12 @@ for (const file of required) {
   }
 }
 
-console.log(`Interview Cloudflare runtime verified: ${path.join(root, required[0])}`);
+try {
+  const manifests = await readdir(path.join(root, '__next-on-pages-dist__', 'manifest'));
+  if (!manifests.some((file) => file.endsWith('.js'))) throw new Error('manifest missing');
+} catch {
+  console.error('Interview Cloudflare runtime manifest is missing.');
+  process.exit(1);
+}
+
+console.log(`Interview Cloudflare runtime verified: ${root}`);

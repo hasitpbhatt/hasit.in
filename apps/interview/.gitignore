@@ -1,5 +1,8 @@
 node_modules/
 .next/
+.vercel/
+.open-next/
+runtime/
 .wrangler/
 .env.local
 .dev.vars

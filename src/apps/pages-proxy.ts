@@ -9,6 +9,7 @@ import { financeApp } from './finance';
 import { quizifyApp } from './quizify';
 import { devcheapApp } from './devcheap';
 import { gamesApp } from './games';
+import { interviewApp } from './interview';
 
 type PagesAppKey = Exclude<AppKey, '' | 'trx' | 'freellm' | 'blog' | 'auth' | 'aiapi'>;
 type AppEnv = { Bindings: Env };
@@ -28,7 +29,7 @@ export const pagesProxyApps: Record<Exclude<PagesAppKey, 'devcheap' | 'validator
   fitness: fitnessApp,
   quizify: quizifyApp,
   finance: financeApp,
-  interview: createPagesProxyApp('interview', 'https://interview-hasit-in.pages.dev'),
+  interview: interviewApp,
   airgap: createPagesProxyApp('airgap', 'https://airgap.pages.dev'),
   games: gamesApp,
 };
