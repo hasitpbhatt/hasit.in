@@ -34,12 +34,10 @@ holding all app data behind per-app table prefixes.
 This is a Worker deployment, not a Pages project. It is configured in `wrangler.toml` and
 released with `wrangler deploy`. Pages-backed app code remains in its existing Pages projects,
 but their custom domains enter through this Worker and are reverse-proxied to those origins.
-`quizify.hasit.in` keeps its own Pages custom domain because its DNS records are externally
-managed; `blog.hasit.in` remains on its independent VPS. Both are exceptions to the Worker
-routing table.
+`blog.hasit.in` is the sole custom-domain exception and remains on its independent VPS.
 
-> **Deploy hazard.** `wrangler deploy` reconciles the account's Worker custom domains against
-> the `routes` array. Before a host can be added here, detach it from its current Pages/Worker
+> **Deploy hazard.** `wrangler deploy` reconciles Worker custom domains and route patterns from
+> the `routes` array. Before transferring a hostname, detach it from its current Pages/Worker
 > owner; after deployment, verify every configured host is bound. `blog.hasit.in` is excluded.
 
 ## Quick Start
@@ -115,7 +113,7 @@ hasit.in/
 | `freellm.hasit.in` | Legacy alias | Worker redirects with `308` to `ai.hasit.in` |
 | `fitness.hasit.in` | Fitness | Worker reverse proxy → `FITNESS_ORIGIN` |
 | `quiz.hasit.in` | Legacy quiz alias | Worker redirects with `308` to `quizify.hasit.in` |
-| `quizify.hasit.in` | Quizify | Dedicated Pages project; intentionally not this Worker |
+| `quizify.hasit.in` | Quizify | Worker reverse proxy → Quizify Pages |
 | `airgap.hasit.in` | Airgap | Worker reverse proxy → Airgap Pages |
 | `validate-llm.hasit.in` | LLM API Validator | Worker reverse proxy → validator Pages |
 | `interview.hasit.in` | Interview | Worker reverse proxy → interview Pages |
@@ -126,9 +124,8 @@ hasit.in/
 | `auth.hasit.in` | Auth broker | Worker, **API only** (no browsable UI) |
 | `blog.hasit.in` | Blog | Separate VPS; intentionally not this Worker |
 
-Detach every listed host from its existing Pages/Worker owner before adding the Worker
-custom-domain bindings. Keep the Pages origins available as upstreams. The blog host stays
-outside this Worker.
+Detach every listed host from its existing Pages/Worker owner before adding Worker bindings.
+Keep the Pages origins available as upstreams. The blog host stays outside this Worker.
 
 ## Hostname-resolution rule
 

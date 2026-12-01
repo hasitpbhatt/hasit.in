@@ -11,8 +11,8 @@ routes = [
   { pattern = "ai.hasit.in", custom_domain = true },
   { pattern = "freellm.hasit.in", custom_domain = true },
   { pattern = "fitness.hasit.in", custom_domain = true },
-  { pattern = "quiz.hasit.in", custom_domain = true },
-  # quizify.hasit.in remains on its independent Pages project.
+  { pattern = "quiz.hasit.in/*", zone_name = "hasit.in" },
+  { pattern = "quizify.hasit.in", custom_domain = true },
   { pattern = "airgap.hasit.in", custom_domain = true },
   { pattern = "validate-llm.hasit.in", custom_domain = true },
   { pattern = "interview.hasit.in", custom_domain = true },
@@ -21,7 +21,7 @@ routes = [
   { pattern = "aiapi.hasit.in", custom_domain = true },
   { pattern = "auth.hasit.in", custom_domain = true },
   { pattern = "devcheap.click", custom_domain = true },
-  # blog.hasit.in and quizify.hasit.in remain on their independent hosts.
+  # blog.hasit.in remains on its independent VPS.
 ]
 
 # Static assets are served by Cloudflare directly, without invoking the Worker.
