@@ -45,6 +45,22 @@ async function unsubscribe(request: Request, env: Env) {
   return new Response(`<h1>You’re unsubscribed.</h1><p>${email} is off the list.</p>`, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 }
 
+async function agentRegister(request: Request, env: Env) {
+  if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+  const body = await request.json().catch(() => null) as { scope?: string } | null;
+  if (body?.scope !== 'deals:read') return json({ error: 'scope must be deals:read' }, 400);
+  const token = `dc_${crypto.randomUUID().replaceAll('-', '')}`;
+  if (env.SUBSCRIBERS) await env.SUBSCRIBERS.put(`agent:${token}`, JSON.stringify({ scope: 'deals:read', createdAt: new Date().toISOString() }), { expirationTtl: 60 * 60 * 24 * 30 });
+  return json({ access_token: token, token_type: 'bearer', scope: 'deals:read' }, 201);
+}
+
+async function agentClaim(request: Request, env: Env) {
+  const auth = request.headers.get('authorization') || '';
+  const token = auth.replace(/^Bearer\s+/i, '').trim();
+  if (!token || !env.SUBSCRIBERS || !(await env.SUBSCRIBERS.get(`agent:${token}`))) return json({ error: 'invalid token' }, 401);
+  return json({ ok: true, scope: 'deals:read' });
+}
+
 async function subscribe(request: Request, env: Env) {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...JSON_HEADERS, 'Access-Control-Allow-Methods': 'POST, OPTIONS' } });
   if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
@@ -69,4 +85,20 @@ devcheapApp.all('/api/track-click', (c) => trackClick(c.req.raw, c.env));
 devcheapApp.all('/api/subscribe', (c) => subscribe(c.req.raw, c.env));
 devcheapApp.all('/api/unsubscribe', (c) => unsubscribe(c.req.raw, c.env));
 devcheapApp.get('/auth.md', () => new Response(authMarkdown(), { headers: { 'Content-Type': 'text/markdown; charset=utf-8', 'Access-Control-Allow-Origin': '*' } }));
-devcheapApp.all('*', (c) => proxyPages(c.req.raw, 'https://devcheap-3uq.pages.dev', 'devcheap'));
+devcheapApp.post('/agent/register', (c) => agentRegister(c.req.raw, c.env));
+devcheapApp.post('/agent/claim', (c) => agentClaim(c.req.raw, c.env));
+devcheapApp.post('/agent/auth', (c) => agentRegister(c.req.raw, c.env));
+devcheapApp.post('/agent/token', (c) => agentClaim(c.req.raw, c.env));
+devcheapApp.get('/.well-known/oauth-protected-resource', (c) => c.json({ resource: 'https://devcheap.click', authorization_servers: ['https://devcheap.click'], scopes_supported: ['deals:read'], bearer_methods_supported: ['header'] }));
+devcheapApp.get('/.well-known/oauth-authorization-server', (c) => c.json({ issuer: 'https://devcheap.click', authorization_endpoint: 'https://devcheap.click/agent/auth', token_endpoint: 'https://devcheap.click/agent/token', registration_endpoint: 'https://devcheap.click/agent/register', scopes_supported: ['deals:read'] }));
+devcheapApp.get('*', async (c) => {
+  const pathname = new URL(c.req.url).pathname;
+  const path = pathname.replace(/\/+$/, '') || '/';
+  const assetPath = path === '/' || path.endsWith('/') ? `/_spa/devcheap${path === '/' ? '/index.html' : `${path}index.html`}` : `/_spa/devcheap${path}`;
+  const url = new URL(c.req.url); url.pathname = assetPath;
+  const asset = await c.env.ASSETS.fetch(new Request(url, c.req.raw));
+  if (asset.status === 404) return c.notFound();
+  const headers = new Headers(asset.headers); headers.set('X-Hasit-App', 'devcheap');
+  return new Response(asset.body, { status: asset.status, statusText: asset.statusText, headers });
+});
+devcheapApp.all('*', (c) => c.notFound());
