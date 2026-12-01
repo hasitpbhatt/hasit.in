@@ -37,6 +37,13 @@ jobs:
         shell: bash
         run: |
           node ../../scripts/verify-interview-build.mjs
+      - name: Preserve Interview Cloudflare runtime artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: interview-cloudflare-runtime
+          path: apps/interview/.vercel/output/static
+          if-no-files-found: error
+          retention-days: 7
       - run: npm run deploy:dry
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
