@@ -177,6 +177,45 @@ await check('GET /health on auth.hasit.in -> auth service', async () => {
   assert(body.service === 'auth', `service ${body && body.service}`);
 });
 
+await check('Fitness root is served from the local monorepo SPA bundle', async () => {
+  const { response, text } = await request('/', 'fitness.hasit.in');
+  assert(response.status === 200, `status ${response.status}`);
+  assert(text.includes('id="root"'), 'Fitness SPA shell missing');
+  assert(response.headers.get('x-hasit-app') === 'fitness', 'wrong app header');
+  assert(text.includes('/assets/'), 'Fitness asset links missing');
+});
+
+await check('DevCheap root is served from the local bundle', async () => {
+  for (const path of ['/']) {
+    const { response, text } = await request(path, 'devcheap.click');
+    assert(response.status === 200, `${path}: status ${response.status}`);
+    assert(response.headers.get('x-hasit-app') === 'devcheap', `${path}: wrong app header`);
+    assert(text.includes('<html'), `${path}: HTML shell missing`);
+  }
+});
+
+await check('DevCheap built deal detail route is served locally', async () => {
+  const { response, text } = await request('/deals/openai-startup-credits/', 'devcheap.click');
+  assert(response.status === 200, `status ${response.status}`);
+  assert(response.headers.get('x-hasit-app') === 'devcheap', 'wrong app header');
+  assert(text.includes('<html'), 'DevCheap detail page missing');
+});
+
+for (const [host, app, marker] of [
+  ['quizify.hasit.in', 'quizify', 'id="root"'],
+  ['airgap.hasit.in', 'airgap', '<html'],
+  ['validate-llm.hasit.in', 'validator', '<html'],
+  ['finance.hasit.in', 'finance', '<html'],
+  ['games.hasit.in', 'games', 'id="root"'],
+]) {
+  await check(`${host} serves its monorepo static bundle`, async () => {
+    const { response, text } = await request('/', host);
+    assert(response.status === 200, `status ${response.status}`);
+    assert(response.headers.get('x-hasit-app') === app, `wrong app header`);
+    assert(text.toLowerCase().includes(marker.toLowerCase()), `expected app shell marker ${marker}`);
+  });
+}
+
 // SPA deep links must resolve at clean subdomain URLs, including dynamic
 // client-side routes. Otherwise the app shell loads but React renders nothing.
 for (const path of ['/', '/chat', '/r/test123']) {

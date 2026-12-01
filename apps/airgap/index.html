@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>airgap — personal AI agent</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#7c3aed">
+  <meta property="og:title" content="airgap — personal AI agent">
+  <meta property="og:description" content="An autonomous AI agent that runs entirely in your browser. Your messages and API key never leave your machine. Browse the web, search, read RSS, remember facts — just an API key and a browser tab.">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary">
+  
+  <!-- Modern Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&family=Outfit:wght@100..900&display=swap" rel="stylesheet">
+  
+  <!-- Marked.js (Markdown Parser) -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  
+  <!-- Prism.js (Syntax Highlighting) -->
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css" rel="stylesheet" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-core.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/plugins/autoloader/prism-autoloader.min.js"></script>
+  
+  <!-- KaTeX (LaTeX Equations) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js"></script>
+  
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- Importmap for local LLM engines -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@mlc-ai/web-llm": "https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.84/+esm",
+      "@huggingface/transformers": "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.0.0/+esm"
+    }
+  }
+  </script>
+
+  <!-- Custom Stylesheet -->
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  
+  <div class="app-container">
+
+    <!-- Connect Screen (shown when no API key) -->
+    <div class="connect-overlay" id="connect-overlay">
+      <div class="connect-card">
+        <div class="connect-icon"><i data-lucide="terminal"></i></div>
+        <h1 class="connect-title">airgap</h1>
+        <p class="connect-headline">The only AI agent with <span style="white-space:nowrap">no server to leak to.</span></p>
+
+        <div class="connect-why-grid">
+          <div class="connect-why-card">
+            <div class="connect-why-icon">🛡️</div>
+            <div class="connect-why-content">
+              <div class="connect-why-title">Local by design</div>
+              <div class="connect-why-text">Messages, keys, and context stay in your browser — no user data ever leaves your machine.</div>
+            </div>
+          </div>
+          <div class="connect-why-card">
+            <div class="connect-why-icon">🔌</div>
+            <div class="connect-why-content">
+              <div class="connect-why-title">Bring your own key</div>
+              <div class="connect-why-text">Works with Mistral, OpenAI, or any OpenAI-compatible API. You control where queries go.</div>
+            </div>
+          </div>
+          <div class="connect-why-card">
+            <div class="connect-why-icon">📁</div>
+            <div class="connect-why-content">
+              <div class="connect-why-title">One HTML file</div>
+              <div class="connect-why-text">Open it, configure, and go. UI rendering loads from public CDNs — they're libraries, not telemetry.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="connect-local-cta" id="connect-local-cta">
+          <button id="connect-local-btn" class="connect-btn">Run in your browser — no key needed</button>
+          <p class="connect-note">Downloads a ~310 MB model once, then runs entirely on your machine. Nothing leaves the browser.</p>
+        </div>
+
+        <div class="connect-divider"><span>or bring your own key</span></div>
+
+        <div class="connect-field-group">
+          <label class="connect-field-label" for="connect-url-input">API URL</label>
+          <input type="text" id="connect-url-input" class="setting-input" placeholder="https://api.mistral.ai/v1/chat/completions" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="connect-field-group">
+          <label class="connect-field-label" for="connect-key-input">API Key</label>
+          <input type="password" id="connect-key-input" class="setting-input" placeholder="sk-..." autocomplete="off" spellcheck="false">
+        </div>
+        <div class="connect-input-group">
+          <button id="connect-btn" class="connect-btn-secondary">Connect</button>
+        </div>
+        <p class="connect-note">Your key stays in your browser — no data leaves your machine. Works with Mistral, OpenAI, or any OpenAI-compatible API. <a href="https://github.com/alistaitsacle/free-llm-api-keys" target="_blank" rel="noopener noreferrer" style="color:hsl(var(--primary))">Free test keys</a></p>
+      </div>
+    </div>
+
+    <!-- First-run onboarding (3 questions, always skippable) -->
+    <div class="onboarding-overlay" id="onboarding-overlay"></div>
+
+    <!-- Sidebar Overlay (Mobile) -->
+    <div class="sidebar-overlay" id="sidebar-overlay"></div>
+
+    <!-- Sidebar Container -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div class="brand-logo">
+          <i data-lucide="terminal"></i>
+          <span>airgap</span>
+        </div>
+        <button class="chat-action-btn" id="close-sidebar-btn" style="display: none;">
+          <i data-lucide="chevrons-left"></i>
+        </button>
+      </div>
+
+      <button class="btn-new-chat" id="new-chat-btn">
+        <i data-lucide="plus"></i>
+        <span>New Conversation</span>
+      </button>
+
+      <!-- Global Chat Search -->
+      <div class="chat-search-global">
+        <div class="chat-search-global-input-wrapper">
+          <i data-lucide="search" style="width: 14px; height: 14px; flex-shrink: 0;"></i>
+          <input type="text" id="chat-search-global-input" class="chat-search-global-input" placeholder="Search conversations..." spellcheck="false">
+          <button class="chat-search-global-clear" id="chat-search-global-clear" style="display:none;">
+            <i data-lucide="x" style="width: 12px; height: 12px;"></i>
+          </button>
+        </div>
+        <div class="chat-search-global-results" id="chat-search-global-results" style="display:none;"></div>
+      </div>
+
+      <!-- Scrollable Chat List -->
+      <div class="chat-list-container" id="chat-list">
+        <!-- Rendered dynamically -->
+      </div>
+
+      <!-- Memory Section -->
+      <div class="sidebar-memory">
+        <button class="memory-trigger" id="memory-trigger">
+          <span style="display: flex; align-items: center; gap: 0.5rem;">
+            <i data-lucide="brain"></i> Memory
+          </span>
+          <i data-lucide="chevron-up" id="memory-chevron"></i>
+        </button>
+
+        <div class="memory-panel" id="memory-panel">
+          <p class="memory-scope-note">
+            <strong>Memory</strong> is shared by every conversation. <strong>Notes</strong> are
+            saved documents you can reopen. <strong>Chat storage</strong> belongs to this
+            conversation only.
+          </p>
+          <input type="text" id="memory-search" class="memory-search" placeholder="Search memories...">
+          <div class="memory-list" id="memory-list">
+            <div class="memory-empty">No stored memories yet. Ask the AI to remember something.</div>
+          </div>
+          <button class="memory-clear-btn" id="clear-memory-btn">
+            <i data-lucide="trash-2" style="width: 12px; height: 12px;"></i>
+            Clear All Memory
+          </button>
+        </div>
+      </div>
+
+      <!-- Settings Section -->
+      <div class="sidebar-settings">
+        <button class="settings-trigger" id="settings-trigger">
+          <span style="display: flex; align-items: center; gap: 0.5rem;">
+            <i data-lucide="sliders"></i> Config & API Settings
+          </span>
+          <i data-lucide="chevron-up" id="settings-chevron"></i>
+        </button>
+        
+        <div class="settings-panel" id="settings-panel">
+          
+          <div class="setting-group">
+            <label for="proxy-url">LLM API Proxy URL</label>
+            <input type="text" id="proxy-url" class="setting-input" placeholder="e.g. https://quiz-ai-proxy.hasit-p-bhatt.workers.dev/">
+          </div>
+
+          <div class="setting-group">
+            <label for="fetch-url">Tool Fetch Proxy URL</label>
+            <input type="text" id="fetch-url" class="setting-input" placeholder="e.g. https://airgap-fetch.gitub.workers.dev/">
+          </div>
+          <div class="setting-group">
+            <label for="backup-fetch-url">Backup Fetch Proxy URL</label>
+            <input type="text" id="backup-fetch-url" class="setting-input" placeholder="Optional fallback proxy">
+          </div>
+          
+          <div class="setting-group">
+            <label for="api-key">API Key (Optional)</label>
+            <input type="password" id="api-key" class="setting-input" placeholder="Bearer Token (masked)">
+          </div>
+          <div class="setting-group">
+            <label for="github-token">GitHub Token (Session Only) <a href="https://github.com/settings/tokens" target="_blank" rel="noopener noreferrer" style="font-size:0.6rem;font-weight:400;text-decoration:underline;color:hsl(var(--text-secondary))">how to get one?</a></label>
+            <input type="password" id="github-token" class="setting-input" placeholder="ghp_... (session only — not stored)">
+            <p style="margin:0.25rem 0 0;font-size:0.6rem;color:hsl(var(--danger));line-height:1.3">Session only — never saved to disk. Lost on page reload. Requires <code>repo</code> scope.</p>
+          </div>
+
+          <div class="setting-group" id="share-link-group" style="display:none">
+            <button id="gen-share-link" class="setting-btn" style="font-size:0.75rem;padding:0.3rem 0.6rem">
+              Share link with credential
+            </button>
+            <input type="text" id="share-link-out" class="setting-input" readonly style="margin-top:0.3rem;font-size:0.7rem;display:none">
+            <p style="margin:0.3rem 0 0;font-size:0.6rem;color:hsl(var(--danger));line-height:1.3">Anyone with this link can use your API key and burn your tokens — share at your own risk.</p>
+          </div>
+
+          <div class="setting-group">
+            <div class="toggle-group">
+              <input type="checkbox" id="enable-turns-limit">
+              <label for="enable-turns-limit">Enable Turns Limit</label>
+            </div>
+            <input type="number" id="max-turns" class="setting-input" value="5" min="1" max="100">
+          </div>
+          <div class="setting-group">
+            <div class="toggle-group">
+              <input type="checkbox" id="enable-tool-loops-limit" checked>
+              <label for="enable-tool-loops-limit">Enable Tool Call Limit</label>
+            </div>
+            <input type="number" id="max-tool-loops" class="setting-input" value="5" min="1" max="30">
+            <p style="margin:0.25rem 0 0;font-size:0.6rem;color:hsl(var(--text-muted));line-height:1.3">Controls agent "thinking depth" — lower = faster, higher = deeper multi-step reasoning.</p>
+          </div>
+
+          <div class="setting-group">
+            <label for="persona-select">System Persona Template</label>
+            <select id="persona-select" class="setting-input">
+              <option value="general">🤖 General AI Assistant</option>
+              <option value="child">🧒 Explain Like I'm 10</option>
+              <option value="deep">🔬 Deep Dive Expert</option>
+              <option value="first-principles">🧠 First Principles Thinker</option>
+              <option value="socratic">❓ Socratic Tutor</option>
+              <option value="custom">⚙️ Custom System Prompt</option>
+            </select>
+          </div>
+
+          <div class="setting-group" id="custom-prompt-group">
+            <label for="system-prompt">System Prompt</label>
+            <textarea id="system-prompt" class="setting-input" style="resize: vertical; min-height: 80px;" placeholder="Instructions for the AI..."></textarea>
+          </div>
+
+          <!-- TTS Section -->
+          <div class="setting-group">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.4rem;">
+              <label style="margin-bottom:0;font-size:0.75rem;display:flex;align-items:center;gap:0.4rem;">
+                <i data-lucide="volume-2" style="width:12px;height:12px;"></i> Text-to-Speech
+              </label>
+              <div class="toggle-group" style="margin-bottom:0;">
+                <input type="checkbox" id="tts-enabled">
+                <label for="tts-enabled" style="font-size:0.7rem;text-transform:none;letter-spacing:0;">Enabled</label>
+              </div>
+            </div>
+            <p style="font-size:0.65rem;color:hsl(var(--text-muted));margin:0 0 0.4rem;line-height:1.3;">Read assistant messages aloud using browser speech synthesis.</p>
+            <div id="tts-settings-body">
+              <div class="setting-group" style="margin-bottom:0.5rem;">
+                <label for="tts-model">TTS Model Name</label>
+                <input type="text" id="tts-model" class="setting-input" placeholder="voxtral-mini-tts-2603" style="font-size:0.75rem;">
+              </div>
+              <div class="setting-group" style="margin-bottom:0.5rem;">
+                <label for="tts-proxy-url">TTS API Proxy URL (optional)</label>
+                <input type="text" id="tts-proxy-url" class="setting-input" placeholder="https://api.mistral.ai/v1/audio/speech" style="font-size:0.75rem;">
+              </div>
+              <div class="setting-group" style="margin-bottom:0.5rem;">
+                <label for="tts-voice">Voice</label>
+                <input type="text" id="tts-voice" class="setting-input" list="tts-voice-list" placeholder="e.g. male-1, female-1, or Web Speech voice name" style="font-size:0.75rem;">
+                <datalist id="tts-voice-list"></datalist>
+              </div>
+              <div class="setting-group" style="margin-bottom:0.5rem;">
+                <label for="tts-rate">Rate: <span id="tts-rate-value">1.0</span></label>
+                <input type="range" id="tts-rate" min="0.5" max="2.0" step="0.1" value="1.0" style="width:100%;accent-color:hsl(var(--accent));">
+              </div>
+              <div class="setting-group" style="margin-bottom:0;">
+                <label for="tts-pitch">Pitch: <span id="tts-pitch-value">1.0</span></label>
+                <input type="range" id="tts-pitch" min="0.5" max="2.0" step="0.1" value="1.0" style="width:100%;accent-color:hsl(var(--accent));">
+              </div>
+            </div>
+          </div>
+
+          <!-- Local Engine Section -->
+          <div class="setting-group">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.4rem;">
+              <label style="margin-bottom:0;font-size:0.75rem;display:flex;align-items:center;gap:0.4rem;">
+                <i data-lucide="cpu" style="width:12px;height:12px;"></i> Engine
+              </label>
+            </div>
+            <select id="engine-select" class="setting-input" style="font-size:0.75rem;">
+              <option value="remote">Remote API</option>
+              <option value="local">Local Browser (BETA)</option>
+            </select>
+          </div>
+
+          <div id="local-settings-group" style="display:none;">
+            <div class="setting-group">
+              <label for="local-model-select" style="font-size:0.75rem;">Model</label>
+              <div style="display:flex;gap:0.4rem;align-items:center;">
+                <select id="local-model-select" class="setting-input" style="flex:1;font-size:0.75rem;">
+                  <option value="qwen2.5-0.5b">Qwen2.5-0.5B (~310 MB)</option>
+                  <option value="qwen2.5-1.5b">Qwen2.5-1.5B (~950 MB)</option>
+                </select>
+                <span id="local-model-size" style="font-size:0.65rem;color:hsl(var(--text-muted));white-space:nowrap;"></span>
+              </div>
+              <p style="font-size:0.65rem;color:hsl(var(--text-muted));margin:0.25rem 0 0;line-height:1.3;">
+                Requires WebGPU (Chrome 113+ / Edge 113+). Falls back to CPU/WASM in other browsers.
+                Model is cached in browser storage after first download.
+              </p>
+            </div>
+            <div class="setting-group">
+              <button id="download-model-btn" class="setting-btn" style="width:100%;font-size:0.75rem;padding:0.4rem;">
+                <i data-lucide="download" style="width:12px;height:12px;"></i> Download &amp; Load
+              </button>
+              <button id="unload-model-btn" class="setting-btn" style="width:100%;font-size:0.75rem;padding:0.4rem;margin-top:0.3rem;display:none;">
+                <i data-lucide="trash-2" style="width:12px;height:12px;"></i> Unload Model (keep cache)
+              </button>
+              <div id="model-progress-container" style="display:none;margin-top:0.4rem;">
+                <div style="display:flex;justify-content:space-between;font-size:0.65rem;color:hsl(var(--text-muted));margin-bottom:0.2rem;">
+                  <span id="model-progress-text">Downloading...</span>
+                  <span id="model-progress-pct">0%</span>
+                </div>
+                <progress id="model-progress-bar" value="0" max="100" style="width:100%;height:8px;accent-color:hsl(var(--accent));border-radius:0.25rem;"></progress>
+              </div>
+              <div id="local-status-text" style="font-size:0.65rem;color:hsl(var(--text-muted));margin-top:0.25rem;"></div>
+            </div>
+          </div>
+
+          <div id="remote-settings-group">
+          </div>
+
+          <!-- Custom Tools Section -->
+          <div class="setting-group" id="custom-tools-container">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.4rem;">
+              <label style="margin-bottom:0;font-size:0.75rem;">Custom Tools</label>
+              <button id="add-custom-tool-btn" class="setting-btn" style="font-size:0.7rem;padding:0.2rem 0.5rem;">
+                <i data-lucide="plus" style="width:10px;height:10px;"></i> Add Tool
+              </button>
+            </div>
+            <p style="font-size:0.65rem;color:hsl(var(--text-muted));margin:0 0 0.4rem;line-height:1.3;">Define custom function-calling tools that are sent to the API alongside built-in tools. The LLM can call them, but they have no automatic handler — results are displayed for reference.</p>
+            <div id="custom-tools-list"></div>
+          </div>
+
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Window Area -->
+    <main class="main-content">
+      
+      <!-- Top header bar -->
+      <header class="main-header">
+        <div class="header-left">
+          <button class="sidebar-toggle-btn" id="sidebar-toggle-btn" title="Toggle Sidebar">
+            <i data-lucide="menu"></i>
+          </button>
+          
+          <div class="active-chat-title-container">
+            <h1 class="active-chat-title" id="active-chat-title">New Session</h1>
+            <button class="chat-action-btn" id="edit-title-btn" title="Rename Session">
+              <i data-lucide="edit-2" style="width: 14px; height: 14px;"></i>
+            </button>
+          </div>
+
+          <!-- Quick Model Dropdown right in the Header -->
+          <div style="display: flex; align-items: center; gap: 0.5rem; margin-left: 1rem;">
+            <label for="model-select" style="font-size: 0.75rem; font-weight: 700; color: hsl(var(--text-muted)); text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap; margin-bottom: 0;">Model:</label>
+            <select id="model-select" class="setting-input" style="width: auto; padding: 0.25rem 0.5rem; font-size: 0.825rem; font-weight: 600; border-color: hsl(var(--border-color)); background-color: hsl(var(--bg-primary)); cursor: pointer;">
+              <option value="mistral-small-latest">Mistral Small</option>
+              <option value="mistral-medium-latest">Mistral Medium</option>
+              <option value="mistral-large-latest">Mistral Large</option>
+              <option value="codestral-latest">Codestral</option>
+              <option value="custom">Custom Model...</option>
+            </select>
+          </div>
+
+          <!-- Custom Model Inline input, hidden by default -->
+          <div id="custom-model-group" style="display: none; align-items: center; gap: 0.25rem; margin-left: 0.5rem;">
+            <input type="text" id="model-name" class="setting-input" style="width: 130px; padding: 0.25rem 0.5rem; font-size: 0.825rem; font-family: var(--font-mono);" placeholder="Custom name...">
+          </div>
+
+          <span id="engine-badge" style="display:none;font-size:0.65rem;font-weight:600;padding:0.15rem 0.4rem;border-radius:0.25rem;background:hsl(var(--accent) / 0.15);color:hsl(var(--accent));white-space:nowrap;">LOCAL</span>
+        </div>
+
+        <div class="header-right">
+          <button class="header-btn" id="search-chat-btn" title="Search in conversation (Ctrl+F)">
+            <i data-lucide="search" style="width: 14px; height: 14px;"></i>
+            <span>Search</span>
+          </button>
+          <button class="header-btn" id="clear-chat-btn" title="Clear current session messages">
+            <i data-lucide="trash-2" style="width: 14px; height: 14px;"></i>
+            <span>Clear</span>
+          </button>
+          <div class="export-wrapper">
+            <button class="header-btn" id="export-chat-btn" title="Export conversation">
+              <i data-lucide="download" style="width: 14px; height: 12px;"></i>
+              <span>Export</span>
+            </button>
+            <button class="header-btn export-drop-btn" id="export-drop-btn" title="Export format">
+              <i data-lucide="chevron-down" style="width: 10px; height: 10px;"></i>
+            </button>
+            <div class="export-dropdown" id="export-dropdown" style="display:none;">
+              <button class="export-option" data-format="json">JSON</button>
+              <button class="export-option" data-format="markdown">Markdown</button>
+              <button class="export-option" data-format="text">Plain Text</button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Chat Search Bar -->
+      <div class="chat-search-bar" id="chat-search-bar" style="display:none;">
+        <div class="chat-search-left">
+          <i data-lucide="search" style="width:14px;height:14px;flex-shrink:0;"></i>
+          <input type="search" id="chat-search-input" class="chat-search-input" placeholder="Search in this conversation..." autocomplete="off" spellcheck="false">
+        </div>
+        <div class="chat-search-right">
+          <span class="chat-search-counter" id="chat-search-counter"></span>
+          <button class="chat-search-nav" id="chat-search-prev" title="Previous match">
+            <i data-lucide="chevron-up" style="width:14px;height:14px;"></i>
+          </button>
+          <button class="chat-search-nav" id="chat-search-next" title="Next match">
+            <i data-lucide="chevron-down" style="width:14px;height:14px;"></i>
+          </button>
+          <button class="chat-search-close" id="chat-search-close" title="Close search (Escape)">
+            <i data-lucide="x" style="width:14px;height:14px;"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Drop overlay (file drag-and-drop) -->
+      <div class="drop-overlay" id="drop-overlay" style="display:none;">
+        <div class="drop-overlay-content">
+          <i data-lucide="upload" style="width:36px;height:36px;"></i>
+          <p>Drop files here</p>
+          <span>Supports images, text files, PDFs, and more (max 10 MB)</span>
+        </div>
+      </div>
+
+      <!-- Chat Feed View -->
+      <div class="chat-feed-container" id="chat-feed-container">
+        <div class="chat-feed-inner" id="chat-feed">
+          <!-- Dynamically generated message rows or welcome screen -->
+        </div>
+      </div>
+
+      <!-- Hidden file input -->
+      <input type="file" id="file-input" hidden accept="image/*,.pdf,.txt,.js,.py,.html,.css,.json,.md,.csv,.xml,.yaml,.yml,.svg,.sh,.bat,.ps1,.log,.ini,.cfg,.toml">
+
+      <!-- Footer / Input -->
+      <div class="chat-input-container">
+        <!-- Turn limit exceeded banner -->
+        <div class="limit-reached-banner" id="limit-reached-banner" style="display: none;">
+          ⚠️ Conversation turn limit reached. Modify limit in settings or start a new conversation.
+        </div>
+
+        <div id="slash-menu" class="slash-menu" style="display:none;"></div>
+
+        <div class="chat-input-wrapper" id="chat-input-wrapper">
+          <textarea 
+            id="chat-textarea" 
+            class="chat-textarea" 
+            placeholder="Type your message here... (Enter to send, Shift+Enter for newline)" 
+            rows="1"></textarea>
+
+          <!-- File attachment chip -->
+          <div class="file-chip" id="file-chip" style="display:none;">
+            <i data-lucide="file" style="width:14px;height:14px;flex-shrink:0;"></i>
+            <span class="file-chip-name" id="file-chip-name"></span>
+            <span class="file-chip-size" id="file-chip-size"></span>
+            <button class="file-chip-remove" id="file-chip-remove" title="Remove file">
+              <i data-lucide="x" style="width:12px;height:12px;"></i>
+            </button>
+          </div>
+
+          <div class="chat-input-controls">
+            <div class="input-left-info" id="input-info">
+              <!-- e.g. "Turns: 2 / 5" -->
+            </div>
+
+            <div class="input-right-buttons">
+              <!-- Attach file button -->
+              <button class="btn-attach" id="attach-file-btn" title="Attach file">
+                <i data-lucide="paperclip" style="width: 14px; height: 14px;"></i>
+              </button>
+
+              <!-- Microphone button (voice input) -->
+              <button class="btn-mic" id="mic-btn" title="Voice input">
+                <i data-lucide="mic" style="width: 14px; height: 14px;"></i>
+              </button>
+
+              <!-- Stop Generating button -->
+              <button class="btn-stop" id="stop-gen-btn" style="display: none;">
+                <i data-lucide="square" style="width: 12px; height: 12px;"></i>
+                <span>Stop</span>
+              </button>
+
+              <!-- Continue Generating button (shown when tool limit reached) -->
+              <button class="btn-send" id="continue-gen-btn" style="display: none;">
+                <i data-lucide="play" style="width: 14px; height: 14px;"></i>
+                <span>Continue</span>
+              </button>
+              
+              <!-- Send Button -->
+              <button class="btn-send" id="send-btn" disabled>
+                <i data-lucide="arrow-up" style="width: 16px; height: 16px;"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="command-hint">/compact · /clear · <span class="about-trigger" id="about-trigger">ⓘ About airgap</span></div>
+      </div>
+
+    </main>
+
+  </div>
+
+  <!-- Keyboard Shortcuts Modal -->
+  <div class="shortcuts-overlay" id="shortcuts-overlay" style="display:none;">
+    <div class="shortcuts-modal">
+      <div class="shortcuts-header">
+        <h2>Keyboard Shortcuts</h2>
+        <button class="shortcuts-close-btn" id="shortcuts-close-btn">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div class="shortcuts-body">
+        <div class="shortcut-row"><kbd>Enter</kbd><span>Send message</span></div>
+        <div class="shortcut-row"><kbd>Shift</kbd><span>+</span><kbd>Enter</kbd><span>New line</span></div>
+        <div class="shortcut-row"><kbd>?</kbd><span>Toggle this panel</span></div>
+        <div class="shortcut-row"><kbd>Esc</kbd><span>Close panel / Cancel editing</span></div>
+        <div class="shortcut-row"><kbd>Ctrl</kbd><span>+</span><kbd>N</kbd><span>New conversation</span></div>
+        <div class="shortcut-row"><kbd>Ctrl</kbd><span>+</span><kbd>B</kbd><span>Toggle sidebar</span></div>
+        <div class="shortcut-row"><kbd>Ctrl</kbd><span>+</span><kbd>F</kbd><span>Search in conversation</span></div>
+        <div class="shortcuts-divider"></div>
+        <div class="shortcut-row"><code>/compact</code><span>Compress conversation history</span></div>
+        <div class="shortcut-row"><code>/clear</code><span>Clear current session</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- About Modal -->
+  <div class="about-overlay" id="about-overlay" style="display:none;">
+    <div class="about-modal">
+      <div class="about-header">
+        <h2>About airgap</h2>
+        <button class="about-close-btn" id="about-close-btn">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div class="about-body">
+        <p class="about-tagline">A personal AI agent that runs entirely in your browser. No servers, no signup, one HTML file.</p>
+
+        <div class="about-features">
+          <div class="about-feature">
+            <span class="about-feature-icon">🔍</span>
+            <div class="about-feature-info">
+              <div class="about-feature-title">Web Fetch &amp; RSS</div>
+              <div class="about-feature-desc">Browse websites and subscribe to feeds</div>
+            </div>
+          </div>
+          <div class="about-feature">
+            <span class="about-feature-icon">🧠</span>
+            <div class="about-feature-info">
+              <div class="about-feature-title">Memory &amp; Notes</div>
+              <div class="about-feature-desc">Remember facts, store per session or globally</div>
+            </div>
+          </div>
+          <div class="about-feature">
+            <span class="about-feature-icon">📁</span>
+            <div class="about-feature-info">
+              <div class="about-feature-title">File Upload</div>
+              <div class="about-feature-desc">Attach images, PDFs, code, and text files</div>
+            </div>
+          </div>
+          <div class="about-feature">
+            <span class="about-feature-icon">🔎</span>
+            <div class="about-feature-info">
+              <div class="about-feature-title">Chat Search</div>
+              <div class="about-feature-desc">Find messages in conversation (<kbd>Ctrl+F</kbd>)</div>
+            </div>
+          </div>
+          <div class="about-feature">
+            <span class="about-feature-icon">🌐</span>
+            <div class="about-feature-info">
+              <div class="about-feature-title">Global Search</div>
+              <div class="about-feature-desc">Search across all conversations</div>
+            </div>
+          </div>
+          <div class="about-feature">
+            <span class="about-feature-icon">🔀</span>
+            <div class="about-feature-info">
+              <div class="about-feature-title">Branching</div>
+              <div class="about-feature-desc">Fork conversations to explore alternate paths</div>
+            </div>
+          </div>
+          <div class="about-feature">
+            <span class="about-feature-icon">💾</span>
+            <div class="about-feature-info">
+              <div class="about-feature-title">Export</div>
+              <div class="about-feature-desc">Download as JSON, Markdown, or plain text</div>
+            </div>
+          </div>
+          <div class="about-feature">
+            <span class="about-feature-icon">🗣️</span>
+            <div class="about-feature-info">
+              <div class="about-feature-title">Voice Input</div>
+              <div class="about-feature-desc">Speak messages using browser speech recognition</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="about-footer">
+          <p class="about-philosophy">Your conversations stay in your browser. <strong>Full stop.</strong></p>
+          <a href="https://github.com/hasitpbhatt/airgap" target="_blank" rel="noopener noreferrer" class="about-github-link">Star on GitHub →</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast container -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <!-- Custom Confirm Modal -->
+  <div class="confirm-overlay" id="confirm-overlay" style="display:none;">
+    <div class="confirm-modal">
+      <div class="confirm-body" id="confirm-body"></div>
+      <div class="confirm-actions">
+        <button class="btn btn-cancel" id="confirm-cancel">Cancel</button>
+        <button class="btn btn-danger" id="confirm-ok">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Logic Scripts (loaded in dependency order, no modules -- works from file://) -->
+  <script type="module" src="js/local-engine.js"></script>
+  <script src="js/constants.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/chat.js"></script>
+  <script src="js/tools-core.js"></script>
+  <script src="js/tools-fetch.js"></script>
+  <script src="js/tools-github.js"></script>
+  <script src="js/tools-storage.js"></script>
+  <script src="js/tools-misc.js"></script>
+  <script src="js/tools.js"></script>
+  <script src="js/sender.js"></script>
+  <script src="js/events.js"></script>
+</body>
+</html>

@@ -1,0 +1,99 @@
+.node {
+  background: var(--bg-glass);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border: none;
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-xl);
+  padding: var(--space-6);
+  width: 480px;
+  font-family: var(--font-ui);
+  position: relative;
+  box-shadow: var(--shadow-md);
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.node:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-lg);
+}
+
+.header {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--accent);
+  margin-bottom: var(--space-4);
+}
+
+.recap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-5);
+}
+
+.recapItem {
+  font-size: var(--fs-body);
+  color: var(--text-primary);
+  line-height: var(--lh-normal);
+  padding-left: var(--space-4);
+  position: relative;
+}
+
+.recapItem::before {
+  content: '•';
+  position: absolute;
+  left: 0;
+  color: var(--accent);
+}
+
+.quizCount {
+  font-size: var(--fs-caption);
+  color: var(--text-secondary);
+  margin-bottom: var(--space-3);
+}
+
+.launchBtn {
+  display: block;
+  width: 100%;
+  padding: var(--space-3) 0;
+  border: none;
+  border-radius: var(--radius-ui);
+  background: var(--accent);
+  color: #fff;
+  font-family: var(--font-ui);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-h2);
+  cursor: pointer;
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out);
+}
+
+.launchBtn:hover {
+  background: var(--accent-hover);
+  transform: scale(1.02);
+}
+
+.launchBtn:active {
+  background: var(--accent-pressed);
+  transform: scale(0.98);
+}
+
+.results {
+  font-size: var(--fs-body);
+  color: var(--text-secondary);
+  margin-top: var(--space-4);
+  text-align: center;
+}
+
+.resultsPct {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--accent);
+  letter-spacing: -0.02em;
+}

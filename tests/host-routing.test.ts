@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import {
   isKnownSubdomain,
   isPagesProxyApp,
+  getSpaAssetRoot,
+  resolveSpaAssetPaths,
   legacyAiHostRedirect,
   legacyQuizHostRedirect,
   legacyTrxHostRedirect,
@@ -54,12 +56,42 @@ test('isLocalHostname recognises loopback only', () => {
 });
 
 test('Pages app routes are identified for header and asset handling', () => {
-  assert.equal(isPagesProxyApp('fitness'), true);
+  assert.equal(isPagesProxyApp('fitness'), false);
   assert.equal(isPagesProxyApp('quizify'), true);
   assert.equal(isPagesProxyApp('finance'), true);
-  assert.equal(isPagesProxyApp('devcheap'), true);
+  assert.equal(isPagesProxyApp('devcheap'), false);
   assert.equal(isPagesProxyApp('aiapi'), false);
   assert.equal(isPagesProxyApp('trx'), false);
+});
+
+test('fitness serves its local SPA shell and static files', () => {
+  assert.equal(getSpaAssetRoot('fitness'), '/_spa/fitness/');
+  assert.deepEqual(resolveSpaAssetPaths('fitness', '/dashboard'), ['/_spa/fitness/index.html']);
+  assert.deepEqual(resolveSpaAssetPaths('fitness', '/assets/app.js'), ['/_spa/fitness/assets/app.js']);
+  assert.deepEqual(resolveSpaAssetPaths('fitness', '/sw.js'), ['/_spa/fitness/sw.js']);
+  assert.equal(isPagesProxyApp('fitness'), false);
+});
+
+test('DevCheap resolves local shell and static asset paths', () => {
+  assert.equal(getSpaAssetRoot('devcheap'), '/_spa/devcheap/');
+  assert.deepEqual(resolveSpaAssetPaths('devcheap', '/deals/openai/'), ['/_spa/devcheap/deals/openai/index.html']);
+  assert.deepEqual(resolveSpaAssetPaths('devcheap', '/css/main.css'), ['/_spa/devcheap/css/main.css']);
+});
+
+test('migrated public apps resolve local asset bundles while API paths fall through', () => {
+  assert.deepEqual(resolveSpaAssetPaths('quizify', '/'), ['/_spa/quizify/index.html']);
+  assert.deepEqual(resolveSpaAssetPaths('quizify', '/assets/app.js'), ['/_spa/quizify/assets/app.js']);
+  assert.deepEqual(resolveSpaAssetPaths('quizify', '/api/chat'), []);
+  assert.deepEqual(resolveSpaAssetPaths('airgap', '/'), ['/_spa/airgap/index.html']);
+  assert.deepEqual(resolveSpaAssetPaths('airgap', '/js/tools.js'), ['/_spa/airgap/js/tools.js']);
+  assert.deepEqual(resolveSpaAssetPaths('validator', '/'), ['/_spa/validator/index.html']);
+  assert.deepEqual(resolveSpaAssetPaths('validator', '/api/models'), []);
+  assert.deepEqual(resolveSpaAssetPaths('finance', '/'), ['/_spa/finance/index.html']);
+  assert.deepEqual(resolveSpaAssetPaths('finance', '/assets/app.js'), ['/_spa/finance/assets/app.js']);
+  assert.deepEqual(resolveSpaAssetPaths('finance', '/api/overview'), []);
+  assert.deepEqual(resolveSpaAssetPaths('games', '/'), ['/_spa/games/index.html']);
+  assert.deepEqual(resolveSpaAssetPaths('games', '/api/score'), []);
+  assert.deepEqual(resolveSpaAssetPaths('interview', '/'), []);
 });
 
 test('legacy freellm host redirects to canonical AI host in production', () => {

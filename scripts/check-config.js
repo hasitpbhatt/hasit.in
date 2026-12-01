@@ -65,6 +65,21 @@ if (!assetsSection) {
   }
 }
 
+// Keep local source/build integration from silently regressing to a proxy-only
+// hostname. The static shell is staged by build-apps.js and mapped by host routing.
+for (const [name, sourcePath] of [
+  ['fitness', path.join(root, 'apps', 'fitness', 'src', 'main.tsx')],
+  ['devcheap', path.join(root, 'apps', 'devcheap', 'site', 'index.html')],
+  ['quizify', path.join(root, 'apps', 'quizify', 'src', 'main.tsx')],
+  ['airgap', path.join(root, 'apps', 'airgap', 'index.html')],
+  ['validator', path.join(root, 'apps', 'validator', 'index.html')],
+  ['interview', path.join(root, 'apps', 'interview', 'app', 'page.tsx')],
+  ['finance', path.join(root, 'apps', 'finance', 'public', 'index.html')],
+  ['games', path.join(root, 'apps', 'games', 'src', 'main.tsx')],
+]) {
+  if (!fs.existsSync(sourcePath)) errors.push(`${name} source is missing from the monorepo (${path.relative(root, sourcePath)})`);
+}
+
 if (!adsenseClient) {
   errors.push('ADSENSE_CLIENT is missing from wrangler.toml [vars]');
 } else if (!fs.existsSync(adsTxtPath)) {

@@ -66,6 +66,10 @@ class_name = "RateLimiter"
 binding = "AI_API"
 service = "api"
 
+[[kv_namespaces]]
+binding = "FITNESS_SESSIONS"
+id = "7c8d3674dcd64c1c8a9e2b136527b4eb"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["AuthState"]
@@ -82,8 +86,14 @@ TURNSTILE_SITE_KEY = "0x4AAAAAAGLkTZr2vBCLFfZJ"
 GOOGLE_CLIENT_ID = "790517677532-hbolt3juspd1pqvenepc8708msss5hag.apps.googleusercontent.com"
 GOOGLE_REDIRECT_URI = "https://auth.hasit.in/callback"
 
-# Fitness and the other Pages-backed apps are reverse-proxied through the Worker.
+# Fitness API and unintegrated Pages apps retain upstream fallbacks until their
+# runtime dependencies and source migrations are complete.
 FITNESS_ORIGIN = "https://fitness-8lk.pages.dev"
+PUBLIC_ORIGIN = "https://hasit.in"
+FREELLM_BASE_URL = "https://freellm.hasit.in/v1"
+FREELLM_VL_MODEL = "nemotron-3-5-super-vl"
+FREELLM_TEXT_MODEL = "nemotron-3-ultra-550b-a55b"
+FREELLM_FOOD_TEXT_MODEL = "nemotron-3-5-lightning"
 
 # Secrets (set via: wrangler secret put SECRET_NAME)
 # TURNSTILE_SECRET

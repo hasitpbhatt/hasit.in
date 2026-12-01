@@ -4,7 +4,7 @@ import type { Env } from './env';
 import { trxApp } from './apps/trx';
 import { portfolioApp } from './apps/portfolio';
 import { freellmApp } from './apps/freellm';
-import { pagesProxyApps } from './apps/pages-proxy';
+import { pagesProxyApps, devcheapFunctionsApp, createPagesApiFallbackApp } from './apps/pages-proxy';
 import { blogApp } from './apps/blog';
 import { authRoutes } from './lib/auth/routes';
 import {
@@ -27,6 +27,7 @@ const APP_ROUTES: Record<string, Hono<AppEnv>> = {
   trx2: trxApp,
   freellm: freellmApp,
   ...pagesProxyApps,
+  devcheap: devcheapFunctionsApp,
   aiapi: new Hono<AppEnv>().all('*', (c) => c.env.AI_API.fetch(c.req.raw)),
   blog: blogApp,
   auth: authRoutes,
@@ -105,6 +106,32 @@ app.all('*', async (c) => {
       devApp !== null && devApp in APP_ROUTES
         ? devApp
         : resolveAppKey(effectiveHostname, local);
+
+  const staticFrontendApps: AppKey[] = ['quizify', 'airgap', 'validator', 'finance', 'games', 'devcheap'];
+  if (staticFrontendApps.includes(appKey) && (request.method === 'GET' || request.method === 'HEAD')) {
+    const staticPath = url.pathname === '/' || url.pathname.endsWith('/') || /\.[a-z0-9]+$/i.test(url.pathname);
+    const usesApiFallback = ['quizify', 'finance', 'games'].includes(appKey);
+    const staticAppPath = appKey === 'airgap'
+      ? !url.pathname.startsWith('/api/')
+      : appKey === 'validator'
+        ? !url.pathname.startsWith('/api/')
+        : staticPath;
+    if (staticAppPath && (usesApiFallback || appKey === 'airgap' || appKey === 'validator')) {
+      const candidate = appKey === 'airgap'
+        ? (url.pathname === '/' || url.pathname.endsWith('/') ? '/_spa/airgap/index.html' : `/_spa/airgap${url.pathname}`)
+        : resolveSpaAssetPaths(appKey, url.pathname)[0];
+      if (candidate) {
+        const assetUrl = new URL(request.url);
+        assetUrl.pathname = candidate;
+        const staticResponse = await env.ASSETS.fetch(new Request(assetUrl, request));
+        if (staticResponse.status !== 404) {
+          const headers = new Headers(staticResponse.headers);
+          headers.set('X-Hasit-App', appKey);
+          return new Response(staticResponse.body, { status: staticResponse.status, statusText: staticResponse.statusText, headers });
+        }
+      }
+    }
+  }
 
   const pathname = url.pathname;
   if (isPrivatePath(pathname) && !isPagesProxyApp(appKey) && appKey !== 'aiapi') {

@@ -1,0 +1,39 @@
+{
+  "name": "airgap",
+  "version": "1.0.0",
+  "description": "Every AI agent you've used reports to a server. airgap reports to you.",
+  "private": true,
+  "scripts": {
+    "test": "playwright test",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write ."
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hasitpbhatt/airgap.git"
+  },
+  "keywords": [
+    "ai-agent",
+    "llm",
+    "chat",
+    "mistral",
+    "openai-compatible",
+    "browser",
+    "pwa",
+    "webllm",
+    "no-backend"
+  ],
+  "author": "Hasit Bhatt",
+  "license": "MIT",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/hasitpbhatt/airgap/issues"
+  },
+  "homepage": "https://github.com/hasitpbhatt/airgap#readme",
+  "devDependencies": {
+    "@playwright/test": "^1.61.0",
+    "eslint": "^10.10.0",
+    "globals": "^17.12.0",
+    "prettier": "^3.9.6"
+  }
+}

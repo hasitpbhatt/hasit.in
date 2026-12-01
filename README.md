@@ -111,21 +111,23 @@ hasit.in/
 | `trx2.hasit.in` | Temporary alias | Worker redirects with `308` to `trx.hasit.in` |
 | `ai.hasit.in` | Hasit AI | Worker API + SPA in `public/_spa/freellm/` |
 | `freellm.hasit.in` | Legacy alias | Worker redirects with `308` to `ai.hasit.in` |
-| `fitness.hasit.in` | Fitness | Worker reverse proxy → `FITNESS_ORIGIN` |
+| `fitness.hasit.in` | Fitness | Worker-served local SPA and Functions API using D1 + Fitness KV |
 | `quiz.hasit.in` | Legacy quiz alias | Worker redirects with `308` to `quizify.hasit.in` |
-| `quizify.hasit.in` | Quizify | Worker reverse proxy → Quizify Pages |
-| `airgap.hasit.in` | Airgap | Worker reverse proxy → Airgap Pages |
-| `validate-llm.hasit.in` | LLM API Validator | Worker reverse proxy → validator Pages |
-| `interview.hasit.in` | Interview | Worker reverse proxy → interview Pages |
-| `finance.hasit.in` | Finance | Worker reverse proxy → finance Pages |
-| `games.hasit.in` | Games | Worker reverse proxy → games Pages |
+| `quizify.hasit.in` | Quizify | Monorepo SPA; Pages Functions fallback for `/api/*` |
+| `airgap.hasit.in` | Airgap | Monorepo static bundle; currently browser-only |
+| `validate-llm.hasit.in` | LLM API Validator | Monorepo static UI; Pages Functions fallback for `/api/*` |
+| `interview.hasit.in` | Interview | Monorepo source + public assets; Pages fallback for Next runtime app |
+| `finance.hasit.in` | Finance | Monorepo static UI; Pages Functions fallback for API/clean dynamic routes |
+| `games.hasit.in` | Games | Monorepo SPA; Pages Functions fallback for `/api/*` |
 | `aiapi.hasit.in` | API | Worker service binding → existing `api` Worker |
-| `devcheap.click` | DevCheap | Worker reverse proxy → DevCheap Pages |
+| `devcheap.click` | DevCheap | Worker-served local static site; Pages Functions fallback |
 | `auth.hasit.in` | Auth broker | Worker, **API only** (no browsable UI) |
 | `blog.hasit.in` | Blog | Separate VPS; intentionally not this Worker |
 
-Detach every listed host from its existing Pages/Worker owner before adding Worker bindings.
-Keep the Pages origins available as upstreams. The blog host stays outside this Worker.
+Fitness, DevCheap, Quizify, Airgap, validator, Interview, Finance, and Games source are now
+checked into the monorepo. Static/SPAs build locally; Pages/Next deployments remain upstream
+for app-specific Functions, D1/KV stores, payouts, and Interview's dynamic Next runtime. The blog
+host stays outside this Worker.
 
 ## Hostname-resolution rule
 

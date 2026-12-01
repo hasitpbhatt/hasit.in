@@ -34,7 +34,7 @@ async function call(request: Request) {
   }
 }
 
-test('proxy forwards method, path, query and body to the Pages origin', async () => {
+test('legacy Pages API fallback forwards method, path, query and body', async () => {
   const request = new Request('https://fitness.hasit.in/api/workouts?week=3', {
     method: 'POST',
     headers: { 'content-type': 'application/json', host: 'fitness.hasit.in', 'x-hasit-app': 'fitness' },

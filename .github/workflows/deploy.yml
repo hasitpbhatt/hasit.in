@@ -24,9 +24,18 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm --prefix apps/freellm ci
+      - run: npm --prefix apps/interview ci
       - run: npm --prefix apps/freellm test
       - run: npm run typecheck
       - run: npm test
+      - name: Build Interview Cloudflare runtime
+        working-directory: apps/interview
+        run: npm run pages:build
+      - name: Verify Interview Cloudflare output
+        working-directory: apps/interview
+        shell: bash
+        run: |
+          node ../../scripts/verify-interview-build.mjs
       - run: npm run deploy:dry
       # cloudflare/wrangler-action v3, pinned to a commit (mutable tag avoided)
       - uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd

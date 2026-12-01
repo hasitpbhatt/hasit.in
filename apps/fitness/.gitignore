@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+dist/
+build/
+*.local
+playwright-report/
+test-results/
+
+# Cloudflare
+.wrangler/
+
+# Environment files
+.dev.vars
+.env
+.env.local
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Audit notes
+ref_audit.md
+
+# TypeScript
+*.tsbuildinfo

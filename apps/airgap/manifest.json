@@ -1,0 +1,14 @@
+{
+  "name": "airgap",
+  "short_name": "airgap",
+  "description": "Personal AI agent that runs entirely in your browser",
+  "start_url": "index.html",
+  "display": "standalone",
+  "background_color": "#1a1a2e",
+  "theme_color": "#7c3aed",
+  "orientation": "portrait",
+  "icons": [
+    { "src": "icon.svg", "type": "image/svg+xml", "sizes": "512x512" },
+    { "src": "icon.svg", "type": "image/svg+xml", "sizes": "192x192" }
+  ]
+}

@@ -1,0 +1,18 @@
+node_modules/
+.wrangler/
+.dev.vars
+.env
+dist/
+.cache/
+.devserver.log
+.devserver.err.log
+.devserver.out.log
+.kilo/
+.opencode/
+
+# Vercel
+.vercel/
+.env.local
+
+.vercel
+.env*

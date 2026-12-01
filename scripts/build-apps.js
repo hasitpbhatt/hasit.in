@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process';
-import { access, copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
+import { access, cp, copyFile, mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -81,6 +81,104 @@ async function buildFreeLlm() {
   await copySharedTheme(output);
 }
 
+async function fileExists(filePath) {
+  try {
+    return (await stat(filePath)).isFile();
+  } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
+async function buildFitness() {
+  const appRoot = path.join(appsRoot, 'fitness');
+  const output = await resetOutput('fitness');
+  if (!await exists(path.join(appRoot, 'node_modules'))) runNpm(appRoot, ['install', '--dangerously-allow-all-scripts', '--no-audit', '--no-fund', '--package-lock=false']);
+  runNpm(appRoot, ['exec', '--', 'tsc', '-p', 'tsconfig.app.json']);
+  runNpm(appRoot, [
+    'exec', '--', 'vite', 'build', '--base', '/',
+    '--outDir', path.relative(appRoot, output), '--emptyOutDir',
+  ]);
+  for (const entry of await readdir(path.join(appRoot, 'public'))) {
+    await cp(path.join(appRoot, 'public', entry), path.join(output, entry), { recursive: true, force: true });
+  }
+}
+
+async function buildDevCheap() {
+  const sourceRoot = path.join(appsRoot, 'devcheap', 'site');
+  const appRoot = await mkdtemp(path.join(root, 'node_modules', '.devcheap-build-'));
+  const output = await resetOutput('devcheap');
+  const omitted = new Set(['node_modules', '.git', '.github', '.husky', '.wrangler', 'functions', 'tests', 'docs', 'package-lock.json', 'vitest.config.js', 'wrangler.toml', '.dev.vars', '.dev.vars.example', 'CNAME', 'README.md', 'AGENTS.md', 'STRATEGY.md', 'VOICE.md', 'CONTRIBUTING.md', 'LICENSE']);
+  try {
+    async function copyTree(source, destination) {
+      await mkdir(destination, { recursive: true });
+      for (const entry of await readdir(source, { withFileTypes: true })) {
+        if (omitted.has(entry.name) || entry.name.startsWith('.')) continue;
+        const from = path.join(source, entry.name);
+        const to = path.join(destination, entry.name);
+        if (entry.isDirectory()) {
+          await copyTree(from, to);
+        } else if (await fileExists(from) && !entry.name.endsWith('.py')) {
+          await cp(from, to, { force: false });
+        }
+      }
+    }
+    await copyTree(sourceRoot, appRoot);
+    await cp(path.join(sourceRoot, 'package.json'), path.join(appRoot, 'package.json'));
+    await mkdir(path.join(appRoot, 'node_modules'), { recursive: true });
+    await cp(path.join(sourceRoot, 'node_modules'), path.join(appRoot, 'node_modules'), { recursive: true, force: false });
+    runNpm(appRoot, ['run', 'build']);
+    const outputOmitted = new Set(['node_modules', 'functions', 'tests', 'docs', 'scripts', 'templates', 'data', 'package.json', 'package-lock.json', 'vitest.config.js', 'wrangler.toml', 'index.html']);
+    async function copyOutput(source, destination) {
+      await mkdir(destination, { recursive: true });
+      for (const entry of await readdir(source, { withFileTypes: true })) {
+        if (outputOmitted.has(entry.name) || entry.name.startsWith('.')) continue;
+        const from = path.join(source, entry.name);
+        const to = path.join(destination, entry.name);
+        if (entry.isDirectory()) await copyOutput(from, to);
+        else if (await fileExists(from)) await cp(from, to, { force: false });
+      }
+    }
+    await copyOutput(appRoot, output);
+  } finally {
+    await rm(appRoot, { recursive: true, force: true });
+  }
+}
+
+async function copyAppTree(sourceRoot, destination, omitted = new Set()) {
+  await mkdir(destination, { recursive: true });
+  for (const entry of await readdir(sourceRoot, { withFileTypes: true })) {
+    if (omitted.has(entry.name) || entry.name === '.git' || entry.name === 'node_modules' || entry.name === '.wrangler') continue;
+    const from = path.join(sourceRoot, entry.name);
+    const to = path.join(destination, entry.name);
+    if (entry.isDirectory()) await copyAppTree(from, to, omitted);
+    else if (await fileExists(from)) await cp(from, to, { force: true });
+  }
+}
+
+async function buildViteApp(appName) {
+  const appRoot = path.join(appsRoot, appName);
+  const output = await resetOutput(appName);
+  if (!await exists(path.join(appRoot, 'node_modules'))) {
+    runNpm(appRoot, ['install', '--dangerously-allow-all-scripts', '--no-audit', '--no-fund', '--package-lock=false']);
+  }
+  runNpm(appRoot, ['run', 'build']);
+  if (await exists(path.join(appRoot, 'dist'))) {
+    await copyAppTree(path.join(appRoot, 'dist'), output);
+  }
+  if (await exists(path.join(appRoot, 'public'))) {
+    await copyAppTree(path.join(appRoot, 'public'), output);
+  }
+}
+
+async function buildCopiedStaticApp(appName, sourceRoot, outputName = appName, omitted = new Set()) {
+  if (!await exists(sourceRoot)) {
+    throw new Error(`${appName} source directory is missing: ${path.relative(root, sourceRoot)}`);
+  }
+  const output = await resetOutput(outputName);
+  await copyAppTree(sourceRoot, output, omitted);
+}
+
 function generateSitemap() {
   const BASE_URL = 'https://hasit.in';
 
@@ -138,6 +236,14 @@ ${urlEntries}
 async function buildApps() {
   await mkdir(outputRoot, { recursive: true });
   await buildFreeLlm();
+  await buildFitness();
+  await buildDevCheap();
+  await buildViteApp('quizify');
+  await buildCopiedStaticApp('airgap', path.join(root, 'apps', 'airgap'), 'airgap', new Set(['tests', 'screenshots', 'README.md', 'AGENTS.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md', 'ROADMAP.md', 'ROADMAP-100K.md', 'SECURITY.md', 'SUPPORT.md', 'package.json', 'package-lock.json', 'manifest.json', 'playwright.config.js', 'eslint.config.js', '.prettierrc', '.prettierignore', '.editorconfig', 'LICENSE', 'worker.js']));
+  await buildCopiedStaticApp('validator', path.join(root, 'apps', 'validator'), 'validator', new Set(['functions', 'worker.js', 'wrangler.toml', 'README.md', 'package.json', 'package-lock.json']));
+  await buildCopiedStaticApp('finance', path.join(root, 'apps', 'finance', 'public'));
+  await buildViteApp('games');
+  await copyAppTree(path.join(root, 'apps', 'interview', 'public'), path.join(outputRoot, 'interview'));
 
   // Generate sitemap.xml
   const sitemap = generateSitemap();

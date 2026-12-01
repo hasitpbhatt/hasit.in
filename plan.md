@@ -166,9 +166,10 @@ The Worker configuration includes:
 
 ### App Hosting
 
-The Worker serves the portfolio, TRX, Hasit AI, and auth broker directly. Fitness, Quizify,
-Airgap, validator, interview, finance, games, and DevCheap retain their current Pages projects as
-upstream application origins, but their public custom domains route through this Worker. The
+The Worker serves the portfolio, TRX, Hasit AI, auth broker, Fitness and Quizify SPAs, Airgap,
+validator/Finance static bundles, Interview static export, Games SPA, and DevCheap static site
+from this repository. Pages remains as fallback for app-specific Functions/SSR routes until
+their bindings/data stores and runtime integration are migrated. The
 `aiapi.hasit.in` host is forwarded through a service binding to the existing `api` Worker.
 `blog.hasit.in` remains hosted independently and is not included in the Worker routes.
 

@@ -45,14 +45,12 @@ const EXTERNAL_HOST_APPS: Record<string, AppKey> = {
 };
 
 const PAGES_PROXY_APPS: ReadonlySet<AppKey> = new Set([
-  'fitness',
   'quizify',
   'airgap',
   'validator',
   'interview',
   'finance',
   'games',
-  'devcheap',
 ]);
 
 export function isPagesProxyApp(app: AppKey): boolean {
@@ -135,6 +133,13 @@ export function legacyQuizHostRedirect(
 // rewritten to these paths by the Worker so /apps/... is never public.
 const SPA_ASSET_ROOTS: Partial<Record<AppKey, string>> = {
   freellm: '/_spa/freellm/',
+  fitness: '/_spa/fitness/',
+  devcheap: '/_spa/devcheap/',
+  quizify: '/_spa/quizify/',
+  airgap: '/_spa/airgap/',
+  validator: '/_spa/validator/',
+  finance: '/_spa/finance/',
+  games: '/_spa/games/',
 };
 
 export function getSpaAssetRoot(appKey: AppKey): string | null {
@@ -158,7 +163,21 @@ export function resolveSpaAssetPaths(appKey: AppKey, pathname: string): string[]
   if (!root) return [];
 
   const path = normalizePath(pathname);
+  if (appKey === 'finance' && (path.startsWith('/api/') || path.startsWith('/s/'))) return [];
+  if (appKey === 'quizify' && path.startsWith('/api/')) return [];
+  if (appKey === 'games' && path.startsWith('/api/')) return [];
+  if (appKey === 'validator' && path.startsWith('/api/')) return [];
+  if (appKey === 'airgap' && path !== '/' && !isStaticAssetPath(path)) return [`${root}index.html`];
+  if (appKey === 'finance' && path.startsWith('/s/')) return [`${root}index.html`];
+  if (appKey === 'fitness' && path === '/sw.js') return [`${root}sw.js`];
+  if (appKey === 'devcheap' && path.startsWith('/.well-known/')) {
+    return [`${root}${path.slice(1)}`];
+  }
   if (isStaticAssetPath(path)) return [`${root}${path.slice(1)}`];
+
+  if (appKey === 'devcheap' && path !== '/') {
+    return [`${root}${path.slice(1)}/index.html`];
+  }
 
   return [`${root}index.html`];
 }

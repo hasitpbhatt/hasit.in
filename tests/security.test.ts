@@ -40,6 +40,21 @@ test('CSP permits the external origins required by Turnstile and Quiz', async ()
   assert.match(csp, /connect-src[^;]*https:\/\/raw\.githubusercontent\.com/);
 });
 
+test('CSP and isolation headers permit AdSense cross-origin content', async () => {
+  const app = new Hono<{ Bindings: Env }>();
+  app.use('*', securityHeadersMiddleware());
+  app.get('/', (c) => c.text('ok'));
+
+  const response = await app.request('https://hasit.in/');
+  const csp = response.headers.get('Content-Security-Policy') ?? '';
+
+  assert.match(csp, /script-src[^;]*https:\/\/\*\.googlesyndication\.com/);
+  assert.match(csp, /frame-src[^;]*https:\/\/\*\.doubleclick\.net/);
+  assert.match(csp, /img-src[^;]*https:\/\/\*\.doubleclick\.net/);
+  assert.equal(response.headers.get('Cross-Origin-Embedder-Policy'), 'unsafe-none');
+  assert.equal(response.headers.get('Cross-Origin-Resource-Policy'), 'cross-origin');
+});
+
 test('CSP permits the CoinMarketCap TRX price widget', async () => {
   const app = new Hono<{ Bindings: Env }>();
   app.use('*', securityHeadersMiddleware());

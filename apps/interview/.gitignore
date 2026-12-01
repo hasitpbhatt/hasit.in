@@ -1,0 +1,8 @@
+node_modules/
+.next/
+.wrangler/
+.env.local
+.dev.vars
+SEED_PASSWORDS.txt
+*.log
+.open-next

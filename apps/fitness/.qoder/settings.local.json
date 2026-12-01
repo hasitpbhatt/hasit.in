@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(find src functions docs scripts tests -type f | head -120)",
+      "Bash(head -100 PLAN.md && echo \"---DOCS---\" && ls -la docs)",
+      "Bash(head -80 ref_audit.md && echo \"---\" && wc -l ref_audit.md PLAN.md)",
+      "Bash(npm run typecheck 2>&1 | tail -20)",
+      "Bash(npm run lint 2>&1 | tail -20)",
+      "Bash(npm run verify 2>&1 | tail -30)",
+      "Bash(git status --short && echo \"---\" && cat fix_daily_log.cjs && echo \"---JS---\" && cat fix_daily_log.js && echo \"---PY---\" && head -40 patch_dashboard.py)",
+      "Bash(grep -n \"alreadyLogged\\\\|undoFailed\\\\|undo'\\\\|undo\\\\\"\\\\|plusHint\" src/i18n/en.ts src/i18n/hi.ts src/i18n/gu.ts | head -40)",
+      "Bash(grep -rn \"DEV\\\\|demo\\\\|test\" functions/routes/auth.ts src/components/GoogleButton.tsx src/lib/api.ts | head -40 && echo \"---\" && sed -n '1,120p' functions/routes/auth.ts)",
+      "Bash(grep -n \"'log\\\\.\" src/i18n/en.ts | head -50 && echo \"---\" && grep -n \"'common\\\\.\" src/i18n/en.ts | head -30)",
+      "Bash(npm run lint 2>&1 | tail -15)",
+      "Bash(cat src/lib/useEntitlement.ts && grep -rn \"useEntitlement\\(\" src | head -20)"
+    ]
+  }
+}

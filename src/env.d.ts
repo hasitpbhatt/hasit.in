@@ -53,4 +53,21 @@ export interface Env {
   GOOGLE_REDIRECT_URI?: string;
   /** Pages origin used by the fitness reverse proxy. */
   FITNESS_ORIGIN?: string;
+  FITNESS_SESSIONS: KVNamespace;
+  SUBSCRIBERS?: KVNamespace;
+  FITNESS_DATA_KEY?: string;
+  RESEND_FROM?: string;
+  RESEND_SEGMENT_ID?: string;
+  RESEND_AUDIENCE_ID?: string;
+  TURNSTILE_SECRET_KEY?: string;
+  FREELLM_BASE_URL?: string;
+  FREELLM_VL_MODEL?: string;
+  FREELLM_TEXT_MODEL?: string;
+  FREELLM_FOOD_TEXT_MODEL?: string;
+  VALIDATOR_DEFAULT_TARGET?: string;
+  VALIDATOR_ALLOWED_TARGETS?: string;
+  FINANCE_FINNHUB_API_KEY?: string;
+  FINANCE_MISTRAL_API_KEY?: string;
+  GAMES_FAUCETPAY_API_KEY?: string;
+  GAMES_ADMIN_SECRET?: string;
 }

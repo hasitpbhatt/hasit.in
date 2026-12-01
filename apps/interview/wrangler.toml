@@ -1,0 +1,9 @@
+name = "interview-hasit-in"
+compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
+pages_build_output_dir = ".vercel/output/static"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "interview"
+database_id = "c9337b7b-c8f9-4e79-a59c-403807207bdd"
