@@ -1,10 +1,10 @@
-import { access, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const root = path.join(repoRoot, 'apps', 'interview', '.vercel', 'output', 'static');
-const required = ['index.html'];
+const required = ['_worker.js/index.js'];
 
 for (const file of required) {
   try {
@@ -16,18 +16,4 @@ for (const file of required) {
   }
 }
 
-let entries;
-try {
-  entries = await (await import('node:fs/promises')).readdir(root);
-} catch {
-  console.error(`Interview Cloudflare output directory is missing: ${root}`);
-  process.exit(1);
-}
-
-const hasRuntime = entries.includes('_worker.js') || entries.includes('_worker.js.map');
-if (!hasRuntime) {
-  console.error('Interview output has no generated Worker runtime (_worker.js).');
-  process.exit(1);
-}
-
-console.log(`Interview Cloudflare runtime verified: ${root}`);
+console.log(`Interview Cloudflare runtime verified: ${path.join(root, required[0])}`);
