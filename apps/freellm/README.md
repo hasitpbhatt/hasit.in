@@ -1,8 +1,8 @@
-# Hasit AI / FreeLLM runtime
+# Hasit AI runtime
 
 The AI app served at `ai.hasit.in`. Google sign-in comes from `auth.hasit.in`; users spend credits against the admin-managed shared model pool. Users cannot add provider keys or connect third-party OAuth accounts.
 
-`freellm.hasit.in` is a permanent 308 alias. The standalone `hasitpbhatt/freellm` repo is frozen; this directory plus the root Worker is the source of truth.
+`freellm.hasit.in` is a permanent 308 alias for Hasit AI. The standalone `hasitpbhatt/freellm` repository is frozen upstream source; this directory plus the root Worker is the source of truth.
 
 ## License
 
@@ -65,4 +65,4 @@ Aliases carry `access_tier` (`free` | `pro` | `enterprise`, default `free`); use
 
 ## Support
 
-Need help? Email `help@freellm.hasit.in`. We usually respond within 2 hours.
+Need help? Email `help@hasit.in`. We usually respond within 2 hours.

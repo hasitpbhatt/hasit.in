@@ -38,8 +38,8 @@ export default function ReferralLanding() {
   }
 
   const pageTitle = referrer
-    ? `Join @${referrer.username} on freellm — Free AI chat + earn credits`
-    : 'Join freellm — Free AI chat + earn credits'
+    ? `Join @${referrer.username} on Hasit AI — Free AI chat + earn credits`
+    : 'Join Hasit AI — Free AI chat + earn credits'
   const pageDesc = 'Free AI models on The Pool, daily check-in rewards, arcade games, and referral bonuses.'
   const pageImage = '/og-referral.svg'
 

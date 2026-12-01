@@ -40,7 +40,7 @@ test("mobile drawer: secondary destinations and account controls", () => {
   for (const to of ["/developers", "/usage", "/admin"]) {
     assert.ok(mobileMenu.includes(to), "drawer links to " + to)
   }
-  assert.ok(mobileMenu.includes("help@freellm.hasit.in"), "drawer surfaces support email")
+  assert.ok(mobileMenu.includes("help@hasit.in"), "drawer surfaces support email")
   assert.ok(mobileMenu.includes("logout"), "drawer can sign out")
   assert.ok(mobileMenu.includes("user.balance_credits"), "drawer shows the credit balance")
   assert.ok(!mobileMenu.includes("vault"), "vault wording is gone")

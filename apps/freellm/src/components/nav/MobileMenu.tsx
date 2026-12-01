@@ -134,10 +134,10 @@ export function MobileMenu({ open, onClose }: MobileMenuProps) {
 
         <div className="border-t border-line p-4">
           <a
-            href="mailto:help@freellm.hasit.in"
+            href="mailto:help@hasit.in"
             className="flex min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted hover:bg-surface-2 hover:text-content"
           >
-            <span aria-hidden="true">✉</span> help@freellm.hasit.in
+            <span aria-hidden="true">✉</span> help@hasit.in
           </a>
           <button
             type="button"

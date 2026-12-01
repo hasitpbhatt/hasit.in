@@ -56,14 +56,14 @@ npm run deploy:dry        # same checks, bundle only
 
 ```
 hasit.in/
-├── apps/freellm/                # FreeLLM app source (AGPL-3.0) and upstream schema
+├── apps/freellm/                # Hasit AI source (AGPL-3.0; legacy internal directory)
 ├── src/
 │   ├── index.ts                 # Worker entry: host routing, security headers
 │   ├── env.ts                   # Environment bindings and vars
 │   ├── apps/
 │   │   ├── portfolio/           # hasit.in and www.hasit.in
 │   │   ├── trx/                 # TRX faucet (claim, admin, api, user page, templates)
-│   │   ├── freellm/             # FreeLLM API mount
+│   │   ├── freellm/             # Hasit AI API mount (legacy internal directory)
 │   │   ├── fitness/             # Fitness Pages proxy
 │   │   ├── pages-proxy.ts       # Reverse proxies to retained Pages projects
 │   │   └── blog/                # Blog stub (JSON only)
@@ -90,7 +90,7 @@ hasit.in/
 │       └── session.ts           # Claim/admin sessions, CSRF, flash
 ├── migrations/                  # Numbered SQL migrations
 ├── public/                      # Static assets (theme.css, theme.js, og.png, …)
-│   └── _spa/                    # Built SPA bundles (freellm)
+│   └── _spa/                    # Built SPA bundles (AI app uses legacy freellm path)
 ├── scripts/
 │   ├── build-apps.js            # Builds SPAs, copies shared theme, writes sitemap
 │   ├── generate-sitemap.js      # Standalone sitemap generator (keep in sync)
@@ -109,7 +109,7 @@ hasit.in/
 | `hasit.in`, `www.hasit.in` | Portfolio | Worker (server-rendered) |
 | `trx.hasit.in` | TRX Faucet | Worker (server-rendered) |
 | `trx2.hasit.in` | Temporary alias | Worker redirects with `308` to `trx.hasit.in` |
-| `ai.hasit.in` | Hasit AI | Worker API + SPA in `public/_spa/freellm/` |
+| `ai.hasit.in` | Hasit AI | Worker API + SPA in `public/_spa/freellm/` (legacy internal build path) |
 | `freellm.hasit.in` | Legacy alias | Worker redirects with `308` to `ai.hasit.in` |
 | `fitness.hasit.in` | Fitness | Worker reverse proxy → `FITNESS_ORIGIN` |
 | `quiz.hasit.in` | Legacy quiz alias | Worker redirects with `308` to `quizify.hasit.in` |
@@ -141,7 +141,7 @@ const origin = resolveTrxOrigin(request); // `https://${host}`
 
 ## Static Assets and the Shared Theme
 
-`npm run build:apps` builds FreeLLM with Vite and stages it under `public/_spa/freellm/`. It also
+`npm run build:apps` builds Hasit AI with Vite and stages it under `public/_spa/freellm/` (legacy internal build path). It also
 copies the shared design system into each SPA output and regenerates `public/sitemap.xml`.
 
 Every app shares one visual language from `public/theme.css`:
@@ -164,7 +164,7 @@ an `onClick` to a `[data-theme-toggle]` element — a second handler cancels the
 |--------|--------|---------|
 | `core_` | `users`, `user_apps`, `sessions` | Shared identity and auth |
 | `trx_` | `settings`, `claimlog`, `ips`, `addresses`, `refs`, `pages`, `locks`, `ProxyCheck`, `NH_Log`, `streaks` | Faucet state and security checks |
-| `freellm_` | User, auth, usage, key, and service tables; `runtime_state` | FreeLLM API and expiring runtime state |
+| `freellm_` | User, auth, usage, key, and service tables; `runtime_state` | Hasit AI API and expiring runtime state (legacy schema prefix) |
 | `fitness_` | `workouts`, `goals`, `streaks` | Fitness tracker |
 | `blog_` | `posts`, `tags`, `post_tags` | Blog |
 | `analytics_` | `events` | Cross-app analytics |
@@ -177,13 +177,13 @@ Table names above are suffixes of their prefix (`core_users`, `analytics_events`
 | Migration | Contents |
 |-----------|----------|
 | `001_core_auth.sql` | Core authentication tables |
-| `002_freellm.sql` | Legacy FreeLLM tables |
+| `002_freellm.sql` | Legacy Hasit AI tables |
 | `003_fitness.sql` | Fitness tables |
 | `006_blog.sql` | Blog tables |
 | `009_analytics.sql` | Cross-app analytics |
 | `010_trx_faucet.sql` | Faucet tables (idempotent; includes `ProxyCheck` and `NH_Log`) |
 | `011_trx_streaks.sql` | Daily claim streaks |
-| `012_freellm_runtime_state.sql` | D1-backed FreeLLM sessions and rate-limit counters |
+| `012_freellm_runtime_state.sql` | D1-backed Hasit AI sessions and rate-limit counters |
 | `013_freellm_remove_user_credentials.sql` | Deletes personal vault rows and token bindings |
 
 ```bash
@@ -203,7 +203,7 @@ per-app revocation path. There is no sign-in page on that host.
 
 The TRX faucet is unauthenticated by design and does not use Google sign-in; it relies on
 Turnstile plus its own claim session. Hasit AI uses the shared broker for every login and maps
-the verified Google identity to a FreeLLM account. Only admins provision upstream pool keys;
+the verified Google identity to a Hasit AI account. Only admins provision upstream pool keys;
 users spend credits and never supply provider credentials.
 
 ## Pages reverse proxy
@@ -240,9 +240,9 @@ hardcoded in templates.
 | `FAUCETPAY_API_KEY` | Payouts |
 | `JWT_PRIVATE_KEY` / `JWT_PUBLIC_KEY` | ES256 signing (public key derived if absent) |
 | `GOOGLE_CLIENT_SECRET` | Google OAuth |
-| `FREELLM_API_KEY` / `FREELLM_MODEL` | Default FreeLLM upstream |
-| `ENCRYPTION_KEY` | FreeLLM admin pool-key encryption |
-| `RESEND_API_KEY` | FreeLLM email verification |
+| `FREELLM_API_KEY` / `FREELLM_MODEL` | Default Hasit AI upstream (legacy variable names) |
+| `ENCRYPTION_KEY` | Hasit AI admin pool-key encryption |
+| `RESEND_API_KEY` | Hasit AI email verification |
 | `ADMIN_PASSWORD` | Bootstraps the first faucet admin login only |
 
 ```bash

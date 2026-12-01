@@ -281,7 +281,7 @@ export default function Earn() {
         {'share' in navigator && (
           <Button size="sm" variant="ghost" title="Share via your device's share sheet" onClick={(e) => {
             e.stopPropagation()
-            void navigator.share({ url: state.referral.link, title: 'freellm' })
+            void navigator.share({ url: state.referral.link, title: 'Hasit AI' })
           }}>
             Share
           </Button>
@@ -327,7 +327,7 @@ export default function Earn() {
       {state.tasks.length === 0 ? (
         <div className="space-y-1 text-muted">
           <p>All caught up! New tasks appear when we launch features.</p>
-          <p className="text-xs"><a href="https://x.com/freellm" target="_blank" rel="noopener" className="text-accent hover:underline">Follow @freellm</a> for updates.</p>
+          <p className="text-xs"><a href="https://x.com/hasitpbhatt" target="_blank" rel="noopener" className="text-accent hover:underline">Follow Hasit</a> for updates.</p>
         </div>
       ) : (
         [...state.tasks].sort((a, b) => Number(a.completed) - Number(b.completed)).map((task) => (

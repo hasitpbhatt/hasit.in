@@ -60,7 +60,7 @@ export const QUIZ_CANONICAL_HOST = 'quizify.hasit.in';
 export const QUIZ_LEGACY_HOST = 'quiz.hasit.in';
 
 /**
- * Canonicalise the old FreeLLM host in production. `308` preserves method and
+ * Canonicalise the legacy AI host in production. `308` preserves method and
  * body, so API clients keep working after the rename. Development keeps the
  * legacy host bound so local smoke tests can address it directly.
  */
@@ -79,7 +79,7 @@ export function legacyAiHostRedirect(
 }
 
 /**
- * Production sends the old FreeLLM hostname to the canonical Hasit AI host.
+ * Production sends the legacy AI hostname to the canonical Hasit AI host.
  * Local dev keeps the legacy host usable so existing dev flows and smoke
  * checks can exercise the mounted app without following a cross-origin 308.
  */

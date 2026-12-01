@@ -57,10 +57,17 @@ export const api = {
 }
 
 async function requestLegacy<T>(path: string, init?: RequestInit): Promise<T> {
+  let accessToken: string | null = null
+  try {
+    if (typeof localStorage !== 'undefined') accessToken = localStorage.getItem('freellm_access_token')
+  } catch {
+    // Storage may be disabled; the API will report the resulting auth state.
+  }
   const res = await fetch(`/api${path}`, {
     credentials: 'same-origin',
     ...init,
     headers: {
+      ...(accessToken ? { 'Authorization': `Bearer ${accessToken}` } : {}),
       ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
       ...init?.headers,
     },

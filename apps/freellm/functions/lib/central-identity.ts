@@ -32,7 +32,7 @@ const EMAIL_SQL = 'SELECT * FROM freellm_users WHERE lower(email) = lower(?)';
 
 /**
  * `auth.hasit.in` owns Google sign-in. This maps its JWT subject to the
- * FreeLLM account used by credits, usage, and admin roles. Provisioning is
+ * Hasit AI account used by credits, usage, and admin roles. Provisioning is
  * idempotent so concurrent first logins cannot create duplicate accounts.
  */
 export async function resolveFreellmUser(
@@ -44,13 +44,14 @@ export async function resolveFreellmUser(
   const email = normalizeEmail(identity.email);
   if (!sub || !email) throw new Error('central identity requires sub and email');
 
+  const configuredAdmins = adminEmails(adminEmail);
   const bySubject = await db.prepare(IDENTITY_SQL).bind(sub).first<UserRow>();
-  if (bySubject) return bySubject;
+  if (bySubject) return ensureConfiguredAdmin(db, bySubject, configuredAdmins);
 
   const byEmail = await db.prepare(EMAIL_SQL).bind(email).first<UserRow>();
   if (byEmail) {
     await linkIdentity(db, byEmail.id, sub, email, identity.email_verified !== false);
-    return byEmail;
+    return ensureConfiguredAdmin(db, byEmail, configuredAdmins);
   }
 
   const now = Date.now();
@@ -64,7 +65,7 @@ export async function resolveFreellmUser(
     password_hash: null,
     referral_code: generateReferralCode(),
     balance_credits: 0,
-    role: adminEmails(adminEmail).has(email) ? 'admin' : 'user',
+    role: configuredAdmins.has(email) ? 'admin' : 'user',
     tier: 'free',
     email_verified: identity.email_verified === false ? 0 : 1,
     referred_by: null,
@@ -87,6 +88,19 @@ export async function resolveFreellmUser(
   const finalUser = created ?? user;
   await linkIdentity(db, finalUser.id, sub, email, finalUser.email_verified === 1);
   return finalUser;
+}
+
+async function ensureConfiguredAdmin(
+  db: D1Database,
+  user: UserRow,
+  configuredAdmins: Set<string>,
+): Promise<UserRow> {
+  if (!configuredAdmins.has(normalizeEmail(user.email)) || user.role === 'admin') return user;
+
+  const updatedAt = Date.now();
+  await db.prepare("UPDATE freellm_users SET role = 'admin', updated_at = ? WHERE id = ?")
+    .bind(updatedAt, user.id).run();
+  return { ...user, role: 'admin', updated_at: updatedAt };
 }
 
 async function linkIdentity(

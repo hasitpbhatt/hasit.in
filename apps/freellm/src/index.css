@@ -2,7 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
-/* freellm colour semantics (consistent across the whole product):
+/* Hasit AI colour semantics (consistent across the whole product):
      gain (green)  = credits earned
      neutral       = credits spent
      warn (amber)  = running low / streak at risk
@@ -10,7 +10,7 @@
 
    Palette, typography and light/dark themes come from /theme.css, which every
    hasit.in app loads before its own stylesheet. tailwind.config.js maps
-   freellm's colour names straight onto those canonical tokens. */
+   the app's colour names straight onto those canonical tokens. */
 
 /* The only token with no canonical equivalent: a raised surface one step above
    --surface. Kept unlayered so it resolves after /theme.css. */
@@ -195,4 +195,3 @@
     grid-template-columns: 2fr 1fr 1fr;
   }
 }
-

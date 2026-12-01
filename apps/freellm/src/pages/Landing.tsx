@@ -15,7 +15,7 @@ export default function Landing() {
       {/* Hero */}
       <section className="flex-1 flex flex-col items-center justify-center pt-10 pb-6 px-4 text-center">
         <h1 className="text-4xl font-bold text-content mb-4 tracking-tight">
-          freellm
+          Hasit AI
         </h1>
         <p className="text-xl text-muted mb-8 max-w-2xl mx-auto leading-relaxed">
           The community-owned arena for indie AI models. Sign in with Google and spend earned credits on <span className="text-content font-medium">The Pool</span> — models kept alive by contributors. 1 credit = 1 token.
@@ -114,7 +114,7 @@ export default function Landing() {
                   <li className="flex items-center gap-2"><span className="text-green-500">✓</span> Rate limits, free tier models, features compared</li>
                   <li className="flex items-center gap-2"><span className="text-green-500">✓</span> Gateways, direct providers, local runners categorized</li>
                   <li className="flex items-center gap-2"><span className="text-green-500">✓</span> Signup bonuses, pricing, best-for tags</li>
-                  <li className="flex items-center gap-2"><span className="text-green-500">✓</span> Affiliate links support freellm</li>
+                  <li className="flex items-center gap-2"><span className="text-green-500">✓</span> Affiliate links help support Hasit AI</li>
                 </ul>
                 <button className="w-full mt-6 py-3 bg-blue-500 text-white rounded-lg font-medium group-hover:opacity-90 transition-colors">
                   Compare Providers →
@@ -177,11 +177,11 @@ export default function Landing() {
               Need help?
             </span>
             <a
-              href="mailto:help@freellm.hasit.in"
+              href="mailto:help@hasit.in"
               className="text-accent font-medium hover:text-accent-hover underline decoration-dotted"
               onClick={(e) => e.stopPropagation()}
             >
-              help@freellm.hasit.in
+              help@hasit.in
             </a>
             <span className="text-muted text-sm">
               • We usually respond within 2 hours

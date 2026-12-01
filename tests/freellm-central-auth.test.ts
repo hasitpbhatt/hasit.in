@@ -33,6 +33,14 @@ function fakeD1(users: Row[] = [], identities: Row[] = []) {
           throw new Error(`unexpected SELECT: ${sql}`);
         },
         async run() {
+          if (/UPDATE freellm_users SET role = 'admin'/.test(sql)) {
+            const row = userRows.get(String(args[1]));
+            if (row) {
+              row.role = 'admin';
+              row.updated_at = args[0];
+            }
+            return { success: true };
+          }
           if (/INSERT OR IGNORE INTO freellm_users/.test(sql)) {
             const row = {
               id: args[0], email: args[1], username: args[2], display_name: args[3],
@@ -117,4 +125,20 @@ test('central auth provisions a new FreeLLM user with the admin role when config
   assert.match(resolved.username, /^admin[a-z0-9]{8}$/);
   assert.equal(userRows.size, 1);
   assert.equal(identityRows.get(`google:${jwt.sub}`)?.user_id, resolved.id);
+});
+
+test('central auth upgrades an existing account when its email is configured as admin', async () => {
+  const existing = {
+    id: 'user-existing-admin', email: 'admin@example.com', username: 'admin', display_name: null,
+    avatar_url: null, password_hash: null, referral_code: 'abc23456', balance_credits: 250,
+    role: 'user', tier: 'free', email_verified: 1, referred_by: null,
+    created_at: 1, updated_at: 2,
+  };
+  const { db } = fakeD1([existing]);
+
+  const resolved = await resolveFreellmUser(db, { ...jwt, email: 'Admin@Example.com' }, 'admin@example.com');
+
+  assert.equal(resolved.id, existing.id);
+  assert.equal(resolved.role, 'admin');
+  assert.equal(resolved.balance_credits, 250);
 });

@@ -30,7 +30,7 @@ hasit.in is a unified Cloudflare Worker that serves multiple subdomain applicati
 
 ### Apps (src/apps/)
 - `trx/` - TRX Faucet routes (claim, admin, api, user pages)
-- `freellm/` - FreeLLM chat, key vault, models
+- `freellm/` - Hasit AI chat, model pool, and API (legacy internal directory name)
 - `fitness/` - Fitness Pages proxy
 - `pages-proxy.ts` - Reverse proxies for retained Pages projects
 - `blog/` - Blog stub (hosted on its own VPS)
@@ -111,10 +111,10 @@ npm run deploy
 - `JWT_PRIVATE_KEY` - ES256 PEM private key
 - `JWT_PUBLIC_KEY` - ES256 PEM public key (optional, derived if missing)
 - `GOOGLE_CLIENT_SECRET` - Google OAuth secret
-- `FREELLM_API_KEY` - Default FreeLLM API key (Gemini)
+- `FREELLM_API_KEY` - Default upstream API key for Hasit AI (Gemini)
 - `FREELLM_MODEL` - Default model (gemini-2.5-flash)
-- `ENCRYPTION_KEY` - FreeLLM admin pool-key encryption key
-- `RESEND_API_KEY` - FreeLLM email verification
+- `ENCRYPTION_KEY` - Hasit AI admin pool-key encryption key
+- `RESEND_API_KEY` - Hasit AI email verification
 
 ## Common Patterns
 

@@ -135,7 +135,7 @@ export default function Providers() {
     setJsonLd(generateStructuredData(filtered))
   }, [filtered])
 
-  const pageTitle = "Free LLM Providers & Gateways — Compare Free Tiers | freellm"
+  const pageTitle = "Free LLM Providers & Gateways — Compare Free Tiers | Hasit AI"
   const pageDescription = "Compare 20+ free LLM providers: OpenRouter, Together, Groq, Fireworks, OpenAI, Anthropic, Google, Mistral, Cohere, xAI, plus local runners (Ollama, LM Studio, vLLM). Rate limits, models, features, and affiliate links."
   const pageUrl = "https://ai.hasit.in/providers"
   const ogImage = "https://ai.hasit.in/og-providers.png"
@@ -155,7 +155,7 @@ export default function Providers() {
         <meta property="og:title" content={pageTitle} />
         <meta property="og:description" content={pageDescription} />
         <meta property="og:image" content={ogImage} />
-        <meta property="og:site_name" content="freellm" />
+        <meta property="og:site_name" content="Hasit AI" />
 
         {/* Twitter Card */}
         <meta name="twitter:card" content="summary_large_image" />
@@ -173,7 +173,7 @@ export default function Providers() {
         <header>
           <h1 className="text-2xl font-semibold">Free LLM Providers & Gateways</h1>
           <p className="mt-1 text-sm text-muted">
-            Compare free tiers, rate limits, and models across 20+ providers. Click through to sign up — affiliate links support freellm.
+            Compare free tiers, rate limits, and models across 20+ providers. Click through to sign up — affiliate links help support Hasit AI.
           </p>
         </header>
 
@@ -251,7 +251,7 @@ export default function Providers() {
           </ul>
           <h3 className="mt-3 font-medium">Disclosure</h3>
           <p className="mt-1">
-            Links to providers are affiliate/referral links. If you sign up and make a purchase, freellm may earn a commission at no extra cost to you.
+            Links to providers are affiliate/referral links. If you sign up and make a purchase, Hasit AI may earn a commission at no extra cost to you.
             This helps keep the platform running. We only list providers we genuinely recommend.
           </p>
         </section>

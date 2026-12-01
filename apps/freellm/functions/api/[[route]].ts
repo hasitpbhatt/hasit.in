@@ -11,14 +11,14 @@ import gamesRoutes from '../routes/games'
 import type { Bindings, Variables } from '../lib/types'
 
 /**
- * freellm API — Cloudflare Pages Functions (Workers runtime).
+ * Hasit AI API — Cloudflare Pages Functions (Workers runtime).
  *
  * Bindings (see wrangler.toml):
  *   DB        — D1 (SQLite): users, ledgers, usage events, model catalog
  *   freellm_sessions — D1-backed expiring state for sessions and rate limits
  *   ENVIRONMENT — 'development' | 'production'
  *   ENCRYPTION_KEY — base64 32-byte key for AES-256-GCM (pool provider bearers)
- *   ADMIN_EMAIL — address that auto-gets the admin role at registration
+ *   ADMIN_EMAIL — address that receives the admin role on login
  */
 export const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
 

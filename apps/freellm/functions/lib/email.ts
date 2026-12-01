@@ -15,10 +15,10 @@ export async function sendVerificationEmail(env: Bindings, to: string, link: str
         'Authorization': `Bearer ${env.RESEND_API_KEY}`,
       },
       body: JSON.stringify({
-        from: env.MAIL_FROM ?? 'noreply@freellm.hasit.in',
+        from: env.MAIL_FROM ?? 'Hasit AI <noreply@hasit.in>',
         to: [to],
-        subject: 'Verify your freellm email',
-        text: `Welcome to freellm.\n\nVerify your email to start earning credits:\n${link}\n\nThis link expires in 24 hours.`,
+        subject: 'Verify your Hasit AI email',
+        text: `Welcome to Hasit AI.\n\nVerify your email to start earning credits:\n${link}\n\nThis link expires in 24 hours.`,
       }),
     })
     if (!response.ok) {

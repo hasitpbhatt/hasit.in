@@ -6,7 +6,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 
 const read = (p: string) => require("fs").readFileSync(p, "utf8")
-const supportEmail = ['help', 'freellm.hasit.in'].join('@')
+const supportEmail = ['help', 'hasit.in'].join('@')
 
 test("landing page renders the pool card with the correct destination", () => {
   const landing = read("./src/pages/Landing.tsx")
@@ -20,6 +20,12 @@ test("landing page renders the pool card with the correct destination", () => {
 
 test("landing page: pool copy explains the value proposition", () => {
   const landing = read("./src/pages/Landing.tsx")
+  const html = read("./index.html")
+  const shell = read("./src/components/AppShell.tsx")
+  assert.ok(landing.includes('Hasit AI'), "uses the canonical product brand")
+  assert.ok(!landing.includes('freellm'), "does not present the legacy brand")
+  assert.ok(html.includes('<title>Hasit AI'), "browser tab uses the canonical brand")
+  assert.ok(shell.includes('> Hasit AI'), "persistent app header uses the canonical brand")
   assert.ok(landing.includes("Browse and use AI models"), "pool subtitle")
   assert.ok(landing.includes("Chat directly from browser"), "browser chat")
   assert.ok(landing.includes("Pool billing, failover included"), "pool billing")
@@ -45,6 +51,7 @@ test("landing page carries the support contact", () => {
   const landing = read("./src/pages/Landing.tsx")
   assert.ok(landing.includes(supportEmail), "support email is present")
   assert.ok(landing.includes(`mailto:${supportEmail}`), "support email is a mailto link")
+  assert.ok(!landing.includes('freellm'), "uses the canonical support host")
   assert.ok(landing.includes("Need help?"), "support line is labelled")
 })
 

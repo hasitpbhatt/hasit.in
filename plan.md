@@ -1,14 +1,14 @@
 # hasit.in Monorepo - Implementation Plan
 
-> **Status**: Local implementation is in progress. The Worker has static app staging for FreeLLM/Games/Fitness/Finance/Quiz, FreeLLM and Games API integration, Finance API routes, and the Quiz AI proxy. Production D1 changes, deployment, DNS cutover, and legacy-service decommissioning remain gated.
+> **Status**: The Worker serves the portfolio, TRX, Hasit AI, and auth broker directly; retained Pages apps are reverse-proxied. Production D1 changes, deployment, DNS cutover, and legacy-service decommissioning remain gated.
 > **Target**: Serve the available package applications through one Worker and Assets pipeline. Interview remains a separate Cloudflare Pages Next.js SSR deployment.
-> Only the root `plan.md` is checked into this worktree. Interview's source and locked plan were inspected in its separate Pages repository; its Pages-local D1/password auth remains unchanged, with no planned shared Worker auth bridge. FreeLLM source is imported under `apps/freellm` with its AGPL-3.0 license; its current schema chain still conflicts with the root legacy migration and is gated.
+> Only the root `plan.md` is checked into this worktree. Interview's source and locked plan were inspected in its separate Pages repository; its Pages-local D1/password auth remains unchanged, with no planned shared Worker auth bridge. Hasit AI source is imported under `apps/freellm` (legacy internal directory) with its AGPL-3.0 license; its schema history still conflicts with the root migration history and is gated.
 
 ---
 
 ## 🎯 Goal
 
-Consolidate the available applications behind one Cloudflare Worker and Assets binding, with one D1 database using app prefixes. Five SPAs are planned (FreeLLM, Fitness, Quiz, Games, Finance); all five sources/builds are integrated into the asset pipeline, with Interview remaining separately deployed on Cloudflare Pages.
+Consolidate retained first-party applications behind one Cloudflare Worker and Assets binding, with one D1 database using app prefixes. Hasit AI is built into the Worker deployment; retained Pages apps continue running at their upstream origins behind the Worker.
 
 ---
 
@@ -17,7 +17,7 @@ Consolidate the available applications behind one Cloudflare Worker and Assets b
 ```
 hasit.in/
 ├── apps/                               # Imported application sources
-│   └── freellm/                        # AGPL-3.0 source and upstream schema history
+│   └── freellm/                        # Hasit AI source (legacy internal name), AGPL-3.0 provenance
 ├── .github/workflows/deploy.yml        # Worker CI/CD and opt-in migration job
 ├── .nvmrc                              # Node 22
 ├── package.json                        # Root package and scripts
@@ -39,13 +39,13 @@ hasit.in/
 │   └── migrate.js                      # Sequential D1 migration runner
 ├── migrations/
 │   ├── 001_core_auth.sql               # Core users, apps, sessions
-│   ├── 002_freellm.sql                 # Legacy FreeLLM tables; schema conflict gated
+│   ├── 002_freellm.sql                 # Legacy Hasit AI tables; schema conflict gated
 │   ├── 003_fitness.sql                 # Fitness tables
 │   ├── 006_blog.sql                    # Blog tables
 │   ├── 009_analytics.sql               # Cross-app analytics
 │   ├── 010_trx_faucet.sql              # Idempotent TRX faucet tables
 │   ├── 011_trx_streaks.sql             # TRX daily claim streaks
-│   ├── 012_freellm_runtime_state.sql   # D1-backed FreeLLM expiring state
+│   ├── 012_freellm_runtime_state.sql   # D1-backed Hasit AI expiring state
 │   └── 013_freellm_remove_user_credentials.sql  # Drop per-user provider keys
 ├── src/
 │   ├── env.d.ts                        # Worker environment and binding types
@@ -55,7 +55,7 @@ hasit.in/
 │   │   │   ├── index.ts
 │   │   │   └── routes/
 │   │   ├── portfolio/                  # Portfolio - complete
-│   │   ├── freellm/                    # API mount and D1-backed state adapter
+│   │   ├── freellm/                    # Hasit AI API mount and D1-backed state adapter (legacy name)
 │   │   ├── fitness/                    # Fitness Pages proxy
 │   │   └── blog/                       # Stub
 │   ├── lib/
@@ -111,16 +111,16 @@ npm run db:migrate:remote
 | File | Tables | Dependencies |
 |------|--------|--------------|
 | `001_core_auth.sql` | `core_users`, `core_user_apps`, `core_sessions` | None |
-| `002_freellm.sql` | Legacy `freellm_validations`, `freellm_api_keys` | `core_users`; conflicts with upstream FreeLLM schema |
+| `002_freellm.sql` | Legacy `freellm_validations`, `freellm_api_keys` | `core_users`; conflicts with imported Hasit AI schema |
 | `003_fitness.sql` | `fitness_workouts`, `fitness_goals`, `fitness_streaks` | `core_users` |
 | `006_blog.sql` | `blog_posts`, `blog_tags`, `blog_post_tags` | `core_users` |
 | `009_analytics.sql` | `analytics_events` | `core_users` |
 | `010_trx_faucet.sql` | TRX settings, claims, IPs, referrals, pages, locks, `trx_ProxyCheck`, `trx_NH_Log` | None |
 | `011_trx_streaks.sql` | TRX daily claim streaks | None |
-| `012_freellm_runtime_state.sql` | D1-backed FreeLLM session and rate-limit state | None |
+| `012_freellm_runtime_state.sql` | D1-backed Hasit AI session and rate-limit state | None |
 | `013_freellm_remove_user_credentials.sql` | Deletes personal vault rows and unbinds API tokens | Pool keys and usage history preserved |
 
-FreeLLM's schema is maintained under `apps/freellm/migrations/` as the historical source; root migrations own the deployed chain. Forward cleanup is `013_freellm_remove_user_credentials.sql`; never edit historical migrations.
+Hasit AI's schema is maintained under `apps/freellm/migrations/` as the historical source; root migrations own the deployed chain. Forward cleanup is `013_freellm_remove_user_credentials.sql`; never edit historical migrations.
 
 Migrations 004 (Finance), 005 (Quiz), 007 (Games) and 008 (DevCheap) were deleted with their apps; those hosts are no longer part of this Worker. Migration 010 is idempotent: it uses `CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, and `INSERT OR IGNORE`, so it can safely run against a database where some TRX tables already exist.
 
@@ -130,7 +130,7 @@ Migrations 004 (Finance), 005 (Quiz), 007 (Games) and 008 (DevCheap) were delete
 npx wrangler d1 execute hasit-in --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND (name LIKE 'core_%' OR name LIKE 'freellm_%' OR name LIKE 'fitness_%' OR name LIKE 'blog_%' OR name LIKE 'trx_%' OR name LIKE 'analytics_%') ORDER BY name;"
 ```
 
-Do not run the remote command until the FreeLLM schema conflict is resolved through a read-only D1 inventory and an explicitly approved data-preserving migration plan.
+Do not run the remote command until the Hasit AI schema conflict is resolved through a read-only D1 inventory and an explicitly approved data-preserving migration plan.
 
 ---
 
@@ -361,7 +361,7 @@ A deploy must never be able to mutate the D1 schema, so a normal push to `main` 
 1. Detach `trx.hasit.in` from the legacy Pages project and verify `blog.hasit.in` route ownership.
 2. Reconcile the legacy root FreeLLM schema with the imported upstream migration chain; inspect the actual D1 schema read-only and prepare a data-preserving migration plan before any D1 changes.
 3. Keep Interview on Pages with its planned Pages-local D1/password auth; add a shared Worker API only if an explicit plan specifies one.
-4. Configure the required Worker secrets, including FreeLLM's `ENCRYPTION_KEY`, `ADMIN_PASSWORD` on a fresh database, and `FREELLM_API_KEY` for AI features (Quiz, Finance, Games).
+4. Configure the required Worker secrets, including Hasit AI's `ENCRYPTION_KEY`, `ADMIN_PASSWORD` on a fresh database, and `FREELLM_API_KEY` (legacy variable name).
 5. Review and apply production D1 migrations only after an explicit production change window.
 6. Perform deployment, DNS cutover, and legacy-service retirement only after explicit approval.
 
