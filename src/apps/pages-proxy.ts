@@ -22,10 +22,7 @@ function createPagesProxyApp(app: PagesAppKey, origin: OriginResolver): Hono<App
 export const pagesProxyApps: Record<PagesAppKey, Hono<AppEnv>> = {
   fitness: fitnessApp,
   quizify: createPagesProxyApp('quizify', 'https://quizify-dsx.pages.dev'),
-  airgap: createPagesProxyApp('airgap', 'https://airgap.pages.dev'),
   validator: createPagesProxyApp('validator', 'https://llm-api-validator.pages.dev'),
   interview: createPagesProxyApp('interview', 'https://interview-hasit-in.pages.dev'),
-  finance: createPagesProxyApp('finance', 'https://finance-hasit-in.pages.dev'),
-  games: createPagesProxyApp('games', 'https://hasit-in-games.pages.dev'),
   devcheap: createPagesProxyApp('devcheap', 'https://devcheap-3uq.pages.dev'),
 };

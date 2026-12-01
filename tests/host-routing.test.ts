@@ -20,11 +20,8 @@ test('known subdomains map to their app', () => {
   assert.equal(resolveAppKey('fitness.hasit.in'), 'fitness');
   assert.equal(resolveAppKey('quiz.hasit.in'), 'quizify');
   assert.equal(resolveAppKey('quizify.hasit.in'), 'quizify');
-  assert.equal(resolveAppKey('airgap.hasit.in'), 'airgap');
   assert.equal(resolveAppKey('validate-llm.hasit.in'), 'validator');
   assert.equal(resolveAppKey('interview.hasit.in'), 'interview');
-  assert.equal(resolveAppKey('finance.hasit.in'), 'finance');
-  assert.equal(resolveAppKey('games.hasit.in'), 'games');
   assert.equal(resolveAppKey('aiapi.hasit.in'), 'aiapi');
   assert.equal(resolveAppKey('devcheap.click'), 'devcheap');
   assert.equal(resolveAppKey('blog.hasit.in'), 'blog');
@@ -33,6 +30,15 @@ test('known subdomains map to their app', () => {
 
 test('unknown subdomains fall back to the portfolio', () => {
   assert.equal(resolveAppKey('nope.hasit.in'), '');
+});
+
+test('retired app hosts no longer resolve to an app', () => {
+  assert.equal(isKnownSubdomain('airgap.hasit.in'), false);
+  assert.equal(isKnownSubdomain('finance.hasit.in'), false);
+  assert.equal(isKnownSubdomain('games.hasit.in'), false);
+  assert.equal(resolveAppKey('airgap.hasit.in'), '');
+  assert.equal(resolveAppKey('finance.hasit.in'), '');
+  assert.equal(resolveAppKey('games.hasit.in'), '');
 });
 
 test('localhost defaults to the faucet so one origin exercises the surface', () => {
@@ -56,7 +62,7 @@ test('isLocalHostname recognises loopback only', () => {
 test('Pages app routes are identified for header and asset handling', () => {
   assert.equal(isPagesProxyApp('fitness'), true);
   assert.equal(isPagesProxyApp('quizify'), true);
-  assert.equal(isPagesProxyApp('finance'), true);
+  assert.equal(isPagesProxyApp('validator'), true);
   assert.equal(isPagesProxyApp('devcheap'), true);
   assert.equal(isPagesProxyApp('aiapi'), false);
   assert.equal(isPagesProxyApp('trx'), false);

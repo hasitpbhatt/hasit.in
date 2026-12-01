@@ -96,11 +96,8 @@ function generateSitemap() {
     { subdomain: 'ai', paths: ['/', '/chat', '/models', '/providers', '/developers', '/earn'] },
     { subdomain: 'fitness', paths: ['/'] },
     { subdomain: 'quizify', paths: ['/'] },
-    { subdomain: 'airgap', paths: ['/'] },
     { subdomain: 'validate-llm', paths: ['/'] },
     { subdomain: 'interview', paths: ['/'] },
-    { subdomain: 'finance', paths: ['/'] },
-    { subdomain: 'games', paths: ['/'] },
     { subdomain: 'blog', paths: ['/'] },
     { origin: 'https://devcheap.click', paths: ['/'] },
   ];

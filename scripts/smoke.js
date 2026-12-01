@@ -48,11 +48,8 @@ const HOST_APPS = {
   'fitness.hasit.in': 'fitness',
   'quiz.hasit.in': 'quizify',
   'quizify.hasit.in': 'quizify',
-  'airgap.hasit.in': 'airgap',
   'validate-llm.hasit.in': 'validator',
   'interview.hasit.in': 'interview',
-  'finance.hasit.in': 'finance',
-  'games.hasit.in': 'games',
   'aiapi.hasit.in': 'aiapi',
   'devcheap.click': 'devcheap',
   'blog.hasit.in': 'blog',
@@ -155,11 +152,8 @@ const PAGES_APPS = [
   ['fitness.hasit.in', 'fitness'],
   ['quiz.hasit.in', 'quizify'],
   ['quizify.hasit.in', 'quizify'],
-  ['airgap.hasit.in', 'airgap'],
   ['validate-llm.hasit.in', 'validator'],
   ['interview.hasit.in', 'interview'],
-  ['finance.hasit.in', 'finance'],
-  ['games.hasit.in', 'games'],
   ['devcheap.click', 'devcheap'],
 ];
 

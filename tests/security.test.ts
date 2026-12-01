@@ -61,7 +61,7 @@ test('Pages-backed apps retain their upstream CSP', async () => {
     headers: { 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'self'" },
   }));
 
-  const response = await app.request('https://airgap.hasit.in/');
+  const response = await app.request('https://validate-llm.hasit.in/');
   assert.equal(
     response.headers.get('Content-Security-Policy'),
     "default-src 'none'; frame-ancestors 'self'",

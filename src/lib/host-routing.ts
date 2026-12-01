@@ -11,11 +11,8 @@ export type AppKey =
   | 'freellm'
   | 'fitness'
   | 'quizify'
-  | 'airgap'
   | 'validator'
   | 'interview'
-  | 'finance'
-  | 'games'
   | 'devcheap'
   | 'aiapi'
   | 'blog'
@@ -30,11 +27,8 @@ const SUBDOMAIN_APPS: Record<string, AppKey> = {
   fitness: 'fitness',
   quiz: 'quizify',
   quizify: 'quizify',
-  airgap: 'airgap',
   'validate-llm': 'validator',
   interview: 'interview',
-  finance: 'finance',
-  games: 'games',
   aiapi: 'aiapi',
   blog: 'blog',
   auth: 'auth',
@@ -47,11 +41,8 @@ const EXTERNAL_HOST_APPS: Record<string, AppKey> = {
 const PAGES_PROXY_APPS: ReadonlySet<AppKey> = new Set([
   'fitness',
   'quizify',
-  'airgap',
   'validator',
   'interview',
-  'finance',
-  'games',
   'devcheap',
 ]);
 

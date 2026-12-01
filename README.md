@@ -114,11 +114,8 @@ hasit.in/
 | `fitness.hasit.in` | Fitness | Worker reverse proxy → `FITNESS_ORIGIN` |
 | `quiz.hasit.in` | Legacy quiz alias | Worker redirects with `308` to `quizify.hasit.in` |
 | `quizify.hasit.in` | Quizify | Worker reverse proxy → Quizify Pages |
-| `airgap.hasit.in` | Airgap | Worker reverse proxy → Airgap Pages |
 | `validate-llm.hasit.in` | LLM API Validator | Worker reverse proxy → validator Pages |
 | `interview.hasit.in` | Interview | Worker reverse proxy → interview Pages |
-| `finance.hasit.in` | Finance | Worker reverse proxy → finance Pages |
-| `games.hasit.in` | Games | Worker reverse proxy → games Pages |
 | `aiapi.hasit.in` | API | Worker service binding → existing `api` Worker |
 | `devcheap.click` | DevCheap | Worker reverse proxy → DevCheap Pages |
 | `auth.hasit.in` | Auth broker | Worker, **API only** (no browsable UI) |

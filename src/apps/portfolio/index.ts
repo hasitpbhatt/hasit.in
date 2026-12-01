@@ -64,7 +64,6 @@ portfolioApp.get('/', (c) => {
             <a href="https://ai.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">🤖</span><span>Hasit AI</span></a>
             <a href="https://fitness.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">💪</span><span>Fitness</span></a>
             <a href="https://quizify.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">⚡</span><span>Quizify</span></a>
-            <a href="https://airgap.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">🛡️</span><span>Airgap</span></a>
             <a href="https://devcheap.click" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">💰</span><span>DevCheap</span></a>
           </div>
         </div>
@@ -223,13 +222,6 @@ portfolioApp.get('/', (c) => {
             <h3>Writing & Reflection</h3>
             <p>Where I share thoughts on software engineering history, system design, and the occasional poem or story that caught my attention.</p>
             <a href="https://hasitpbhatt.medium.com/" class="project-link" target="_blank" onclick="event.stopPropagation()">Read My Thoughts →</a>
-          </div>
-
-          <div class="project-card" onclick="window.location.href='https://airgap.hasit.in'">
-            <div class="project-icon" aria-hidden="true">🛡️</div>
-            <h3>airgap</h3>
-            <p>A personal AI agent that runs entirely in your browser. No servers, no signup. Bring your own API key, browse the web, fetch RSS, remember facts, and branch conversations - all local, all private.</p>
-            <a href="https://airgap.hasit.in" class="project-link" onclick="event.stopPropagation()">Try airgap →</a>
           </div>
 
           <div class="project-card" onclick="window.location.href='https://quizify.hasit.in'">

@@ -7,10 +7,9 @@ This document provides guidance for AI agents working on the hasit.in codebase.
 hasit.in is a unified Cloudflare Worker that serves multiple subdomain applications:
 - **trx.hasit.in** / **trx2.hasit.in** - TRX Faucet (crypto faucet with claims, admin, user pages)
 - **ai.hasit.in** - Hasit AI (AI chat interface with shared model pool, models, providers; `freellm.hasit.in` is a 308 alias)
-- **fitness.hasit.in** - Fitness tracker (workouts, food logging, progress, quizzes)
-- **finance.hasit.in** - Finance tools (stock quotes, symbol search)
-- **quiz.hasit.in** - MindVault (interactive quiz platform for learning)
-- **games.hasit.in** - Games collection (2048, Snake, Wordle variants, etc.)
+- **fitness.hasit.in** - Fitness tracker (reverse-proxied to its own Pages project)
+- **quizify.hasit.in** - Quizify (reverse-proxied to its own Pages project; `quiz.hasit.in` is a 308 alias)
+- **validate-llm.hasit.in**, **interview.hasit.in**, **devcheap.click** - reverse-proxied Pages projects
 - **auth.hasit.in** - Authentication (Google OAuth, session management)
 - **hasit.in** / **www.hasit.in** - Portfolio (main landing page)
 
@@ -32,11 +31,9 @@ hasit.in is a unified Cloudflare Worker that serves multiple subdomain applicati
 ### Apps (src/apps/)
 - `trx/` - TRX Faucet routes (claim, admin, api, user pages)
 - `freellm/` - FreeLLM chat, key vault, models
-- `fitness/` - Fitness tracking (Next.js static export)
-- `finance/` - Stock quotes API
-- `quiz/` - Quiz AI proxy (uses user's FreeLLM key)
-- `games/` - Games collection (Vite + vanilla JS)
-- `blog/` - Blog proxy to external VPS
+- `fitness/` - Fitness Pages proxy
+- `pages-proxy.ts` - Reverse proxies for retained Pages projects
+- `blog/` - Blog stub (hosted on its own VPS)
 - `portfolio/` - Main landing page
 
 ### Middleware (src/middleware/)
@@ -78,7 +75,7 @@ npm run deploy
 
 - Tests are in `tests/*.test.ts`
 - Run with `npm test` (uses Node.js native test runner)
-- Tests cover: host routing, JWT, rate limiting, finance, quiz, games, security
+- Tests cover: host routing, JWT, rate limiting, Pages proxying, security
 
 ## Security
 

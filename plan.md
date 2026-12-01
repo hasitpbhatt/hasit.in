@@ -17,11 +17,7 @@ Consolidate the available applications behind one Cloudflare Worker and Assets b
 ```
 hasit.in/
 ├── apps/                               # Imported application sources
-│   ├── freellm/                        # AGPL-3.0 source and upstream schema history
-│   ├── fitness/
-│   ├── finance/
-│   ├── games/
-│   └── quiz/
+│   └── freellm/                        # AGPL-3.0 source and upstream schema history
 ├── .github/workflows/deploy.yml        # Worker CI/CD and opt-in migration job
 ├── .nvmrc                              # Node 22
 ├── package.json                        # Root package and scripts
@@ -45,14 +41,12 @@ hasit.in/
 │   ├── 001_core_auth.sql               # Core users, apps, sessions
 │   ├── 002_freellm.sql                 # Legacy FreeLLM tables; schema conflict gated
 │   ├── 003_fitness.sql                 # Fitness tables
-│   ├── 004_finance.sql                 # Finance tables
-│   ├── 005_quiz.sql                    # Quiz tables
 │   ├── 006_blog.sql                    # Blog tables
-│   ├── 007_games.sql                   # Games tables
 │   ├── 009_analytics.sql               # Cross-app analytics
 │   ├── 010_trx_faucet.sql              # Idempotent TRX faucet tables
-│   ├── 011_games_platform.sql          # Games API schema
-│   └── 012_freellm_runtime_state.sql   # D1-backed FreeLLM expiring state
+│   ├── 011_trx_streaks.sql             # TRX daily claim streaks
+│   ├── 012_freellm_runtime_state.sql   # D1-backed FreeLLM expiring state
+│   └── 013_freellm_remove_user_credentials.sql  # Drop per-user provider keys
 ├── src/
 │   ├── env.d.ts                        # Worker environment and binding types
 │   ├── index.ts                        # Host router and Worker entry point
@@ -62,11 +56,8 @@ hasit.in/
 │   │   │   └── routes/
 │   │   ├── portfolio/                  # Portfolio - complete
 │   │   ├── freellm/                    # API mount and D1-backed state adapter
-│   │   ├── fitness/                    # SPA host and health routes
-│   │   ├── finance/                    # Imported market-data APIs
-│   │   ├── blog/                       # Stub
-│   │   ├── quiz/                       # Imported AI proxy
-│   │   └── games/                      # Imported Pages API adapter
+│   │   ├── fitness/                    # Fitness Pages proxy
+│   │   └── blog/                       # Stub
 │   ├── lib/
 │   │   ├── auth/                       # JWT, Google OAuth, sessions, auth DO
 │   │   ├── db/trx-queries.ts           # TRX queries
@@ -122,24 +113,21 @@ npm run db:migrate:remote
 | `001_core_auth.sql` | `core_users`, `core_user_apps`, `core_sessions` | None |
 | `002_freellm.sql` | Legacy `freellm_validations`, `freellm_api_keys` | `core_users`; conflicts with upstream FreeLLM schema |
 | `003_fitness.sql` | `fitness_workouts`, `fitness_goals`, `fitness_streaks` | `core_users` |
-| `004_finance.sql` | `finance_portfolios`, `finance_holdings`, `finance_transactions` | `core_users` |
-| `005_quiz.sql` | `quiz_quizzes`, `quiz_questions`, `quiz_attempts` | `core_users` |
 | `006_blog.sql` | `blog_posts`, `blog_tags`, `blog_post_tags` | `core_users` |
-| `007_games.sql` | `games_scores` | `core_users` |
 | `009_analytics.sql` | `analytics_events` | `core_users` |
 | `010_trx_faucet.sql` | TRX settings, claims, IPs, referrals, pages, locks, `trx_ProxyCheck`, `trx_NH_Log` | None |
-| `011_games_platform.sql` | Prefixed tables used by imported Games Pages handlers | None |
+| `011_trx_streaks.sql` | TRX daily claim streaks | None |
 | `012_freellm_runtime_state.sql` | D1-backed FreeLLM session and rate-limit state | None |
 | `013_freellm_remove_user_credentials.sql` | Deletes personal vault rows and unbinds API tokens | Pool keys and usage history preserved |
 
 FreeLLM's schema is maintained under `apps/freellm/migrations/` as the historical source; root migrations own the deployed chain. Forward cleanup is `013_freellm_remove_user_credentials.sql`; never edit historical migrations.
 
-Migration 008 was deleted with DevCheap. Migration 010 is idempotent: it uses `CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, and `INSERT OR IGNORE`, so it can safely run against a database where some TRX tables already exist.
+Migrations 004 (Finance), 005 (Quiz), 007 (Games) and 008 (DevCheap) were deleted with their apps; those hosts are no longer part of this Worker. Migration 010 is idempotent: it uses `CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, and `INSERT OR IGNORE`, so it can safely run against a database where some TRX tables already exist.
 
 ### Verify Remote Migrations
 
 ```bash
-npx wrangler d1 execute hasit-in --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND (name LIKE 'core_%' OR name LIKE 'freellm_%' OR name LIKE 'fitness_%' OR name LIKE 'finance_%' OR name LIKE 'quiz_%' OR name LIKE 'blog_%' OR name LIKE 'games_%' OR name LIKE 'trx_%' OR name LIKE 'analytics_%') ORDER BY name;"
+npx wrangler d1 execute hasit-in --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND (name LIKE 'core_%' OR name LIKE 'freellm_%' OR name LIKE 'fitness_%' OR name LIKE 'blog_%' OR name LIKE 'trx_%' OR name LIKE 'analytics_%') ORDER BY name;"
 ```
 
 Do not run the remote command until the FreeLLM schema conflict is resolved through a read-only D1 inventory and an explicitly approved data-preserving migration plan.
@@ -167,8 +155,9 @@ The Worker configuration includes:
 ### App Hosting
 
 The Worker serves the portfolio, TRX, Hasit AI, and auth broker directly. Fitness, Quizify,
-Airgap, validator, interview, finance, games, and DevCheap retain their current Pages projects as
-upstream application origins, but their public custom domains route through this Worker. The
+validator, interview, and DevCheap retain their current Pages projects as upstream application
+origins, but their public custom domains route through this Worker. Airgap, Finance, and Games
+are retired and no longer bound to this Worker. The
 `aiapi.hasit.in` host is forwarded through a service binding to the existing `api` Worker.
 `blog.hasit.in` remains hosted independently and is not included in the Worker routes.
 
@@ -344,12 +333,10 @@ A deploy must never be able to mutate the D1 schema, so a normal push to `main` 
 | `trx2.hasit.in` | 308 redirect to `trx.hasit.in` |
 | `ai.hasit.in` | Hasit AI SPA; `/api/*` and `/v1/*` use mounted Worker handlers (`freellm.hasit.in` is a 308 alias) |
 | `fitness.hasit.in` | Fitness Pages app through the Worker |
-| `finance.hasit.in` | Finance app and API through Pages proxy |
 | `blog.hasit.in` | `{ "name": "Blog", "status": "coming soon" }` |
 | `quiz.hasit.in` | 308 redirect to `quizify.hasit.in` |
-| `quizify.hasit.in`, `airgap.hasit.in` | Their Pages apps through the Worker |
+| `quizify.hasit.in` | Quizify Pages app through the Worker |
 | `validate-llm.hasit.in`, `interview.hasit.in` | Their Pages apps through the Worker |
-| `games.hasit.in` | Games Pages app and API through the Worker |
 | `aiapi.hasit.in` | Existing API Worker through service binding |
 | `devcheap.click` | DevCheap Pages app through the Worker |
 | `auth.hasit.in/health` | `{ "status": "ok", "service": "auth" }` |
