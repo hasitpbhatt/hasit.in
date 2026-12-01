@@ -125,8 +125,11 @@ async function buildDevCheap() {
     }
     await copyTree(sourceRoot, appRoot);
     await cp(path.join(sourceRoot, 'package.json'), path.join(appRoot, 'package.json'));
-    await mkdir(path.join(appRoot, 'node_modules'), { recursive: true });
-    await cp(path.join(sourceRoot, 'node_modules'), path.join(appRoot, 'node_modules'), { recursive: true, force: false });
+    if (await exists(path.join(sourceRoot, 'node_modules'))) {
+      await cp(path.join(sourceRoot, 'node_modules'), path.join(appRoot, 'node_modules'), { recursive: true, force: false });
+    } else {
+      runNpm(appRoot, ['install', '--dangerously-allow-all-scripts', '--no-audit', '--no-fund', '--package-lock=false']);
+    }
     runNpm(appRoot, ['run', 'build']);
     const outputOmitted = new Set(['node_modules', 'functions', 'tests', 'docs', 'scripts', 'templates', 'data', 'package.json', 'package-lock.json', 'vitest.config.js', 'wrangler.toml', 'index.html']);
     async function copyOutput(source, destination) {
