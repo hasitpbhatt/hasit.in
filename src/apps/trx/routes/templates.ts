@@ -16,7 +16,7 @@ export interface ClaimPageData {
   page: 'eligible' | 'paid' | 'visit_later' | 'disabled';
   timer: number;
   rewards: string;
-  claimsLeft: number;
+  claimsLeft: number | null;
   balance: string;
   turnstileSiteKey: string;
   address: string;
@@ -135,7 +135,7 @@ function renderHeader(data: ClaimPageData): string {
       .join('')}
   </ul>
 
-  <p class="text-center claims-left"><strong>${data.claimsLeft >= 0 ? data.claimsLeft : '∞'}</strong> daily claims left.</p>
+  <p class="text-center claims-left"><strong>${data.claimsLeft === null ? '—' : data.claimsLeft >= 0 ? data.claimsLeft : '∞'}</strong> ${data.claimsLeft === null ? 'daily claims left after entering your address.' : 'daily claims left.'}</p>
   ${data.streak > 1 ? `<p class="text-center streak-info">🔥 ${data.streak}-day streak — <strong>+${Math.round((data.streakMultiplier - 1) * 100)}%</strong> bonus on every claim</p>` : ''}`;
 }
 

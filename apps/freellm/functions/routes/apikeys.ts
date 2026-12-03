@@ -11,36 +11,16 @@
 import { Hono } from 'hono'
 import { centralAuthMiddleware, getCentralUser } from '../lib/middleware'
 import { newApiToken, newId, sha256Hex } from '../lib/crypto'
-import type { Bindings, FreellmStateStore, Variables } from '../lib/types'
+import { tokenCreationRateLimited } from '../lib/api-token-rate-limit'
+import type { Bindings, Variables } from '../lib/types'
 
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
 
 const now = () => Date.now()
 
-const MAX_PER_HOUR = 5
-const RATE_WINDOW_MS = 3_600_000
-
 const VERIFIED_REQUIRED = {
   error: 'verification_required',
   message: 'Verify your email before creating API tokens.',
-}
-
-async function rateLimited(kv: FreellmStateStore, userId: string): Promise<boolean> {
-  const key = `ratelimit:tokens:${userId}`
-  const raw = await kv.get(key)
-  let recent: number[] = []
-  try {
-    recent = raw ? (JSON.parse(raw) as number[]) : []
-    if (!Array.isArray(recent)) recent = []
-  } catch {
-    recent = []
-  }
-  const windowStart = now() - RATE_WINDOW_MS
-  recent = recent.filter((t) => typeof t === 'number' && t > windowStart)
-  if (recent.length >= MAX_PER_HOUR) return true
-  recent.push(now())
-  await kv.put(key, JSON.stringify(recent), { expirationTtl: 3600 })
-  return false
 }
 
 app.use('/api/tokens', centralAuthMiddleware)
@@ -61,7 +41,7 @@ app.post('/api/tokens', centralAuthMiddleware, async (c) => {
   if (user.email_verified !== 1) {
     return c.json(VERIFIED_REQUIRED, 403)
   }
-  if (await rateLimited(c.env.freellm_sessions, user.id)) {
+  if (await tokenCreationRateLimited(c.env.DB, user.id)) {
     return c.json({ error: 'rate_limited', message: 'Too many tokens created. Try again in an hour.' }, 429)
   }
 

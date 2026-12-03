@@ -30,6 +30,7 @@ import type { Env } from '../../../env';
 import { computeStreak } from '../../../lib/streak';
 import { resolveTrxHost } from '../../../lib/trx-host';
 import { getLegacyPageRedirect } from '../../../lib/trx-author-pages';
+import { maximumCooldownMinutes, remainingCooldownMinutes } from '../../../lib/trx-cooldown';
 import { renderClaimPage, type PayoutRow } from './templates';
 
 export const claimRoutes = new Hono<{ Bindings: Env }>();
@@ -75,9 +76,12 @@ claimRoutes.get('/', async (c) => {
   const addressEligible = !address || !disallowEmail || !address.includes('@');
   const timeLeftIp = await checkTimeLeft(c.env.DB, 'ip', ip, timer);
   const timeLeftAddr = address ? await checkTimeLeft(c.env.DB, 'address', address, timer) : 0;
+  const timeLeft = maximumCooldownMinutes(timeLeftIp, timeLeftAddr);
   const eligible = timeLeftIp === 0 && timeLeftAddr === 0 && addressEligible;
 
-  let claimsLeft = -1;
+  // The limit is address-aware. Before the visitor enters an address, do not
+  // imply that claims are unlimited; null means the count is not known yet.
+  let claimsLeft: number | null = address ? -1 : null;
   if (limit24h > 0 && address) {
     const countResult = await trx.claimlog.countLast24h(c.env.DB, address, ip);
     const count = (countResult?.count as number) || 0;
@@ -113,7 +117,7 @@ claimRoutes.get('/', async (c) => {
 
   const html = renderClaimPage({
     page,
-    timer,
+    timer: timeLeft,
     rewards: rewardsDisplay,
     claimsLeft,
     balance,
@@ -136,6 +140,12 @@ claimRoutes.get('/', async (c) => {
   });
 
   const headers = new Headers();
+  // The remaining cooldown is computed from the current time and per-user
+  // claim timestamps. Never let a browser or intermediary reuse old HTML,
+  // which would leave the displayed wait stuck at its original value.
+  headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+  headers.set('Pragma', 'no-cache');
+  headers.set('Expires', '0');
   if (sessionToken) headers.append('Set-Cookie', setClaimSessionCookie(sessionToken, c.env));
   if (flash) headers.append('Set-Cookie', clearFlashCookie(c.env));
   headers.set('Content-Type', 'text/html; charset=utf-8');
@@ -292,10 +302,6 @@ async function checkTimeLeft(
     : await trx.addresses.getLastUsed(db, key);
   if (!row) return 0;
 
-  const lastUsedMs = Number((row as Record<string, unknown>).last_used ?? 0) * 1000;
-  if (!lastUsedMs) return 0;
-
-  const elapsed = Date.now() - lastUsedMs;
-  const windowMs = timerMinutes * 60 * 1000;
-  return Math.max(0, Math.ceil((windowMs - elapsed) / 60000));
+  const lastUsed = Number((row as Record<string, unknown>).last_used ?? 0);
+  return remainingCooldownMinutes(lastUsed, timerMinutes);
 }

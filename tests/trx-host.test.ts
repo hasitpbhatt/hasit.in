@@ -59,3 +59,12 @@ test('footer links still contains the static destinations', () => {
   assert.match(html, /https:\/\/blog\.hasit\.in\//);
   assert.match(html, /faucetlist\.top/);
 });
+
+test('TRX cooldown page response is marked non-cacheable', async () => {
+  // The dynamic remaining-wait page must not be cached with its initial value.
+  const source = await import('node:fs/promises');
+  const claimSource = await source.readFile(new URL('../src/apps/trx/routes/claim.ts', import.meta.url), 'utf8');
+  assert.match(claimSource, /Cache-Control['"],\s*'no-store, no-cache, must-revalidate, max-age=0'/);
+  assert.match(claimSource, /headers\.set\('Pragma', 'no-cache'\)/);
+  assert.match(claimSource, /timer: timeLeft/);
+});
