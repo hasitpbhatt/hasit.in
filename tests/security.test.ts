@@ -68,7 +68,10 @@ test('CSP permits the CoinMarketCap TRX price widget', async () => {
   assert.match(csp, /script-src[^;]*https:\/\/files\.coinmarketcap\.com/);
   assert.match(csp, /script-src[^;]*https:\/\/ajax\.googleapis\.com/);
   assert.match(csp, /connect-src[^;]*https:\/\/3rdparty-apis\.coinmarketcap\.com/);
+  assert.match(csp, /connect-src[^;]*https:\/\/widgets\.coinmarketcap\.com/);
   assert.match(csp, /img-src[^;]*https:\/\/s2\.coinmarketcap\.com/);
+  assert.equal(response.headers.get('Cross-Origin-Embedder-Policy'), null);
+  assert.equal(response.headers.get('Cross-Origin-Resource-Policy'), 'same-origin');
 });
 
 test('Pages-backed apps retain their upstream CSP', async () => {
