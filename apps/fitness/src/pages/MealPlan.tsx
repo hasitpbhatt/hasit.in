@@ -1,0 +1,422 @@
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Button, Card } from '../components/ui'
+import { Alert } from '../components/feedback'
+import { Icon } from '../components/icons'
+import { api } from '../lib/api'
+import { useAuth } from '../lib/auth'
+import { useLocale } from '../i18n'
+import { ShiftTiming } from '../components/nutrition/ShiftTiming'
+
+type Diet = 'vegetarian' | 'eggetarian' | 'vegan' | 'non-vegetarian'
+
+const DIETS: Record<Diet, { label: string; short: string }> = {
+  vegetarian: { label: 'Vegetarian', short: 'Veg' },
+  eggetarian: { label: 'Eggetarian', short: 'Egg' },
+  vegan: { label: 'Vegan', short: 'Vegan' },
+  'non-vegetarian': { label: 'Non-vegetarian', short: 'Non-veg' },
+}
+
+type PlanItem = {
+  name: string
+  grams: number
+  calories: number
+  protein_g: number
+  carbs_g: number
+  fat_g: number
+  booster: boolean
+}
+
+type Totals = {
+  calories: number
+  protein_g: number
+  carbs_g: number
+  fat_g: number
+}
+
+type PlanMeal = {
+  slot: string
+  items: PlanItem[]
+  totals: Totals
+}
+
+type PlanDay = {
+  date: string
+  label: string
+  date_label: string
+  is_today: boolean
+  meals: PlanMeal[]
+  totals: Totals
+  protein_gap_g: number
+  booster_g: number
+}
+
+type MealPlan = {
+  diet: Diet
+  diet_label: string
+  date: string
+  timezone: string
+  target_calories: number
+  target_protein_g: number
+  uses_defaults: boolean
+  average_totals: Pick<Totals, 'calories' | 'protein_g'>
+  days: PlanDay[]
+  notes: string[]
+  adjustments: string[]
+}
+
+function MealCard({ day }: { day: PlanDay }) {
+  return (
+    <Card className="print-avoid-break overflow-hidden">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-line px-4 py-3">
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <h2 className="text-[15px] font-semibold">{day.label}</h2>
+          <span className="text-[11px] text-muted">{day.date_label}</span>
+        </div>
+        <div className="flex items-baseline gap-2 text-[12px]">
+          <span className="num font-semibold">{day.totals.calories} kcal</span>
+          <span className={`num ${day.protein_gap_g > 10 ? 'text-warn' : 'text-gain'}`}>
+            {day.totals.protein_g} g protein
+          </span>
+        </div>
+      </div>
+
+      <div className="divide-y divide-line">
+        {day.meals.map((meal) => (
+          <section key={meal.slot} className="px-4 py-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+              <h3 className="text-[12px] font-semibold uppercase tracking-wide text-muted">{meal.slot}</h3>
+              <span className="num text-[11px] text-muted">
+                {meal.totals.calories} kcal · {meal.totals.protein_g} g P
+              </span>
+            </div>
+            <ul className="mt-1.5 space-y-1">
+              {meal.items.map((item) => (
+                <li
+                  key={`${meal.slot}-${item.name}-${item.grams}`}
+                  className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5"
+                >
+                  <span className="text-[13px] text-content">
+                    {item.name}
+                    {item.booster && (
+                      <span className="ml-1.5 rounded bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-accent">
+                        protein top-up
+                      </span>
+                    )}
+                  </span>
+                  <span className="num text-[11px] text-muted">
+                    {item.grams} g · {item.calories} kcal · {item.protein_g} g P
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </Card>
+  )
+}
+
+export default function MealPlan() {
+  const { user, loading } = useAuth()
+  const { t } = useLocale()
+  const [diet, setDiet] = useState<Diet>('vegetarian')
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [showShiftTiming, setShowShiftTiming] = useState(false)
+
+  const [plan, setPlan] = useState<MealPlan | null>(null)
+  const [fetching, setFetching] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [retryKey, setRetryKey] = useState(0)
+  const [activeDay, setActiveDay] = useState(0)
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setMenuOpen(false)
+      }
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMenuOpen(false)
+      }
+    }
+    if (menuOpen) {
+      document.addEventListener('mousedown', handleClickOutside)
+      document.addEventListener('keydown', handleKeyDown)
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [menuOpen])
+
+  useEffect(() => {
+    if (!user) return
+    let active = true
+    api.get<MealPlan>(`/fitness/meal-plan?diet=${diet}`)
+      .then((result) => {
+        if (!active) return
+        setPlan(result)
+        setError(null)
+        setActiveDay(0)
+      })
+      .catch(() => {
+        if (!active) return
+        setPlan(null)
+        setError('Could not build your meal plan. Please try again.')
+      })
+      .finally(() => {
+        if (active) setFetching(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [user, diet, retryKey])
+
+  const chooseDiet = (next: Diet) => {
+    if (next === diet) return
+    setDiet(next)
+    setFetching(true)
+    setError(null)
+  }
+
+  const retry = () => {
+    setRetryKey((key) => key + 1)
+    setFetching(true)
+    setError(null)
+  }
+
+  if (loading) {
+    return (
+      <div className="mx-auto flex max-w-4xl flex-col gap-4" role="status" aria-label="Loading meal plan">
+        <div className="h-24 animate-pulse rounded-xl border border-line bg-surface" />
+        <div className="h-64 animate-pulse rounded-xl border border-line bg-surface" />
+      </div>
+    )
+  }
+
+  if (!user) {
+    return (
+      <Card className="mx-auto max-w-md p-8 text-center">
+        <h1 className="text-lg font-semibold">{t('plan.title')}</h1>
+        <p className="mt-2 text-[13px] text-muted">Sign in to see a 7-day plan scaled to your targets.</p>
+        <Link to="/login" className="btn-primary mt-4 inline-flex">Sign in with Google</Link>
+      </Card>
+    )
+  }
+
+  return (
+    <div className="mx-auto flex max-w-4xl flex-col gap-4" aria-busy={fetching}>
+      <div className="hidden print:block">
+        <h1 className="text-xl font-semibold">fitness — 7-day meal plan</h1>
+        {plan && (
+          <p className="mt-1 text-[12px] text-muted">
+            {plan.diet_label} · target {plan.target_calories} kcal · {plan.target_protein_g} g protein
+          </p>
+        )}
+      </div>
+
+      <div className="no-print flex flex-col gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-xl font-semibold text-content">{t('plan.title')}</h1>
+            <p className="mt-1 text-[13px] text-muted">{t('plan.subtitle')}</p>
+          </div>
+          <div className="relative" ref={menuRef}>
+            <Button variant="secondary" size="sm" onClick={() => setMenuOpen(!menuOpen)}>
+              <Icon name="more-horizontal" size={18} />
+            </Button>
+            {menuOpen && (
+              <div
+                className="absolute right-0 top-full mt-1 min-w-[180px] rounded-lg border border-line bg-surface shadow-lg py-1 z-10"
+                role="menu"
+              >
+                <button
+                  type="button"
+                  onClick={() => { window.print(); setMenuOpen(false); }}
+                  disabled={!plan || fetching}
+                  className="w-full px-3 py-2 text-left text-[13px] text-content hover:bg-surface-2 disabled:opacity-40 disabled:cursor-not-allowed"
+                  role="menuitem"
+                >
+                  {t('plan.print')}
+                </button>
+                <div className="border-t border-line my-1" />
+                <div className="px-3 py-1">
+                  <p className="text-[11px] uppercase tracking-wide text-muted mb-1">{t('plan.diet')}</p>
+                  {Object.entries(DIETS).map(([value, option]) => {
+                    const active = plan ? plan.diet === value : diet === value
+                    return (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => { chooseDiet(value as Diet); setMenuOpen(false); }}
+                        className={`w-full px-3 py-2 text-left text-[13px] transition-colors ${
+                          active ? 'text-accent font-medium' : 'text-muted hover:text-content hover:bg-surface-2'
+                        }`}
+                        role="menuitemradio"
+                        aria-checked={active}
+                      >
+                        {option.label}
+                      </button>
+                    )
+                  })}
+                </div>
+                <div className="border-t border-line my-1" />
+                <button
+                  type="button"
+                  onClick={() => { setShowShiftTiming(true); setMenuOpen(false); }}
+                  className="w-full px-3 py-2 text-left text-[13px] text-content hover:bg-surface-2"
+                  role="menuitem"
+                >
+                  {t('shift.title')}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Current diet badge */}
+        <button
+          type="button"
+          onClick={() => setMenuOpen(!menuOpen)}
+          className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-2 px-2.5 py-1 text-[11px] text-muted hover:bg-surface-3 hover:text-content transition-colors"
+          aria-label={t('plan.dietAria', { diet: DIETS[diet].label })}
+          aria-expanded={menuOpen}
+          aria-haspopup="menu"
+        >
+          <span className="font-medium text-content">{DIETS[diet].short}</span>
+          <span>{t('plan.dietHint')}</span>
+          <Link
+            to="/coach"
+            onClick={(e) => e.stopPropagation()}
+            className="text-accent hover:underline text-[11px]"
+          >
+            {t('plan.tellCoach')}
+          </Link>
+          {' '}{t('plan.andFollows')}
+        </button>
+      </div>
+
+      {error && (
+        <div className="no-print">
+          <Alert
+            tone="danger"
+            action={
+              <Button variant="secondary" size="sm" onClick={retry}>
+                Try again
+              </Button>
+            }
+          >
+            {error}
+          </Alert>
+        </div>
+      )}
+
+      {!plan && fetching && (
+        <div className="flex flex-col gap-4" role="status" aria-label="Building meal plan">
+          <div className="h-28 animate-pulse rounded-xl border border-line bg-surface" />
+          <div className="h-64 animate-pulse rounded-xl border border-line bg-surface" />
+        </div>
+      )}
+
+      {plan && (
+        <>
+          <Card className={`print-avoid-break p-4 ${fetching ? 'opacity-60' : ''}`}>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div>
+                <p className="text-[11px] uppercase tracking-wide text-muted">{t('plan.dailyTarget')}</p>
+                <p className="num mt-0.5 text-xl font-semibold">{plan.target_calories} kcal</p>
+                <p className="text-[12px] text-muted">{plan.target_protein_g} g protein</p>
+              </div>
+              <div>
+                <p className="text-[11px] uppercase tracking-wide text-muted">{t('plan.planAverage')}</p>
+                <p className="num mt-0.5 text-xl font-semibold">{plan.average_totals.calories} kcal</p>
+                <p className="text-[12px] text-muted">{plan.average_totals.protein_g} g protein</p>
+              </div>
+              <div>
+                <p className="text-[11px] uppercase tracking-wide text-muted">{t('plan.plan')}</p>
+                <p className="mt-0.5 text-[14px] font-medium text-content">{plan.diet_label}</p>
+                <p className="text-[12px] text-muted">
+                  {t('plan.daysFrom', { date: plan.days[0]?.date_label ?? '' })}
+                </p>
+              </div>
+            </div>
+
+            {plan.adjustments.length > 0 && (
+              <div className="mt-3 border-t border-line pt-3">
+                <p className="text-[11px] uppercase tracking-wide text-muted">{t('plan.adaptedToYou')}</p>
+                <ul className="mt-1.5 space-y-1">
+                  {plan.adjustments.map((adjustment) => (
+                    <li key={adjustment} className="flex gap-2 text-[12px] text-muted">
+                      <span className="text-accent" aria-hidden="true">
+                        •
+                      </span>
+                      <span>{adjustment}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {plan.uses_defaults && (
+              <p className="mt-3 border-t border-line pt-3 text-[12px] text-warn">
+                {t('plan.defaultsWarning')}
+              </p>
+            )}
+          </Card>
+
+          {/* Seven stacked day cards is a 4000px page on a phone. On a small
+              screen the days become a tab strip; on a wide screen (and in
+              print) every day stays on the page. */}
+          <div className="lg:hidden">
+            <div className="scroll-x scroll-x-pad mb-3" role="tablist" aria-label="Plan day">
+              {plan.days.map((day, index) => (
+                <button
+                  key={day.date}
+                  type="button"
+                  role="tab"
+                  aria-selected={index === activeDay}
+                  onClick={() => setActiveDay(index)}
+                  className={`min-h-[40px] rounded-lg border px-3 text-[12px] font-medium transition-colors ${
+                    index === activeDay
+                      ? 'border-accent bg-accent/10 text-accent'
+                      : 'border-line text-muted hover:text-content'
+                  }`}
+                >
+                  {day.date_label}
+                </button>
+              ))}
+            </div>
+            <div className={fetching ? 'opacity-60' : ''}>
+              {plan.days[activeDay] && <MealCard day={plan.days[activeDay]} />}
+            </div>
+          </div>
+
+          <div className={`hidden flex-col gap-4 lg:flex ${fetching ? 'opacity-60' : ''}`}>
+            {plan.days.map((day) => (
+              <MealCard key={day.date} day={day} />
+            ))}
+          </div>
+
+          <Card className="print-avoid-break p-4">
+            <h2 className="text-[12px] font-semibold uppercase tracking-wide text-muted">{t('plan.notesTitle')}</h2>
+            <ul className="mt-2 space-y-1 text-[12px] text-muted">
+              {plan.notes.map((note) => (
+                <li key={note} className="flex gap-2">
+                  <span className="text-accent" aria-hidden="true">•</span>
+                  <span>{note}</span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </>
+      )}
+
+      {showShiftTiming && (
+        <ShiftTiming onClose={() => setShowShiftTiming(false)} />
+      )}
+    </div>
+  )
+}

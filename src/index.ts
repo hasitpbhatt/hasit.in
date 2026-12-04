@@ -5,6 +5,7 @@ import { trxApp } from './apps/trx';
 import { portfolioApp } from './apps/portfolio';
 import { freellmApp } from './apps/freellm';
 import { pagesProxyApps } from './apps/pages-proxy';
+import { fitnessApp } from './apps/fitness';
 import { blogApp } from './apps/blog';
 import { authRoutes } from './lib/auth/routes';
 import {
@@ -26,6 +27,7 @@ const APP_ROUTES: Record<string, Hono<AppEnv>> = {
   trx: trxApp,
   trx2: trxApp,
   freellm: freellmApp,
+  fitness: fitnessApp,
   ...pagesProxyApps,
   aiapi: new Hono<AppEnv>().all('*', (c) => c.env.AI_API.fetch(c.req.raw)),
   blog: blogApp,

@@ -51,7 +51,6 @@ const HOST_APPS = {
   'validate-llm.hasit.in': 'validator',
   'interview.hasit.in': 'interview',
   'aiapi.hasit.in': 'aiapi',
-  'devcheap.click': 'devcheap',
   'blog.hasit.in': 'blog',
   'auth.hasit.in': 'auth',
 };
@@ -154,7 +153,6 @@ const PAGES_APPS = [
   ['quizify.hasit.in', 'quizify'],
   ['validate-llm.hasit.in', 'validator'],
   ['interview.hasit.in', 'interview'],
-  ['devcheap.click', 'devcheap'],
 ];
 
 for (const [host, app] of PAGES_APPS) {

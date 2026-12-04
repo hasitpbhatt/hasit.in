@@ -111,13 +111,12 @@ hasit.in/
 | `trx2.hasit.in` | Temporary alias | Worker redirects with `308` to `trx.hasit.in` |
 | `ai.hasit.in` | Hasit AI | Worker API + SPA in `public/_spa/freellm/` (legacy internal build path) |
 | `freellm.hasit.in` | Legacy alias | Worker redirects with `308` to `ai.hasit.in` |
-| `fitness.hasit.in` | Fitness | Worker reverse proxy → `FITNESS_ORIGIN` |
+| `fitness.hasit.in` | Fitness | Fitness app mounted directly in the unified Worker |
 | `quiz.hasit.in` | Legacy quiz alias | Worker redirects with `308` to `quizify.hasit.in` |
 | `quizify.hasit.in` | Quizify | Worker reverse proxy → Quizify Pages |
 | `validate-llm.hasit.in` | LLM API Validator | Worker reverse proxy → validator Pages |
 | `interview.hasit.in` | Interview | Worker reverse proxy → interview Pages |
 | `aiapi.hasit.in` | API | Worker service binding → existing `api` Worker |
-| `devcheap.click` | DevCheap | Worker reverse proxy → DevCheap Pages |
 | `auth.hasit.in` | Auth broker | Worker, **API only** (no browsable UI) |
 | `blog.hasit.in` | Blog | Separate VPS; intentionally not this Worker |
 
@@ -226,7 +225,6 @@ Public values in `wrangler.toml` under `[vars]`:
 | `TURNSTILE_SITE_KEY` | Turnstile site key |
 | `GOOGLE_CLIENT_ID` | Google OAuth client ID |
 | `GOOGLE_REDIRECT_URI` | OAuth callback (`https://auth.hasit.in/callback`) |
-| `FITNESS_ORIGIN` | Upstream origin for the fitness proxy |
 
 `npm run check:config` asserts these are well-formed and that `public/ads.txt` matches
 `ADSENSE_CLIENT`. GA4 and AdSense IDs are read through `getSiteConfig(env)` and are never

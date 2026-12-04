@@ -395,6 +395,7 @@ export async function callProvider(
     maxTokens: number
     stream: boolean
     sampling?: { temperature?: number; top_p?: number }
+    responseFormat?: Record<string, unknown>
     timeoutMs?: number
     signal?: AbortSignal
     headers?: Record<string, string>
@@ -424,6 +425,7 @@ export async function callProvider(
       messages,
       max_tokens: options.maxTokens,
       stream: options.stream,
+      ...(options.responseFormat ? { response_format: options.responseFormat } : {}),
       // Ask [OI]-compatible routers to include the usage block in the
       // final SSE chunk — that's our authoritative billing signal.
       ...(options.stream ? { stream_options: { include_usage: true } } : {}),
@@ -447,6 +449,7 @@ export async function callProviderNonStreaming(
   options: {
     maxTokens: number
     sampling?: { temperature?: number; top_p?: number }
+    responseFormat?: Record<string, unknown>
     timeoutMs?: number
     signal?: AbortSignal
   },
@@ -474,6 +477,7 @@ export async function callProviderNonStreaming(
       messages,
       max_tokens: options.maxTokens,
       stream: false,
+      ...(options.responseFormat ? { response_format: options.responseFormat } : {}),
       ...(options.sampling?.temperature !== undefined ? { temperature: options.sampling.temperature } : {}),
       ...(options.sampling?.top_p !== undefined ? { top_p: options.sampling.top_p } : {}),
     }),
@@ -720,7 +724,13 @@ export async function openCall(
   env: Bindings,
   alias: AliasWithProviders,
   messages: ChatMessage[],
-  options: { maxTokens: number; sampling?: { temperature?: number; top_p?: number }; requiredCapabilities?: string[]; deadlineMs?: number },
+  options: {
+    maxTokens: number
+    sampling?: { temperature?: number; top_p?: number }
+    responseFormat?: Record<string, unknown>
+    requiredCapabilities?: string[]
+    deadlineMs?: number
+  },
 ): Promise<
   | { provider: ModelProviderRow & { upstream: UpstreamProviderWithModel }; key: UpstreamKeyRow; response: Response; usage?: { input: number; output: number; total: number } | null; streaming: boolean }
   | { error: string }
@@ -767,7 +777,13 @@ export async function openCall(
             { id: candidate.id, base_url: candidate.upstream.base_url, upstream_model: candidate.upstream_model },
             selected.apiKey,
             messages,
-            { maxTokens: options.maxTokens, stream: true, sampling: options.sampling, timeoutMs: attemptTimeout },
+            {
+              maxTokens: options.maxTokens,
+              stream: true,
+              sampling: options.sampling,
+              responseFormat: options.responseFormat,
+              timeoutMs: attemptTimeout,
+            },
           )
           if (response.ok && response.body) return { provider: candidate, key: selected.key, response, streaming: true }
           lastError = `${response.status} ${response.statusText}`
@@ -793,7 +809,12 @@ export async function openCall(
             { id: candidate.id, base_url: candidate.upstream.base_url, upstream_model: candidate.upstream_model },
             selected.apiKey,
             messages,
-            { maxTokens: options.maxTokens, sampling: options.sampling, timeoutMs: attemptTimeout },
+            {
+              maxTokens: options.maxTokens,
+              sampling: options.sampling,
+              responseFormat: options.responseFormat,
+              timeoutMs: attemptTimeout,
+            },
           )
           if (response.ok) return { provider: candidate, key: selected.key, response, usage, streaming: false }
           lastError = `${response.status} ${response.statusText}`

@@ -3,6 +3,7 @@ import type { User } from './types'
 
 export type AuthState = {
   user: User | null
+  accessToken: string | null
   loading: boolean
   logout: () => Promise<void>
   refresh: () => Promise<void>

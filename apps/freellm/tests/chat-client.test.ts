@@ -34,6 +34,7 @@ test('streamChat parses split SSE chunks, tolerant deltas, and a final event wit
       request_id: '00000000-0000-4000-8000-000000000000',
       messages: [{ role: 'user', content: 'hi' }],
     },
+    'test-access-token',
     {
       onDelta: (content) => {
         deltas.push(content)
@@ -51,6 +52,37 @@ test('streamChat parses split SSE chunks, tolerant deltas, and a final event wit
   assert.deepEqual(deltas, ['Hello', ' world'])
   assert.deepEqual(usages, [{ input: 11, output: 5, total: 16, source: 'reported' }])
   assert.equal(settled.length, 1)
+})
+
+test('streamChat sends the current access token as a bearer authorization header', async () => {
+  const previousFetch = globalThis.fetch
+  let requestInit: RequestInit | undefined
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    requestInit = init
+    return {
+      ok: false,
+      status: 401,
+      body: null,
+      json: async () => ({ error: 'unauthorized' }),
+    } as Response
+  }) as typeof fetch
+
+  try {
+    await streamChat(
+      {
+        model: 'stepfun-5',
+        request_id: '00000000-0000-4000-8000-000000000003',
+        messages: [{ role: 'user', content: 'hi' }],
+      },
+      'test-access-token',
+      { onDelta: () => {}, onSettled: () => {} },
+    )
+
+    assert.ok(requestInit)
+    assert.equal(new Headers(requestInit.headers).get('Authorization'), 'Bearer test-access-token')
+  } finally {
+    globalThis.fetch = previousFetch
+  }
 })
 
 test('streamChat consumes the non-streaming JSON fallback with server billing', async () => {
@@ -86,6 +118,7 @@ test('streamChat consumes the non-streaming JSON fallback with server billing', 
         request_id: '00000000-0000-4000-8000-000000000002',
         messages: [{ role: 'user', content: 'hi' }],
       },
+      'test-access-token',
       {
         onDelta: (content) => {
           deltas.push(content)
@@ -118,6 +151,7 @@ test('streamChat consumes the non-streaming JSON fallback with server billing', 
 })
 
 test('streamChat returns HTTP failures instead of throwing', async () => {
+  const previousFetch = globalThis.fetch
   globalThis.fetch = (async () =>
     ({
       ok: false,
@@ -126,20 +160,25 @@ test('streamChat returns HTTP failures instead of throwing', async () => {
       json: async () => ({ message: 'stepfun-5 is unavailable right now — no charge.' }),
     })) as unknown as typeof fetch
 
-  const result = await streamChat(
-    {
-      model: 'stepfun-5',
-      request_id: '00000000-0000-4000-8000-000000000001',
-      messages: [{ role: 'user', content: 'hi' }],
-    },
-    {
-      onDelta: () => {},
-      onSettled: () => {},
-    },
-  )
+  try {
+    const result = await streamChat(
+      {
+        model: 'stepfun-5',
+        request_id: '00000000-0000-4000-8000-000000000001',
+        messages: [{ role: 'user', content: 'hi' }],
+      },
+      'test-access-token',
+      {
+        onDelta: () => {},
+        onSettled: () => {},
+      },
+    )
 
-  assert.equal(result.completed, false)
-  assert.equal(result.error, 'stepfun-5 is unavailable right now — no charge.')
+    assert.equal(result.completed, false)
+    assert.equal(result.error, 'stepfun-5 is unavailable right now — no charge.')
+  } finally {
+    globalThis.fetch = previousFetch
+  }
 })
 
 import { MAX_WIRE_IMAGES, toWireMessages } from '../src/lib/chat'
@@ -170,4 +209,3 @@ test('toWireMessages leaves plain text untouched and respects a lower limit', ()
   assert.equal(capped.omittedImages, 2)
   assert.equal(MAX_WIRE_IMAGES, 8)
 })
-

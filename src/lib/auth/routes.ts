@@ -10,7 +10,7 @@ import {
   encryptRefreshToken,
 } from './db';
 import type { Env } from '../../env';
-import { ALLOWED_ORIGINS, isValidApp, trustedReturnUrl, type ValidApp } from './return-url';
+import { ALLOWED_ORIGINS, isAppOrigin, isValidApp, trustedReturnUrl, type ValidApp } from './return-url';
 
 export const authRoutes = new Hono<{ Bindings: Env }>();
 
@@ -25,13 +25,7 @@ interface OAuthState {
 interface StoredExchange {
   accessToken: string;
   sessionId: string;
-}
-
-interface UserRow {
-  sub: string;
-  email: string;
-  name: string;
-  picture: string;
+  app?: ValidApp;
 }
 
 /** Read a cookie value out of the raw Cookie header. */
@@ -101,7 +95,12 @@ function parseExchange(value: string): StoredExchange | null {
     if (!isRecord(parsed) || typeof parsed.accessToken !== 'string' || typeof parsed.sessionId !== 'string') {
       return null;
     }
-    return { accessToken: parsed.accessToken, sessionId: parsed.sessionId };
+    if (parsed.app !== undefined && (typeof parsed.app !== 'string' || !isValidApp(parsed.app))) return null;
+    return {
+      accessToken: parsed.accessToken,
+      sessionId: parsed.sessionId,
+      ...(typeof parsed.app === 'string' ? { app: parsed.app } : {}),
+    };
   } catch {
     return null;
   }
@@ -185,7 +184,7 @@ authRoutes.get('/callback', async (c) => {
     await putAuthState(
       c.env,
       `exchange/${exchangeCode}`,
-      JSON.stringify({ accessToken, sessionId }),
+      JSON.stringify({ accessToken, sessionId, app: oauthState.app }),
       Date.now() + AUTH_STATE_TTL_MS
     );
 
@@ -205,6 +204,11 @@ authRoutes.get('/callback', async (c) => {
 
 // Exchange a one-time callback code for the access token
 authRoutes.post('/exchange', async (c) => {
+  const requestOrigin = c.req.header('Origin');
+  if (!requestOrigin || !ALLOWED_ORIGINS.has(requestOrigin)) {
+    return c.json({ error: 'Origin not allowed' }, 403);
+  }
+
   let body: unknown;
   try {
     body = await c.req.json();
@@ -216,7 +220,8 @@ authRoutes.post('/exchange', async (c) => {
     return c.json({ error: 'Invalid or expired code' }, 401);
   }
 
-  const storedExchange = await getAuthStateValue(c.env, `exchange/${body.code}`, true);
+  const exchangeKey = `exchange/${body.code}`;
+  const storedExchange = await getAuthStateValue(c.env, exchangeKey, false);
   if (!storedExchange) {
     return c.json({ error: 'Invalid or expired code' }, 401);
   }
@@ -226,12 +231,28 @@ authRoutes.post('/exchange', async (c) => {
     return c.json({ error: 'Invalid or expired code' }, 401);
   }
 
+  const exchangeToken = await verifyJWT(exchange.accessToken, c.env);
+  const exchangeApp = exchange.app ?? exchangeToken?.app;
+  if (!exchangeToken || !exchangeApp || !isValidApp(exchangeApp) ||
+      !isAppOrigin(requestOrigin, exchangeApp) || exchangeToken.app !== exchangeApp) {
+    return c.json({ error: 'Origin not allowed' }, 403);
+  }
+
+  const consumedExchange = await getAuthStateValue(c.env, exchangeKey, true);
+  if (consumedExchange !== storedExchange) {
+    return c.json({ error: 'Invalid or expired code' }, 401);
+  }
+
   return c.json({ accessToken: exchange.accessToken, sessionId: exchange.sessionId });
 });
 
 // Token refresh endpoint (called by apps)
 authRoutes.post('/refresh/:app', async (c) => {
   const app = c.req.param('app');
+  const requestOrigin = c.req.header('Origin');
+  if (!isValidApp(app) || !requestOrigin || !isAppOrigin(requestOrigin, app)) {
+    return c.json({ error: 'Origin not allowed' }, 403);
+  }
   const cookieName = `refresh_${app}`;
   const refreshToken = readCookie(c.req.header('Cookie'), cookieName);
 
@@ -292,25 +313,42 @@ authRoutes.post('/refresh/:app', async (c) => {
 // Revoke app access (disconnect)
 authRoutes.post('/revoke/:app', async (c) => {
   const app = c.req.param('app');
-  const authHeader = c.req.header('Authorization');
+  const requestOrigin = c.req.header('Origin');
+  if (!isValidApp(app) || !requestOrigin || !isAppOrigin(requestOrigin, app)) {
+    return c.json({ error: 'Origin not allowed' }, 403);
+  }
 
-  if (!authHeader?.startsWith('Bearer ')) {
+  const authHeader = c.req.header('Authorization');
+  const cookieName = `refresh_${app}`;
+  const refreshToken = readCookie(c.req.header('Cookie'), cookieName);
+  let userId: number;
+
+  if (authHeader?.startsWith('Bearer ')) {
+    const payload = await verifyJWT(authHeader.slice(7), c.env);
+    if (!payload || payload.app !== app || payload.exp === undefined || payload.exp <= Math.floor(Date.now() / 1000)) {
+      return c.json({ error: 'Invalid token' }, 401);
+    }
+    const user = await c.env.DB.prepare('SELECT id FROM core_users WHERE sub = ?').bind(payload.sub).first();
+    if (!user) return c.json({ error: 'User not found' }, 404);
+    userId = user.id as number;
+  } else if (refreshToken) {
+    const payload = await verifyRefreshToken(refreshToken, c.env);
+    if (!payload || payload.app !== app) {
+      return c.json({ error: 'Invalid refresh token' }, 401);
+    }
+    const user = await c.env.DB.prepare('SELECT id FROM core_users WHERE sub = ?').bind(payload.sub).first();
+    if (!user) return c.json({ error: 'User not found' }, 404);
+    const storedToken = await getRefreshToken(c.env.DB, c.env, user.id as number, app);
+    if (!storedToken || storedToken !== refreshToken) {
+      return c.json({ error: 'Token revoked' }, 401);
+    }
+    userId = user.id as number;
+  } else {
     return c.json({ error: 'No access token' }, 401);
   }
 
-  const token = authHeader.slice(7);
-  const payload = await verifyJWT(token, c.env);
-  if (!payload || payload.app !== app) {
-    return c.json({ error: 'Invalid token' }, 401);
-  }
-
-  const user = await c.env.DB.prepare('SELECT id FROM core_users WHERE sub = ?').bind(payload.sub).first();
-  if (!user) {
-    return c.json({ error: 'User not found' }, 404);
-  }
-
-  await revokeUserApp(c.env.DB, user.id as number, app);
-  await revokeAllUserSessions(c.env.DB, user.id as number, app);
+  await revokeUserApp(c.env.DB, userId, app);
+  await revokeAllUserSessions(c.env.DB, userId, app);
 
   const headers: Record<string, string> = {
     'Set-Cookie': refreshCookie(c.env, `refresh_${app}`, '', 0),
@@ -332,6 +370,14 @@ authRoutes.get('/me', async (c) => {
 
   if (!payload) {
     return c.json({ error: 'Invalid token' }, 401);
+  }
+
+  if (payload.exp !== undefined && payload.exp <= Math.floor(Date.now() / 1000)) {
+    return c.json({ error: 'Invalid token' }, 401);
+  }
+
+  if (!isAppOrigin(c.req.header('Origin'), payload.app)) {
+    return c.json({ error: 'Origin not allowed' }, 403);
   }
 
   return c.json({

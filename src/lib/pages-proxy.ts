@@ -31,7 +31,7 @@ function copyHeaders(source: Headers, skip: Set<string> = new Set()): Headers {
 export async function proxyPages(
   request: Request,
   origin: string,
-  app: Exclude<AppKey, '' | 'trx' | 'freellm' | 'blog' | 'auth' | 'aiapi'>,
+  app: Exclude<AppKey, '' | 'trx' | 'freellm' | 'fitness' | 'blog' | 'auth' | 'aiapi'>,
 ): Promise<Response> {
   const incoming = new URL(request.url);
   const target = new URL(`${incoming.pathname}${incoming.search}`, origin);

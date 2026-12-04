@@ -83,6 +83,15 @@ export function MobileMenu({ open, onClose }: MobileMenuProps) {
             </div>
           </div>
 
+          <a
+            href="https://hasit.in"
+            onClick={onClose}
+            className="mb-4 flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted hover:bg-surface-2 hover:text-content"
+          >
+            <span aria-hidden="true">◈</span>
+            More from Hasit
+          </a>
+
           <p className="mb-1 px-1 text-xs font-medium uppercase tracking-wide text-muted">More</p>
           <nav aria-label="Secondary">
             <ul className="flex flex-col">

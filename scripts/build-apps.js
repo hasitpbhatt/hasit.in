@@ -81,6 +81,18 @@ async function buildFreeLlm() {
   await copySharedTheme(output);
 }
 
+async function buildFitness() {
+  const appRoot = path.join(appsRoot, 'fitness');
+  const output = await resetOutput('fitness');
+  await installIfNeeded(appRoot);
+  runNpm(appRoot, ['run', 'typecheck']);
+  runNpm(appRoot, [
+    'exec', '--', 'vite', 'build', '--base', '/',
+    '--outDir', path.relative(appRoot, output), '--emptyOutDir',
+  ]);
+  await copySharedTheme(output);
+}
+
 function generateSitemap() {
   const BASE_URL = 'https://hasit.in';
 
@@ -99,7 +111,6 @@ function generateSitemap() {
     { subdomain: 'validate-llm', paths: ['/'] },
     { subdomain: 'interview', paths: ['/'] },
     { subdomain: 'blog', paths: ['/'] },
-    { origin: 'https://devcheap.click', paths: ['/'] },
   ];
 
   const urls = [];
@@ -135,6 +146,7 @@ ${urlEntries}
 async function buildApps() {
   await mkdir(outputRoot, { recursive: true });
   await buildFreeLlm();
+  await buildFitness();
 
   // Generate sitemap.xml
   const sitemap = generateSitemap();

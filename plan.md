@@ -75,8 +75,6 @@ hasit.in/
 └── types/                              # Shared types, if needed
 ```
 
-DevCheap is no longer part of this monorepo, so there is no `src/apps/devcheap/` directory and no `migrations/008_devcheap.sql`.
-
 ---
 
 ## 🔧 Phase 1: TypeScript Compilation (RESOLVED)
@@ -119,10 +117,11 @@ npm run db:migrate:remote
 | `011_trx_streaks.sql` | TRX daily claim streaks | None |
 | `012_freellm_runtime_state.sql` | D1-backed Hasit AI session and rate-limit state | None |
 | `013_freellm_remove_user_credentials.sql` | Deletes personal vault rows and unbinds API tokens | Pool keys and usage history preserved |
+| `014_freellm_responses_cache.sql` | Short-lived, user-scoped idempotency/result cache for `/v1/responses` | `freellm_users` |
 
-Hasit AI's schema is maintained under `apps/freellm/migrations/` as the historical source; root migrations own the deployed chain. Forward cleanup is `013_freellm_remove_user_credentials.sql`; never edit historical migrations.
+Hasit AI's schema is maintained under `apps/freellm/migrations/` as the historical source; root migrations own the deployed chain. Forward changes belong under root `migrations/`; never edit historical migrations.
 
-Migrations 004 (Finance), 005 (Quiz), 007 (Games) and 008 (DevCheap) were deleted with their apps; those hosts are no longer part of this Worker. Migration 010 is idempotent: it uses `CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, and `INSERT OR IGNORE`, so it can safely run against a database where some TRX tables already exist.
+Migrations 004 (Finance), 005 (Quiz), and 007 (Games) were deleted with their apps; those hosts are no longer part of this Worker. Migration 010 is idempotent: it uses `CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, and `INSERT OR IGNORE`, so it can safely run against a database where some TRX tables already exist.
 
 ### Verify Remote Migrations
 
@@ -148,15 +147,15 @@ The Worker configuration includes:
 - The `AUTH_STATE` Durable Object binding and its `[[migrations]]` block
 - The `RATE_LIMITER` Durable Object binding
 - An `[assets]` block with `directory = "./public"` and `binding = "ASSETS"`
-- `routes` entries using `custom_domain = true` for every custom hostname except `blog.hasit.in`. Detach existing Pages/Worker ownership before binding each host to this Worker.
+- `routes` entries for the `hasit.in` hostnames using `custom_domain = true`, except `blog.hasit.in`. Detach existing Pages/Worker ownership before binding each host to this Worker.
 - A `[vars]` block for public environment configuration
 - No request-path KV binding: the CoinGecko price cache uses the Cache API and isolate-level request coalescing.
 
 ### App Hosting
 
-The Worker serves the portfolio, TRX, Hasit AI, and auth broker directly. Fitness, Quizify,
-validator, interview, and DevCheap retain their current Pages projects as upstream application
-origins, but their public custom domains route through this Worker. Airgap, Finance, and Games
+The Worker serves the portfolio, TRX, Hasit AI, Fitness, and auth broker directly. Quizify,
+validator, and interview retain their current Pages projects as upstream application
+origins, but their `hasit.in` hostnames route through this Worker. Airgap, Finance, and Games
 are retired and no longer bound to this Worker. The
 `aiapi.hasit.in` host is forwarded through a service binding to the existing `api` Worker.
 `blog.hasit.in` remains hosted independently and is not included in the Worker routes.
@@ -332,13 +331,11 @@ A deploy must never be able to mutate the D1 schema, so a normal push to `main` 
 | `trx.hasit.in` | HTML faucet page |
 | `trx2.hasit.in` | 308 redirect to `trx.hasit.in` |
 | `ai.hasit.in` | Hasit AI SPA; `/api/*` and `/v1/*` use mounted Worker handlers (`freellm.hasit.in` is a 308 alias) |
-| `fitness.hasit.in` | Fitness Pages app through the Worker |
 | `blog.hasit.in` | `{ "name": "Blog", "status": "coming soon" }` |
 | `quiz.hasit.in` | 308 redirect to `quizify.hasit.in` |
 | `quizify.hasit.in` | Quizify Pages app through the Worker |
 | `validate-llm.hasit.in`, `interview.hasit.in` | Their Pages apps through the Worker |
 | `aiapi.hasit.in` | Existing API Worker through service binding |
-| `devcheap.click` | DevCheap Pages app through the Worker |
 | `auth.hasit.in/health` | `{ "status": "ok", "service": "auth" }` |
 
 ---

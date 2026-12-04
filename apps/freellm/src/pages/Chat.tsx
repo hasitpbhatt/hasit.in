@@ -71,7 +71,7 @@ function requestClock(): number {
 }
 
 export default function Chat() {
-  const { user, loading: authLoading, refresh } = useAuth()
+  const { user, accessToken, loading: authLoading, refresh } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const [models, setModels] = useState<Model[]>([])
   const [selected, setSelected] = useState<string>(() => loadChatPersisted().selectedModel ?? '')
@@ -298,6 +298,7 @@ export default function Chat() {
 
     const result = await streamChat(
       payload,
+      accessToken ?? '',
       {
         onDelta: (chunk) => {
           if (firstTokenMs === null) firstTokenMs = requestClock() - startedAt

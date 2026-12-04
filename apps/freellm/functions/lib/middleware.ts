@@ -6,6 +6,7 @@ import { getSession } from './session'
 import { sha256Hex } from './crypto'
 import { verifyJWT, type HasitJWTPayload } from '../../../../src/lib/auth/jwt'
 import { resolveFreellmUser } from './central-identity'
+import { isGatewayApp } from './gateway-auth'
 
 type Env = { Bindings: Bindings; Variables: Variables }
 
@@ -63,31 +64,34 @@ export const requireAdmin = createMiddleware<Env>(async (c, next) => {
   await next()
 })
 
-/**
- * Centralized auth middleware for freellm - wraps the centralized auth
- * and converts the payload to a freellm UserRow by looking up in freellm_users.
- * Uses JWT validation from auth.hasit.in.
- */
-export const centralAuthMiddleware = createMiddleware<Env>(async (c, next) => {
-  const authHeader = c.req.header('Authorization')
-  if (!authHeader?.startsWith('Bearer ')) {
-    return c.json({ error: 'unauthorized', message: 'Sign in to continue.' }, 401)
-  }
-
-  try {
-    const payload = await verifyJWT(authHeader.slice(7), c.env as any)
-    if (!payload || payload.app !== 'freellm' || !payload.sub || !payload.email) {
+function centralizedAuthForApps(allowedApps: (payload: HasitJWTPayload) => boolean) {
+  return createMiddleware<Env>(async (c, next) => {
+    const authHeader = c.req.header('Authorization')
+    if (!authHeader?.startsWith('Bearer ')) {
       return c.json({ error: 'unauthorized', message: 'Sign in to continue.' }, 401)
     }
 
-    const user = await resolveFreellmUser(c.env.DB, payload as HasitJWTPayload, c.env.ADMIN_EMAIL)
-    c.set('user', user)
-    await next()
-  } catch (error) {
-    console.error('[freellm] central auth failed:', error)
-    return c.json({ error: 'unauthorized', message: 'Sign in to continue.' }, 401)
-  }
-})
+    try {
+      const payload = await verifyJWT(authHeader.slice(7), c.env as any)
+      if (!payload || !allowedApps(payload) || !payload.sub || !payload.email) {
+        return c.json({ error: 'unauthorized', message: 'Sign in to continue.' }, 401)
+      }
+
+      const user = await resolveFreellmUser(c.env.DB, payload as HasitJWTPayload, c.env.ADMIN_EMAIL)
+      c.set('user', user)
+      await next()
+    } catch (error) {
+      console.error('[freellm] central auth failed:', error)
+      return c.json({ error: 'unauthorized', message: 'Sign in to continue.' }, 401)
+    }
+  })
+}
+
+/** Central Hasit AI app routes accept only Hasit AI scoped JWTs. */
+export const centralAuthMiddleware = centralizedAuthForApps((payload) => payload.app === 'freellm')
+
+/** Shared AI gateway accepts either Hasit AI or Study scoped JWTs. */
+export const aiGatewayAuthMiddleware = centralizedAuthForApps((payload) => isGatewayApp(payload.app))
 
 // Re-export for convenience
 export { centralAuthMiddleware as authMiddleware }

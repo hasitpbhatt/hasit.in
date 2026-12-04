@@ -71,6 +71,7 @@ interface ErrorBody {
  */
 export async function streamChat(
   payload: { model: string; messages: WireMessage[]; request_id: string; max_tokens?: number },
+  accessToken: string,
   handlers: StreamHandlers,
   signal?: AbortSignal,
 ): Promise<StreamResult> {
@@ -79,7 +80,10 @@ export async function streamChat(
     response = await fetch('/api/chat', {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
       body: JSON.stringify(payload),
       signal,
     })

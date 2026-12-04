@@ -20,7 +20,6 @@ const SUBDOMAINS = [
   { subdomain: 'validate-llm', name: 'LLM API Validator', paths: ['/'] },
   { subdomain: 'interview', name: 'Interview', paths: ['/'] },
   { subdomain: 'blog', name: 'Blog', paths: ['/'] },
-  { origin: 'https://devcheap.click', name: 'DevCheap', paths: ['/'] },
 ];
 
 function generateSitemap() {

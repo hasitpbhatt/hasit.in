@@ -26,9 +26,9 @@ export default function AppShell() {
       </a>
       <header className="sticky top-0 z-30 border-b border-line bg-bg/90 backdrop-blur">
         <div className="mx-auto flex min-h-[48px] max-w-6xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-1">
-          <Link to="/" className="flex min-h-[44px] items-center gap-2 font-semibold">
-            <span className="text-accent" aria-hidden="true">◈</span> Hasit AI
-          </Link>
+          <div className="flex min-h-[44px] items-center gap-2 font-semibold">
+            <a href="https://hasit.in" className="text-content transition-colors hover:text-muted" aria-label="Hasit AI home"> Hasit AI</a>
+          </div>
           <nav aria-label="Primary" className="-mx-1 hidden max-w-full flex-1 items-center gap-1 overflow-x-auto whitespace-nowrap px-1 text-sm [scrollbar-width:thin] md:flex">
             {navItems.map((item) => (
               <NavLink
@@ -57,6 +57,7 @@ export default function AppShell() {
             )}
           </nav>
           <div className="ml-auto flex min-h-[44px] items-center gap-3">
+            <a href="https://hasit.in#progress" className="hidden min-h-[44px] items-center text-sm text-muted hover:text-content lg:flex">Explore Hasit</a>
             <ThemeToggle />
             {loading ? (
               <span className="text-sm text-muted" role="status">Checking sign-in…</span>

@@ -57,7 +57,6 @@ function renderNav(trxOrigin: string): string {
           <a href="https://ai.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">🤖</span><span>Hasit AI</span></a>
           <a href="https://fitness.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">💪</span><span>Fitness</span></a>
           <a href="https://quizify.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">⚡</span><span>Quizify</span></a>
-          <a href="https://devcheap.click" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">💰</span><span>DevCheap</span></a>
         </div>
       </div>
       ${renderThemeToggle()}

@@ -50,6 +50,12 @@ app.post('/api/tokens', centralAuthMiddleware, async (c) => {
   if (label.length < 1 || label.length > 80) {
     return c.json({ error: 'invalid_input', message: 'A label (1–80 chars) is required.' }, 400)
   }
+  if (label.toLowerCase() === 'fitness') {
+    return c.json(
+      { error: 'reserved_label', message: 'The label "fitness" is reserved for Fitness-managed tokens.' },
+      400,
+    )
+  }
 
   const token = newApiToken()
   const id = newId()

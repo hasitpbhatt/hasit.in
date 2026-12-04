@@ -26,9 +26,9 @@ portfolioApp.get('/', (c) => {
   ${THEME_BOOTSTRAP}
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Hasit Bhatt - Observer · Thinker · Builder</title>
+  <title>Hasit Bhatt — Staff Engineer, AI Products & Systems</title>
   <meta name="description" content="Staff Software Engineer at Uber building conversational AI and support automations. Contributor to OrcaRouter Lite, a 1.7k-star open-source LLM router. Author of the novella What Is a Man Fixing?.">
-  <meta property="og:title" content="Hasit Bhatt - Observer · Thinker · Builder">
+  <meta property="og:title" content="Hasit Bhatt — Staff Engineer, AI Products & Systems">
   <meta property="og:description" content="Staff Software Engineer at Uber building conversational AI. Open-source contributor to a 1.7k-star LLM router, and author of a philosophical novella.">
   <meta property="og:url" content="https://hasit.in/">
   <meta property="og:type" content="website">
@@ -36,7 +36,7 @@ portfolioApp.get('/', (c) => {
   <meta property="og:image" content="https://hasit.in/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Hasit Bhatt - Observer · Thinker · Builder">
+  <meta property="og:image:alt" content="Hasit Bhatt — Staff Engineer, AI Products & Systems">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://hasit.in/og.png">
   <link rel="canonical" href="https://hasit.in/">
@@ -52,19 +52,18 @@ portfolioApp.get('/', (c) => {
     <div class="nav-inner">
       <a href="#" class="nav-logo" aria-label="Home">HB</a>
       <div class="nav-links">
-        <a href="#about" class="nav-link">About</a>
-        <a href="#work" class="nav-link">Work</a>
-        <a href="#projects" class="nav-link">Projects</a>
-        <a href="#musings" class="nav-link">Musings</a>
-        <a href="#connect" class="nav-link">Connect</a>
+        <a href="#work" class="nav-link">Experience</a>
+        <a href="#projects" class="nav-link">Selected work</a>
+        <a href="#musings" class="nav-link">Writing</a>
+        <a href="#ecosystem" class="nav-link">Products</a>
+        <a href="#connect" class="nav-link">Contact</a>
         <div class="nav-dropdown">
-          <button class="nav-link nav-dropdown-trigger" aria-expanded="false" aria-haspopup="true">Apps ▾</button>
+           <button class="nav-link nav-dropdown-trigger" aria-expanded="false" aria-haspopup="true">Built by Hasit ▾</button>
           <div class="nav-dropdown-menu" role="menu">
             <a href="${TRX_PUBLIC_ORIGIN}" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">💰</span><span>TRX Faucet</span></a>
             <a href="https://ai.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">🤖</span><span>Hasit AI</span></a>
-            <a href="https://fitness.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">💪</span><span>Fitness</span></a>
+            <a href="https://fitness.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">💪</span><span>Hasit Fitness</span></a>
             <a href="https://quizify.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">⚡</span><span>Quizify</span></a>
-            <a href="https://devcheap.click" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">💰</span><span>DevCheap</span></a>
           </div>
         </div>
         ${renderThemeToggle()}
@@ -81,20 +80,30 @@ portfolioApp.get('/', (c) => {
     <canvas id="particles-canvas"></canvas>
     <div class="hero-monogram" aria-hidden="true">HB</div>
     <div class="hero-content">
+      <p class="tagline" id="tagline"><span class="tagline-word">Staff engineer · AI products · systems at scale</span></p>
       <h1>Hasit Bhatt</h1>
-      <p class="tagline" id="tagline">
-        <span class="tagline-word">Observer</span>
-        <span class="tagline-sep">·</span>
-        <span class="tagline-word">Thinker</span>
-        <span class="tagline-sep">·</span>
-        <span class="tagline-word">Builder</span>
-      </p>
+      <p class="hero-positioning">I build reliable AI products and the systems behind them—from conversational automation to model infrastructure.</p>
       <div class="hero-actions">
-        <a href="books/what-is-a-man-fixing.html" class="btn btn-primary">Read What Is a Man Fixing? →</a>
-        <a href="https://blog.hasit.in" class="btn btn-secondary">Read My Thoughts →</a>
+        <a href="#projects" class="btn btn-primary">Explore selected work →</a>
+        <a href="mailto:hello@hasit.in" class="btn btn-secondary">Get in touch</a>
       </div>
     </div>
   </header>
+
+  <section id="ecosystem" class="ecosystem-section reveal">
+    <div class="container">
+        <div class="section-header" style="text-align: center;">
+        <p class="eyebrow">Independent products</p>
+        <h2>A laboratory for useful ideas.</h2>
+        <p class="section-subtitle" style="margin-left: auto; margin-right: auto;">Alongside my professional work, I build connected products that help people learn, improve, and create. They share a practical design philosophy and infrastructure—not a forced one-size-fits-all workflow.</p>
+      </div>
+      <div class="ecosystem-actions">
+        <a href="https://ai.hasit.in" class="btn btn-primary">Try Hasit AI →</a>
+        <a href="https://fitness.hasit.in" class="btn btn-secondary">Open Hasit Fitness →</a>
+        <a href="https://quizify.hasit.in" class="btn btn-secondary">Try Quizify →</a>
+      </div>
+    </div>
+  </section>
 
   <main id="main">
     <section id="about" class="reveal">
@@ -191,7 +200,7 @@ portfolioApp.get('/', (c) => {
         <div class="projects-grid">
           <div class="project-card" onclick="window.location.href='https://validate-llm.hasit.in'">
             <div class="project-icon" aria-hidden="true">🔑</div>
-            <h3>LLM API Validator</h3>
+            <h3>Hasit LLM Validator</h3>
             <p>Point it at any LLM API - OpenAI-compatible or Anthropic - and it works out which models your key can actually reach, then lets you send a real chat completion and inspect exactly what came back. Your bearer token never leaves your browser.</p>
             <a href="https://validate-llm.hasit.in" class="project-link" onclick="event.stopPropagation()">Try it →</a>
           </div>
@@ -226,24 +235,14 @@ portfolioApp.get('/', (c) => {
 
           <div class="project-card" onclick="window.location.href='https://quizify.hasit.in'">
             <div class="project-icon" aria-hidden="true">⚡</div>
-            <h3>Quizify</h3>
+            <h3>Quizify by Hasit</h3>
             <p>Learn anything from a URL. Paste any article, book, or webpage and get instant interactive AI-generated quizzes - effortless learning from any content.</p>
             <a href="https://quizify.hasit.in" class="project-link" onclick="event.stopPropagation()">Try Quizify →</a>
           </div>
 
-          <div class="project-card" onclick="window.location.href='https://devcheap.click'">
-            <div class="project-icon" aria-hidden="true">💰</div>
-            <h3>DevCheap</h3>
-            <p>Curated developer deals - 179+ verified offers across hosting, APIs, AI, databases, and dev tools. Free credits, trials, and lifetime discounts refreshed weekly.</p>
-            <div style="display: flex; gap: 0.5rem; margin-top: auto;">
-              <a href="https://devcheap.click" class="project-link" onclick="event.stopPropagation()">Browse Deals →</a>
-              <a href="https://github.com/hasitpbhatt/devcheap" class="project-link" onclick="event.stopPropagation()" target="_blank">Contribute on GitHub →</a>
-            </div>
-          </div>
-
           <div class="project-card" onclick="window.location.href='${TRX_PUBLIC_ORIGIN}'">
             <div class="project-icon" aria-hidden="true">💰</div>
-            <h3>TRX Faucet</h3>
+            <h3>Hasit TRX Faucet</h3>
             <p>Free TRX faucet with instant FaucetPay payouts. Memory game verification, referral program, and daily claims.</p>
             <a href="${TRX_PUBLIC_ORIGIN}" class="project-link" onclick="event.stopPropagation()">Claim TRX →</a>
           </div>
@@ -254,8 +253,8 @@ portfolioApp.get('/', (c) => {
     <section id="musings" class="reveal">
       <div class="container-narrow">
         <div class="section-header">
-          <h2>Musings</h2>
-          <p class="section-subtitle">Observations about technology, occasional poetry, and quotes that make me pause.</p>
+          <h2>Writing</h2>
+          <p class="section-subtitle">Technical ideas, reflections, and fiction.</p>
         </div>
         <p class="musings-text">This is my digital commonplace book - where I put down thoughts on software engineering, system design, and the quiet beauty of a well-crafted sentence. Think of it as a slower corner of the internet.</p>
         <a href="https://blog.hasit.in" class="btn btn-primary">Visit My Blog →</a>

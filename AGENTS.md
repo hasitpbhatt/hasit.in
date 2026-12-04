@@ -7,9 +7,9 @@ This document provides guidance for AI agents working on the hasit.in codebase.
 hasit.in is a unified Cloudflare Worker that serves multiple subdomain applications:
 - **trx.hasit.in** / **trx2.hasit.in** - TRX Faucet (crypto faucet with claims, admin, user pages)
 - **ai.hasit.in** - Hasit AI (AI chat interface with shared model pool, models, providers; `freellm.hasit.in` is a 308 alias)
-- **fitness.hasit.in** - Fitness tracker (reverse-proxied to its own Pages project)
+- **fitness.hasit.in** - Fitness tracker mounted directly in the unified Worker
 - **quizify.hasit.in** - Quizify (reverse-proxied to its own Pages project; `quiz.hasit.in` is a 308 alias)
-- **validate-llm.hasit.in**, **interview.hasit.in**, **devcheap.click** - reverse-proxied Pages projects
+- **validate-llm.hasit.in**, **interview.hasit.in** - reverse-proxied Pages projects
 - **auth.hasit.in** - Authentication (Google OAuth, session management)
 - **hasit.in** / **www.hasit.in** - Portfolio (main landing page)
 

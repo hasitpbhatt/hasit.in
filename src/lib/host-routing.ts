@@ -13,7 +13,6 @@ export type AppKey =
   | 'quizify'
   | 'validator'
   | 'interview'
-  | 'devcheap'
   | 'aiapi'
   | 'blog'
   | 'auth';
@@ -34,16 +33,12 @@ const SUBDOMAIN_APPS: Record<string, AppKey> = {
   auth: 'auth',
 };
 
-const EXTERNAL_HOST_APPS: Record<string, AppKey> = {
-  'devcheap.click': 'devcheap',
-};
+const EXTERNAL_HOST_APPS: Record<string, AppKey> = {};
 
 const PAGES_PROXY_APPS: ReadonlySet<AppKey> = new Set([
-  'fitness',
   'quizify',
   'validator',
   'interview',
-  'devcheap',
 ]);
 
 export function isPagesProxyApp(app: AppKey): boolean {
@@ -126,6 +121,7 @@ export function legacyQuizHostRedirect(
 // rewritten to these paths by the Worker so /apps/... is never public.
 const SPA_ASSET_ROOTS: Partial<Record<AppKey, string>> = {
   freellm: '/_spa/freellm/',
+  fitness: '/_spa/fitness/',
 };
 
 export function getSpaAssetRoot(appKey: AppKey): string | null {

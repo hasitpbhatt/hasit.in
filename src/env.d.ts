@@ -19,6 +19,7 @@ export interface Env {
   // Durable Objects
   AUTH_STATE: DurableObjectNamespace;
   RATE_LIMITER: DurableObjectNamespace;
+  fitness_sessions: KVNamespace;
 
   // Secrets (set via wrangler secret put)
   TURNSTILE_SECRET: string;
@@ -51,6 +52,9 @@ export interface Env {
   TURNSTILE_SITE_KEY: string;
   GOOGLE_CLIENT_ID: string;
   GOOGLE_REDIRECT_URI?: string;
-  /** Pages origin used by the fitness reverse proxy. */
-  FITNESS_ORIGIN?: string;
+  FITNESS_DATA_KEY?: string;
+  FREELLM_BASE_URL?: string;
+  FREELLM_VL_MODEL?: string;
+  FREELLM_TEXT_MODEL?: string;
+  FREELLM_FOOD_TEXT_MODEL?: string;
 }

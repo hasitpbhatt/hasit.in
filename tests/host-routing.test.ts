@@ -23,7 +23,6 @@ test('known subdomains map to their app', () => {
   assert.equal(resolveAppKey('validate-llm.hasit.in'), 'validator');
   assert.equal(resolveAppKey('interview.hasit.in'), 'interview');
   assert.equal(resolveAppKey('aiapi.hasit.in'), 'aiapi');
-  assert.equal(resolveAppKey('devcheap.click'), 'devcheap');
   assert.equal(resolveAppKey('blog.hasit.in'), 'blog');
   assert.equal(resolveAppKey('auth.hasit.in'), 'auth');
 });
@@ -56,14 +55,12 @@ test('isLocalHostname recognises loopback only', () => {
   assert.equal(isKnownSubdomain('freellm.hasit.in'), true);
   assert.equal(isKnownSubdomain('unknown.hasit.in'), false);
   assert.equal(isKnownSubdomain('quiz.hasit.in'), true);
-  assert.equal(isKnownSubdomain('devcheap.click'), true);
 });
 
 test('Pages app routes are identified for header and asset handling', () => {
-  assert.equal(isPagesProxyApp('fitness'), true);
+  assert.equal(isPagesProxyApp('fitness'), false);
   assert.equal(isPagesProxyApp('quizify'), true);
   assert.equal(isPagesProxyApp('validator'), true);
-  assert.equal(isPagesProxyApp('devcheap'), true);
   assert.equal(isPagesProxyApp('aiapi'), false);
   assert.equal(isPagesProxyApp('trx'), false);
 });

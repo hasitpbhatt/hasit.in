@@ -2,6 +2,7 @@
 //
 //   GET  /v1/models              the catalog in OpenAI's shape (public)
 //   POST /v1/chat/completions    chat through The Pool, billed 1:1 on tokens
+//   POST /v1/responses           Responses API compatibility adapter
 //
 // Auth: session cookie OR `Authorization: Bearer fl_…` (see routes/apikeys.ts).
 // The wire contract is OpenAI's, so the OpenAI SDKs and every
@@ -12,8 +13,10 @@
 // across provider configs, settle on provider-reported usage (flat rate as
 // the fallback). Bearer tokens are plain credentials; they bill pool credits.
 
-import { Hono } from 'hono'
-import { centralAuthMiddleware, getCentralUser, canAccessCentralUserModel } from '../lib/middleware'
+import { Hono, type Context } from 'hono'
+import { aiGatewayAuthMiddleware, getCentralUser, canAccessCentralUserModel } from '../lib/middleware'
+import { cors } from 'hono/cors'
+import { GATEWAY_CORS_OPTIONS } from '../lib/gateway-cors'
 import { computeSpendable, estimateReserve, placeHold, settleRequest, IMAGE_RESERVE_TOKENS, type Usage } from '../lib/metering'
 import { contentImageCount, contentTextLength, parseOpenAiMessages } from '../lib/openai-messages'
 import { aliasSupportsVision, loadAlias, openCall, recordOutcome } from '../lib/providers'
@@ -22,9 +25,25 @@ import { readJsonBody } from '../lib/request-body'
 import { allowRequest } from '../lib/ratelimit'
 import { EMPTY_COMPLETION_REASON, isBillableCompletion } from '../lib/completion'
 import { tierGatedMessage } from '../lib/tiers'
+import {
+  reserveResponsesIdempotency,
+  responsesBillingRequestId,
+  canRetryResponsesReservationAfterFailure,
+  isResponsesPreSettlementErrorStatus,
+} from '../lib/responses-idempotency'
 import type { Bindings, Variables } from '../lib/types'
+import {
+  parseChatResponseFormat,
+  parseResponsesRequest,
+  toResponseObject,
+  type ChatResponseFormat,
+  type ResponseTextFormat,
+  type ResponsesChatRequest,
+} from '../lib/responses-compat'
 
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
+
+app.use('/v1/*', cors(GATEWAY_CORS_OPTIONS))
 
 // A single shared token fronts every fitness scan, so cap both the caller and
 // the service. The global ceiling protects upstream quotas from a runaway
@@ -154,6 +173,180 @@ app.get('/v1/models', async (c) => {
   })
 })
 
+// OpenAI Responses API compatibility: this first iteration is intentionally
+// synchronous/non-streaming and maps into the same authenticated, metered chat
+// completion path. Unsupported stateful/tools/streaming fields fail explicitly.
+app.post('/v1/responses', aiGatewayAuthMiddleware, async (c) => {
+  const parsedBody = await readJsonBody<unknown>(c.req.raw)
+  if (!parsedBody.ok) {
+    return c.json(openAiBody('invalid_request_error', 'Request body is too large.', 'payload_too_large'), 413)
+  }
+  const parsed = parseResponsesRequest(parsedBody.value)
+  if (!parsed.ok) {
+    return c.json(openAiBody('invalid_request_error', parsed.error, 'invalid_request'), 400)
+  }
+
+  const key = c.req.header('Idempotency-Key')
+  if (key && !/^[\w.-]{1,128}$/.test(key)) {
+    return c.json(openAiBody('invalid_request_error', 'Idempotency-Key must be 1–128 letters, digits, dots, underscores, or hyphens.', 'invalid_idempotency_key'), 400)
+  }
+  const user = getCentralUser(c)
+  const requestHash = key ? await idempotencyDigest(user.id, JSON.stringify(parsed.request)) : null
+  const response = await runResponsesCompletion(c, parsed.request, {
+    instructions: parsed.instructions,
+    textFormat: parsed.textFormat,
+    userId: user.id,
+    idempotencyKey: key ?? null,
+    requestHash,
+  })
+  return response
+})
+
+async function runResponsesCompletion(
+  c: Context<{ Bindings: Bindings; Variables: Variables }>,
+  request: ResponsesChatRequest,
+  options: {
+    instructions: string | null
+    textFormat: ResponseTextFormat | null
+    userId: string
+    idempotencyKey: string | null
+    requestHash: string | null
+  },
+): Promise<Response> {
+  const { idempotencyKey: key, requestHash, userId } = options
+  const cacheKey = key ? await idempotencyDigest(userId, key) : null
+  // The cache row owns the request ID for the lifetime of this idempotency
+  // reservation. Do not derive it from the key: usage events outlive the
+  // 24-hour cache, and a reused/expired key must not collide with old billing.
+  let requestId = ''
+  let pending = false
+  let dispatched = false
+  let safeToRetry = true
+
+  try {
+    if (key && requestHash) {
+      if (!cacheKey) throw new Error('Idempotency key digest is missing')
+      const reserved = await reserveResponsesIdempotency(c.env.DB, {
+        userId,
+        cacheKey,
+        requestHash,
+        createdAt: Date.now(),
+        expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+      })
+      if (reserved.kind === 'conflict') {
+        return c.json(openAiBody('invalid_request_error', 'This Idempotency-Key was already used with a different request.', 'idempotency_conflict'), 409)
+      }
+      if (reserved.kind === 'replay') {
+        return c.json(JSON.parse(reserved.responseJson), 200, {
+          'Cache-Control': 'no-store',
+          'Idempotency-Replayed': 'true',
+        })
+      }
+      if (reserved.kind === 'in_progress') {
+        return c.json(openAiBody('request_in_progress', 'A request with this Idempotency-Key is still in progress.', 'idempotency_in_progress'), 409, { 'Retry-After': '2' })
+      }
+      requestId = reserved.requestId
+      pending = true
+      await c.env.DB.prepare('DELETE FROM freellm_responses_cache WHERE expires_at <= ?')
+        .bind(Date.now()).run().catch(() => {})
+    } else {
+      requestId = newId()
+    }
+
+    dispatched = true
+    safeToRetry = false
+    const chatResponse = await app.request('/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: c.req.header('Authorization') ?? '',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: request.model,
+        messages: request.messages,
+        max_tokens: request.max_tokens,
+        temperature: request.temperature,
+        top_p: request.top_p,
+        stream: false,
+        response_format: request.response_format
+          ? request.response_format.type === 'json_object'
+            ? { type: 'json_object' }
+            : request.response_format
+          : undefined,
+        request_id: requestId,
+      }),
+    }, c.env)
+
+    if (!chatResponse.ok) {
+      // These statuses occur before any billable completion is settled. Keep
+      // uncertain 5xx/409 outcomes reserved: retrying could repeat an already
+      // settled request whose response was lost between settlement and cache.
+      if (isResponsesPreSettlementErrorStatus(chatResponse.status)) {
+        safeToRetry = true
+      } else if (cacheKey) {
+        let settlement: { status: string } | null = null
+        let settlementLookupSucceeded = true
+        try {
+          settlement = await c.env.DB.prepare(
+            'SELECT status FROM freellm_usage_events WHERE request_id = ? AND user_id = ?',
+          ).bind(await responsesBillingRequestId(userId, requestId), userId)
+            .first<{ status: string }>()
+        } catch (error) {
+          settlementLookupSucceeded = false
+          console.error('[v1/responses] settlement lookup failed', requestId, error)
+        }
+        safeToRetry = canRetryResponsesReservationAfterFailure(
+          chatResponse.status,
+          settlement,
+          settlementLookupSucceeded,
+        )
+      }
+      return chatResponse
+    }
+    const completion = await chatResponse.json().catch(() => null) as Record<string, unknown> | null
+    const result = completion && toResponseObject(completion, {
+      instructions: options.instructions,
+      textFormat: options.textFormat,
+      temperature: request.temperature,
+      top_p: request.top_p,
+    })
+    if (!result) {
+      return c.json(openAiBody('server_error', 'The AI gateway returned an invalid completion.', 'invalid_upstream_response'), 502)
+    }
+    if (cacheKey && requestHash) {
+      try {
+        const stored = await c.env.DB.prepare(
+          `UPDATE freellm_responses_cache SET status = 'complete', response_json = ?
+           WHERE user_id = ? AND idempotency_key = ? AND request_hash = ? AND status = 'pending'`,
+        ).bind(JSON.stringify(result), userId, cacheKey, requestHash).run()
+        if ((stored.meta?.changes ?? 0) > 0) pending = false
+        else console.error('[v1/responses] idempotency result was not persisted', requestId)
+      } catch (error) {
+        // The chat request is already settled. Return its answer, but retain
+        // the pending key so a retry cannot dispatch and bill it again.
+        console.error('[v1/responses] idempotency result persistence failed', requestId, error)
+      }
+    }
+    return c.json(result, 200, {
+      'Cache-Control': 'no-store',
+      ...(typeof completion?.freellm === 'object' && completion.freellm !== null
+        ? { 'X-Hasit-Usage': JSON.stringify(completion.freellm) }
+        : {}),
+    })
+  } finally {
+    if (pending && cacheKey && (!dispatched || safeToRetry)) {
+      await c.env.DB.prepare('DELETE FROM freellm_responses_cache WHERE user_id = ? AND idempotency_key = ? AND status = \'pending\'')
+        .bind(userId, cacheKey).run().catch(() => {})
+    }
+  }
+}
+
+async function idempotencyDigest(userId: string, value: string): Promise<string> {
+  const data = new TextEncoder().encode(`${userId}\u0000${value}`)
+  const digest = await crypto.subtle.digest('SHA-256', data)
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
 function parseCapabilities(raw: string | null): string[] {
   if (!raw) return []
   try {
@@ -166,7 +359,7 @@ function parseCapabilities(raw: string | null): string[] {
 
 // ------------------------------------------------------------- chat completions
 
-app.post('/v1/chat/completions', centralAuthMiddleware, async (c) => {
+app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
   const user = getCentralUser(c)
   const perUser = await allowRequest(
     c.env.freellm_sessions,
@@ -203,13 +396,34 @@ app.post('/v1/chat/completions', centralAuthMiddleware, async (c) => {
     temperature?: unknown
     top_p?: unknown
     required_capabilities?: unknown
+    response_format?: unknown
+    stop?: unknown
+    presence_penalty?: unknown
+    frequency_penalty?: unknown
+    n?: unknown
+    request_id?: unknown
   }>(c.req.raw)
   if (!parsed.ok) {
     return c.json(openAiBody('invalid_request_error', 'Request body is too large.', 'payload_too_large'), 413)
   }
   const payload = parsed.value
 
+  if (payload?.stop !== undefined || payload?.presence_penalty !== undefined ||
+      payload?.frequency_penalty !== undefined || (payload?.n !== undefined && payload.n !== 1)) {
+    return c.json(openAiBody('invalid_request_error', 'The request uses unsupported chat-completions options.', 'unsupported_option'), 400)
+  }
+  const responseFormat = payload?.response_format === undefined
+    ? null
+    : parseChatResponseFormat(payload.response_format)
+  if (responseFormat === false) {
+    return c.json(openAiBody('invalid_request_error', 'response_format must be text, json_object, or a named json_schema format.', 'invalid_response_format'), 400)
+  }
+
   const slug = typeof payload?.model === 'string' ? payload.model.trim() : ''
+  const suppliedRequestId = typeof payload?.request_id === 'string' ? payload.request_id : null
+  if (suppliedRequestId !== null && !/^[\w.-]{1,128}$/.test(suppliedRequestId)) {
+    return c.json(openAiBody('invalid_request_error', 'request_id is invalid.', 'invalid_request_id'), 400)
+  }
   const parsedMessages = parseOpenAiMessages(payload?.messages)
   if (!parsedMessages.ok) {
     return c.json(openAiBody('invalid_request_error', parsedMessages.error, 'invalid_messages'), 400)
@@ -232,6 +446,9 @@ app.post('/v1/chat/completions', centralAuthMiddleware, async (c) => {
   }
 
   const stream = payload?.stream === true
+  if (stream && responseFormat) {
+    return c.json(openAiBody('invalid_request_error', 'Structured output is currently supported only for non-streaming requests.', 'unsupported_option'), 400)
+  }
   const includeUsage =
     stream && (payload?.stream_options as { include_usage?: unknown } | undefined)?.include_usage === true
 
@@ -278,9 +495,24 @@ app.post('/v1/chat/completions', centralAuthMiddleware, async (c) => {
     temperature: typeof payload?.temperature === 'number' ? payload.temperature : undefined,
     top_p: typeof payload?.top_p === 'number' ? payload.top_p : undefined,
   }
+  const upstreamResponseFormat: ChatResponseFormat | undefined = responseFormat ?? undefined
 
   // ---- reserve ----
-  const requestId = newId()
+  const requestId = suppliedRequestId
+    ? await responsesBillingRequestId(user.id, suppliedRequestId)
+    : newId()
+  if (suppliedRequestId) {
+    const prior = await c.env.DB.prepare(
+      'SELECT status FROM freellm_usage_events WHERE request_id = ? AND user_id = ?',
+    ).bind(requestId, user.id).first<{ status: string }>()
+    if (prior && prior.status !== 'failed') {
+      return c.json(openAiBody('invalid_request_error', 'This request_id has already been settled.', 'request_already_settled'), 409)
+    }
+    if (prior?.status === 'failed') {
+      await c.env.DB.prepare('DELETE FROM freellm_usage_events WHERE request_id = ? AND user_id = ?')
+        .bind(requestId, user.id).run()
+    }
+  }
   const reserve = estimateReserve(messages, maxTokens)
   const spendable = await computeSpendable(c.env.DB, user.id, user.balance_credits, alias.model.id, requestId)
   // Scoped-only aliases spend this alias's grant balance only — global
@@ -312,6 +544,7 @@ app.post('/v1/chat/completions', centralAuthMiddleware, async (c) => {
   const opened = await openCall(c.env, alias, messages, {
     maxTokens,
     sampling,
+    responseFormat: upstreamResponseFormat,
     requiredCapabilities,
     ...(stream ? {} : { deadlineMs: V1_NON_STREAM_DEADLINE_MS }),
   })

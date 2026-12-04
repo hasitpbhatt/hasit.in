@@ -2,7 +2,7 @@ name = "hasit-in"
 main = "src/index.ts"
 compatibility_date = "2026-05-03"
 
-# One Worker owns every custom hostname except blog.hasit.in.
+# One Worker owns the hasit.in hostnames except blog.hasit.in.
 routes = [
   { pattern = "hasit.in", custom_domain = true },
   { pattern = "www.hasit.in", custom_domain = true },
@@ -17,7 +17,6 @@ routes = [
   { pattern = "interview.hasit.in", custom_domain = true },
   { pattern = "aiapi.hasit.in", custom_domain = true },
   { pattern = "auth.hasit.in", custom_domain = true },
-  { pattern = "devcheap.click", custom_domain = true },
   # blog.hasit.in remains on its independent VPS.
 ]
 
@@ -79,8 +78,15 @@ TURNSTILE_SITE_KEY = "0x4AAAAAAGLkTZr2vBCLFfZJ"
 GOOGLE_CLIENT_ID = "790517677532-hbolt3juspd1pqvenepc8708msss5hag.apps.googleusercontent.com"
 GOOGLE_REDIRECT_URI = "https://auth.hasit.in/callback"
 
-# Fitness and the other Pages-backed apps are reverse-proxied through the Worker.
-FITNESS_ORIGIN = "https://fitness-8lk.pages.dev"
+PUBLIC_ORIGIN = "https://fitness.hasit.in"
+FREELLM_BASE_URL = "https://ai.hasit.in/v1"
+FREELLM_VL_MODEL = "nemotron-3-5-super-vl"
+FREELLM_TEXT_MODEL = "nemotron-3-ultra-550b-a55b"
+FREELLM_FOOD_TEXT_MODEL = "nemotron-3-5-lightning"
+
+[[kv_namespaces]]
+binding = "fitness_sessions"
+id = "7c8d3674dcd64c1c8a9e2b136527b4eb"
 
 # Secrets (set via: wrangler secret put SECRET_NAME)
 # TURNSTILE_SECRET
