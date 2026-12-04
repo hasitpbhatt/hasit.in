@@ -236,14 +236,15 @@ describe('processOneConcept', () => {
     expect(notify).toHaveBeenCalledWith('error', expect.stringContaining('Test Concept'), expect.any(String));
   });
 
-  it('tracks 429 retries and bumps contentModelIndex', async () => {
+  it('tracks 429 retries without leaving the single model tier', async () => {
     mockExecute.mockRejectedValue(new Error('Rate limited'));
 
     const { nodes, edges, generated, persist, notify, rateLimitState } = setup();
     await processOneConcept(nodes, edges, generated, concept, 0, topic, persona, undefined, persist, notify, rateLimitState);
 
     expect(rateLimitState.consecutive429s).toBeGreaterThanOrEqual(1);
-    expect(rateLimitState.contentModelIndex).toBeGreaterThanOrEqual(1);
+    // The shared pool is one model per task, so the cascade index stays at 0.
+    expect(rateLimitState.contentModelIndex).toBe(0);
     expect(rateLimitState.last429At).toBeGreaterThan(0);
   });
 });
