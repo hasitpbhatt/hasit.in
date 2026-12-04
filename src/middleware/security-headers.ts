@@ -1,6 +1,6 @@
 import type { MiddlewareHandler } from 'hono';
 import type { Env } from '../env';
-import { isPagesProxyApp, resolveAppKey } from '../lib/host-routing.ts';
+import { resolveAppKey } from '../lib/host-routing.ts';
 
 type AppEnv = { Bindings: Env };
 
@@ -8,8 +8,7 @@ type AppEnv = { Bindings: Env };
  * Security headers middleware
  * Adds CSP, HSTS, frame-ancestors, Permissions-Policy and other security headers
  *
- * Reverse-proxied apps are skipped because they publish their own CSP and
- * feature policies; this layer would otherwise overwrite them.
+ * The API-only host is skipped because it publishes its own headers.
  */
 export function securityHeadersMiddleware(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
@@ -17,7 +16,7 @@ export function securityHeadersMiddleware(): MiddlewareHandler<AppEnv> {
 
     const hostname = (c.req.header('Host') ?? new URL(c.req.url).hostname).toLowerCase();
     const app = resolveAppKey(hostname);
-    if (isPagesProxyApp(app) || app === 'aiapi') {
+    if (app === 'aiapi') {
       return;
     }
 
@@ -32,8 +31,8 @@ export function securityHeadersMiddleware(): MiddlewareHandler<AppEnv> {
         "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://challenges.cloudflare.com https://fonts.googleapis.com https://fonts.gstatic.com https://ajax.googleapis.com https://files.coinmarketcap.com https://pagead2.googlesyndication.com https://*.googlesyndication.com https://*.doubleclick.net https://www.googletagmanager.com https://www.google-analytics.com https://apis.google.com https://accounts.google.com",
         "style-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://cdnjs.cloudflare.com https://fonts.googleapis.com",
         "font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com data:",
-        "img-src 'self' data: blob: https://raw.githubusercontent.com https://cdnjs.cloudflare.com https://s2.coinmarketcap.com https://files.coinmarketcap.com https://www.google-analytics.com https://pagead2.googlesyndication.com https://*.googlesyndication.com https://*.doubleclick.net https://tpc.googlesyndication.com https://*.googleusercontent.com",
-        "connect-src 'self' https://ai.hasit.in https://freellm.hasit.in https://api.hasit.in https://auth.hasit.in https://3rdparty-apis.coinmarketcap.com https://widgets.coinmarketcap.com https://raw.githubusercontent.com https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com https://generativelanguage.googleapis.com https://*.googleapis.com wss://*.googleapis.com",
+        "img-src 'self' data: blob: https: https://raw.githubusercontent.com https://cdnjs.cloudflare.com https://s2.coinmarketcap.com https://files.coinmarketcap.com https://www.google-analytics.com https://pagead2.googlesyndication.com https://*.googlesyndication.com https://*.doubleclick.net https://tpc.googlesyndication.com https://*.googleusercontent.com",
+        "connect-src 'self' https://ai.hasit.in https://freellm.hasit.in https://api.hasit.in https://auth.hasit.in https://3rdparty-apis.coinmarketcap.com https://widgets.coinmarketcap.com https://raw.githubusercontent.com https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com https://*.googleapis.com wss://*.googleapis.com",
         "frame-src 'self' https://challenges.cloudflare.com https://www.google.com https://accounts.google.com https://www.youtube.com https://tpc.googlesyndication.com https://*.googlesyndication.com https://*.doubleclick.net",
         "frame-ancestors 'none'",
         "base-uri 'self'",

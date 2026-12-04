@@ -90,8 +90,52 @@ function centralizedAuthForApps(allowedApps: (payload: HasitJWTPayload) => boole
 /** Central Hasit AI app routes accept only Hasit AI scoped JWTs. */
 export const centralAuthMiddleware = centralizedAuthForApps((payload) => payload.app === 'freellm')
 
-/** Shared AI gateway accepts either Hasit AI or Study scoped JWTs. */
-export const aiGatewayAuthMiddleware = centralizedAuthForApps((payload) => isGatewayApp(payload.app))
+const INVALID_TOKEN = {
+  error: 'unauthorized',
+  message: 'That API token is not valid. Create one on /developers.',
+} as const
+const SIGN_IN = { error: 'unauthorized', message: 'Sign in to continue.' } as const
+
+/**
+ * Shared AI gateway auth for `/v1/*`.
+ *
+ * Two credentials are accepted, and both resolve to the same `freellm_users`
+ * row, so metering, rate limits and the tier gate cannot tell them apart:
+ *   - `Authorization: Bearer fl_…` — a first-party API token. Every app that
+ *     calls the gateway (Fitness, Quizify, Interview) holds its own, so spend
+ *     is attributed per app instead of pooling on a shared service account.
+ *   - `Authorization: Bearer <Hasit JWT>` — a short-lived token scoped to a
+ *     gateway app (`freellm` or `study`), minted by auth.hasit.in.
+ *
+ * `fl_` tokens were dropped here when the gateway moved to central JWTs, which
+ * silently broke every BYOK caller (Fitness provisions `fl_` tokens and sends
+ * them to this endpoint). The native `/api/*` surface keeps JWT-only auth;
+ * only `/v1` takes API tokens.
+ */
+export const aiGatewayAuthMiddleware = createMiddleware<Env>(async (c, next) => {
+  const auth = c.req.header('Authorization') ?? ''
+  const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : ''
+  if (!bearer) return c.json(SIGN_IN, 401)
+
+  if (bearer.startsWith('fl_')) {
+    const user = await loadUserByApiToken(c.env.DB, bearer)
+    if (!user) return c.json(INVALID_TOKEN, 401)
+    c.set('user', user)
+    return next()
+  }
+
+  const payload = await verifyJWT(bearer, c.env as any)
+  if (!payload || !isGatewayApp(payload.app) || !payload.sub || !payload.email) {
+    return c.json(SIGN_IN, 401)
+  }
+  try {
+    c.set('user', await resolveFreellmUser(c.env.DB, payload, c.env.ADMIN_EMAIL))
+    return next()
+  } catch (error) {
+    console.error('[freellm] gateway auth failed:', error)
+    return c.json(SIGN_IN, 401)
+  }
+})
 
 // Re-export for convenience
 export { centralAuthMiddleware as authMiddleware }
@@ -117,33 +161,6 @@ export const requireCentralAuthAdmin = createMiddleware<Env>(async (c, next) => 
   if (user.role !== 'admin') {
     return c.json({ error: 'forbidden', message: 'Admin access required.' }, 403)
   }
-  await next()
-})
-
-/**
- * 401s unless the request is authenticated by EITHER a session cookie OR an
- * `Authorization: Bearer fl_…` API token. Used by the /v1 OpenAI-compatible
- * surface; the native /api/* surface keeps cookie-only requireAuth.
- */
-export const requireAuthOrToken = createMiddleware<Env>(async (c, next) => {
-  const auth = c.req.header('Authorization') ?? ''
-  const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : ''
-  if (bearer) {
-    if (!bearer.startsWith('fl_')) {
-      return c.json({ error: 'unauthorized', message: 'That API token is not valid. Create one on /developers.' }, 401)
-    }
-    const user = await loadUserByApiToken(c.env.DB, bearer)
-    if (!user) {
-      return c.json({ error: 'unauthorized', message: 'That API token is not valid. Create one on /developers.' }, 401)
-    }
-    c.set('user', user)
-    await next()
-    return
-  }
-  const session = await getSession(c.env.freellm_sessions, c.req.header('cookie'))
-  const user = session ? await loadUser(c.env.DB, session.userId) : null
-  if (!user) return c.json({ error: 'unauthorized', message: 'Sign in to continue.' }, 401)
-  c.set('user', user)
   await next()
 })
 

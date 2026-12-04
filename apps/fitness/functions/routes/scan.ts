@@ -14,6 +14,8 @@
 // a larger text model because no image is sent.
 
 import { Hono } from 'hono'
+import { aiChat, resolveAiModel } from '../../../../src/lib/ai/client'
+import type { Env } from '../../../../src/env'
 import { trackEvent } from '../lib/analytics'
 import { newId } from '../lib/crypto'
 import { canUseAITools } from '../lib/entitlements'
@@ -40,10 +42,6 @@ const SCANS_PER_DAY = 20
 const QUOTA_EXHAUSTED_MESSAGE = `You've used all ${SCANS_PER_DAY} AI estimates for today - try again tomorrow.`
 const AI_TIER_MESSAGE = 'AI food tools are part of Plus. Ask your coach to enable access.'
 const MAX_SCANS_STORED = 30
-const UPSTREAM_TIMEOUT_MS = 60_000
-const DEFAULT_BASE_URL = 'https://ai.hasit.in/v1'
-const DEFAULT_VL_MODEL = 'nemotron-3-5-super-vl'
-const DEFAULT_FOOD_TEXT_MODEL = 'nemotron-3-5-lightning'
 const IMAGE_DATA_URI = /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/
 const DESCRIPTION_FALLBACK_LOW = 0.8
 const DESCRIPTION_FALLBACK_HIGH = 1.2
@@ -316,8 +314,7 @@ type UpstreamError = { ok: false; status: 401 | 402 | 429 | 502 | 503; message: 
 async function callFreellm(
   c: any,
   env: Bindings,
-  model: string,
-  messages: unknown[],
+  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: unknown }>,
   maxTokens: number,
   session: { userId: string },
   userKey?: string | null,
@@ -325,74 +322,57 @@ async function callFreellm(
   if (!userKey) {
     return { ok: false, status: 503, message: 'AI meal estimates are not set up yet.' }
   }
-  const key = userKey
-  const base = (env.FREELLM_BASE_URL ?? DEFAULT_BASE_URL).replace(/\/+$/, '')
 
-  try {
-    const response = await fetch(`${base}/chat/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature: 0.2 }),
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-    })
-    if (!response.ok) {
-      const detail = (await response.text().catch(() => '')).slice(0, 300)
-      console.error('[scan] freellm returned', response.status, model, detail)
-      if (response.status === 402) {
-        return {
-          ok: false,
-          status: 402,
-          code: 'out_of_credits',
-          message: 'Your Hasit AI account is out of credits. Add credits to keep using AI estimates.',
-          purchase_url: 'https://ai.hasit.in/earn',
-        }
-      }
-      if (response.status === 429) {
-        return {
-          ok: false,
-          status: 429,
-          message: 'Meal estimating is busy right now — try again in a minute.',
-        }
-      }
-      if (response.status === 401 || response.status === 403) {
-        // Token may be invalid/expired - clear it so a fresh one is minted
-        await clearFreellmKey(c.env, session.userId)
-        return {
-          ok: false,
-          status: 401,
-          code: 'reauth_required',
-          message: 'Your AI token was refreshed. Please try again.',
-        }
-      }
-      return { ok: false, status: 502, message: 'The model could not process that request. Try again.' }
-    }
-    const data = (await response.json().catch(() => null)) as
-      | { choices?: Array<{ message?: { content?: unknown } }>; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } }
-      | null
-    const content = data?.choices?.[0]?.message?.content
-    if (typeof content !== 'string' || !content.trim()) {
-      // The upstream answered but the body was empty. That is a transient
-      // upstream fault, not a member error - it is worth one retry.
-      return {
-        ok: false,
-        status: 502,
-        code: 'empty_upstream_answer',
-        message: 'The estimate came back empty. Please try that photo again.',
-      }
-    }
-    const usage = data?.usage
-    return {
-      ok: true,
-      content,
-      usage:
-        usage && typeof usage.prompt_tokens === 'number' && typeof usage.completion_tokens === 'number' && typeof usage.total_tokens === 'number'
-          ? { prompt_tokens: usage.prompt_tokens, completion_tokens: usage.completion_tokens, total_tokens: usage.total_tokens }
-          : undefined,
-    }
-  } catch (err) {
-    console.error('[scan] freellm request failed', model, err)
-    return { ok: false, status: 502, message: 'The model did not respond in time. Try again.' }
+  const reply = await aiChat(env as unknown as Env, c.executionCtx, {
+    key: userKey,
+    model: resolveAiModel(env as unknown as Env),
+    messages,
+    maxTokens,
+    temperature: 0.2,
+  })
+  if (reply.ok) {
+    return { ok: true, content: reply.content, usage: reply.usage }
   }
+
+  if (reply.code === 'unauthorized') {
+    // Token may be invalid/expired - clear it so a fresh one is minted
+    await clearFreellmKey(c.env, session.userId)
+    return {
+      ok: false,
+      status: 401,
+      code: 'reauth_required',
+      message: 'Your AI token was refreshed. Please try again.',
+    }
+  }
+  if (reply.code === 'out_of_credits') {
+    return {
+      ok: false,
+      status: 402,
+      code: 'out_of_credits',
+      message: 'Your Hasit AI account is out of credits. Add credits to keep using AI estimates.',
+      purchase_url: 'https://ai.hasit.in/earn',
+    }
+  }
+  if (reply.code === 'rate_limited') {
+    return {
+      ok: false,
+      status: 429,
+      code: 'rate_limited',
+      message: 'Meal estimating is busy right now — try again in a minute.',
+    }
+  }
+  if (reply.code === 'empty_reply') {
+    // The upstream answered but the body was empty. That is a transient
+    // upstream fault, not a member error - it is worth one retry.
+    return {
+      ok: false,
+      status: 502,
+      code: 'empty_upstream_answer',
+      message: 'The estimate came back empty. Please try that photo again.',
+    }
+  }
+  console.error('[scan] freellm request failed', reply.code, reply.message)
+  return { ok: false, status: 502, message: 'The model could not process that request. Try again.' }
 }
 
 /**
@@ -518,8 +498,8 @@ app.post('/api/fitness/scan', async (c) => {
   }
 
   const scanId = newId()
-  const model = c.env.FREELLM_VL_MODEL ?? DEFAULT_VL_MODEL
-  const messages = [
+  const model = resolveAiModel(c.env as unknown as Env)
+  const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: unknown }> = [
     { role: 'system', content: await scanSystemPrompt(c.env, session.userId, SCHEMA_PROMPT) },
     {
       role: 'user',
@@ -533,7 +513,7 @@ app.post('/api/fitness/scan', async (c) => {
     },
   ]
 
-  const upstream = await callFreellm(c, c.env, model, messages, SCAN_MAX_TOKENS, session, memberKey)
+  const upstream = await callFreellm(c, c.env, messages, SCAN_MAX_TOKENS, session, memberKey)
   if (!upstream.ok) {
     await refundScanQuota(c.env, session.userId, date)
     return c.json(
@@ -590,8 +570,8 @@ app.post('/api/fitness/scan/text', async (c) => {
   }
 
   const scanId = newId()
-  const model = c.env.FREELLM_FOOD_TEXT_MODEL ?? DEFAULT_FOOD_TEXT_MODEL
-  const messages = [
+  const model = resolveAiModel(c.env as unknown as Env)
+  const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: unknown }> = [
     {
       role: 'system',
       content: await scanSystemPrompt(c.env, session.userId, `${SCHEMA_PROMPT}\n${TEXT_ONLY_RULES}`),
@@ -602,7 +582,7 @@ app.post('/api/fitness/scan/text', async (c) => {
     },
   ]
 
-  const upstream = await callFreellm(c, c.env, model, messages, TEXT_SCAN_MAX_TOKENS, session, memberKey)
+  const upstream = await callFreellm(c, c.env, messages, TEXT_SCAN_MAX_TOKENS, session, memberKey)
   if (!upstream.ok) {
     await refundScanQuota(c.env, session.userId, date)
     return c.json(
@@ -658,13 +638,13 @@ app.post('/api/fitness/scan/suggest', async (c) => {
     )
   }
 
-  const model = c.env.FREELLM_FOOD_TEXT_MODEL ?? DEFAULT_FOOD_TEXT_MODEL
-  const messages = [
+  const model = resolveAiModel(c.env as unknown as Env)
+  const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: unknown }> = [
     { role: 'system', content: await scanSystemPrompt(c.env, session.userId, FOOD_OPTIONS_PROMPT) },
     { role: 'user', content: `Food query: ${query}\n\nReturn 3-5 options with a typical portion and its nutrition.` },
   ]
 
-  const upstream = await callFreellm(c, c.env, model, messages, SUGGEST_MAX_TOKENS, session, memberKey)
+  const upstream = await callFreellm(c, c.env, messages, SUGGEST_MAX_TOKENS, session, memberKey)
   if (!upstream.ok) {
     await refundScanQuota(c.env, session.userId, date)
     return c.json(
@@ -738,7 +718,7 @@ app.post('/api/fitness/scan/refine', async (c) => {
     )
   }
 
-  const model = c.env.FREELLM_FOOD_TEXT_MODEL ?? DEFAULT_FOOD_TEXT_MODEL
+  const model = resolveAiModel(c.env as unknown as Env)
   const systemPrompt = description
     ? `${SCHEMA_PROMPT}\n${TEXT_REBUILD_RULES}`
     : `${SCHEMA_PROMPT}\nYou are updating an existing estimate: apply the user's correction, keep every item they did not mention unchanged, and recompute totals.`
@@ -749,12 +729,12 @@ app.post('/api/fitness/scan/refine', async (c) => {
     '\nReturn the full updated JSON in the same schema.',
   ].join('')
 
-  const messages = [
+  const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: unknown }> = [
     { role: 'system', content: await scanSystemPrompt(c.env, session.userId, systemPrompt) },
     { role: 'user', content: userPrompt },
   ]
 
-  const upstream = await callFreellm(c, c.env, model, messages, REFINE_MAX_TOKENS, session, memberKey)
+  const upstream = await callFreellm(c, c.env, messages, REFINE_MAX_TOKENS, session, memberKey)
   if (!upstream.ok) {
     await refundScanQuota(c.env, session.userId, date)
     return c.json(

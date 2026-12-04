@@ -8,8 +8,9 @@ hasit.in is a unified Cloudflare Worker that serves multiple subdomain applicati
 - **trx.hasit.in** / **trx2.hasit.in** - TRX Faucet (crypto faucet with claims, admin, user pages)
 - **ai.hasit.in** - Hasit AI (AI chat interface with shared model pool, models, providers; `freellm.hasit.in` is a 308 alias)
 - **fitness.hasit.in** - Fitness tracker mounted directly in the unified Worker
-- **quizify.hasit.in** - Quizify (reverse-proxied to its own Pages project; `quiz.hasit.in` is a 308 alias)
-- **validate-llm.hasit.in**, **interview.hasit.in** - reverse-proxied Pages projects
+- **quizify.hasit.in** - Quizify study notebook (SPA + `/api/chat`, `/api/fetch`, `/api/book-summary`; `quiz.hasit.in` is a 308 alias)
+- **validate-llm.hasit.in** - LLM API validator (static shell + `/api` proxy)
+- **interview.hasit.in** - Interview app (Vite SPA + Worker API)
 - **auth.hasit.in** - Authentication (Google OAuth, session management)
 - **hasit.in** / **www.hasit.in** - Portfolio (main landing page)
 
@@ -31,8 +32,9 @@ hasit.in is a unified Cloudflare Worker that serves multiple subdomain applicati
 ### Apps (src/apps/)
 - `trx/` - TRX Faucet routes (claim, admin, api, user pages)
 - `freellm/` - Hasit AI chat, model pool, and API (legacy internal directory name)
-- `fitness/` - Fitness Pages proxy
-- `pages-proxy.ts` - Reverse proxies for retained Pages projects
+- `fitness/` - Fitness tracker (SPA + Worker API)
+- `quizify/` - Quizify (SPA + chat/fetch/book-summary API)
+- `validator/` - LLM API validator
 - `blog/` - Blog stub (hosted on its own VPS)
 - `portfolio/` - Main landing page
 
@@ -75,7 +77,7 @@ npm run deploy
 
 - Tests are in `tests/*.test.ts`
 - Run with `npm test` (uses Node.js native test runner)
-- Tests cover: host routing, JWT, rate limiting, Pages proxying, security
+- Tests cover: host routing, JWT, rate limiting, the AI gateway, SSRF guard, security
 
 ## Security
 
@@ -117,6 +119,16 @@ npm run deploy
 - `RESEND_API_KEY` - Hasit AI email verification
 
 ## Common Patterns
+
+### AI backend (one implementation)
+
+Every app calls models through `src/lib/ai/client.ts`. The client dispatches
+into `apps/freellm/functions/v1/[[route]].ts` — the exact `v1App` that serves
+`https://ai.hasit.in/v1` — in-process, so auth, rate limiting, metering and the
+provider pool are the same code everywhere. No app may call a provider endpoint
+or hold a provider key; `tests/ai-client-only.test.ts` enforces this. The
+gateway's own `apps/freellm/functions/` provider layer is the only exception.
+
 
 ### Database Queries
 Use the query helpers in `src/lib/db/queries/` for type-safe database access.

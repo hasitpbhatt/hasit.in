@@ -62,28 +62,14 @@ async function copySharedTheme(output) {
   }
 }
 
-async function buildFreeLlm() {
-  const appRoot = path.join(appsRoot, 'freellm');
-  const output = await resetOutput('freellm');
-  await installIfNeeded(appRoot);
-  runNpm(appRoot, ['run', 'typecheck']);
-  runNpm(appRoot, [
-    'exec',
-    '--',
-    'vite',
-    'build',
-    '--base',
-    '/',
-    '--outDir',
-    path.relative(appRoot, output),
-    '--emptyOutDir',
-  ]);
-  await copySharedTheme(output);
-}
-
-async function buildFitness() {
-  const appRoot = path.join(appsRoot, 'fitness');
-  const output = await resetOutput('fitness');
+/**
+ * Every Vite SPA in this repo is built the same way: typecheck with the app's
+ * own tsconfig, then bundle to a staged asset directory. One helper keeps the
+ * output layout, base path and theme copy identical across apps.
+ */
+async function buildSpa(appName) {
+  const appRoot = path.join(appsRoot, appName);
+  const output = await resetOutput(appName);
   await installIfNeeded(appRoot);
   runNpm(appRoot, ['run', 'typecheck']);
   runNpm(appRoot, [
@@ -91,6 +77,32 @@ async function buildFitness() {
     '--outDir', path.relative(appRoot, output), '--emptyOutDir',
   ]);
   await copySharedTheme(output);
+}
+
+async function buildFreeLlm() {
+  await buildSpa('freellm');
+}
+
+async function buildFitness() {
+  await buildSpa('fitness');
+}
+
+async function buildQuizify() {
+  await buildSpa('quizify');
+}
+
+async function buildInterview() {
+  await buildSpa('interview');
+}
+
+/**
+ * The validator is one static document plus the Worker's /api proxy. A
+ * bundler for a single self-contained HTML file would be ceremony; copy it.
+ */
+async function buildValidator() {
+  const appRoot = path.join(appsRoot, 'validator');
+  const output = await resetOutput('validator');
+  await copyFile(path.join(appRoot, 'index.html'), path.join(output, 'index.html'));
 }
 
 function generateSitemap() {
@@ -147,6 +159,9 @@ async function buildApps() {
   await mkdir(outputRoot, { recursive: true });
   await buildFreeLlm();
   await buildFitness();
+  await buildQuizify();
+  await buildInterview();
+  await buildValidator();
 
   // Generate sitemap.xml
   const sitemap = generateSitemap();

@@ -35,16 +35,6 @@ const SUBDOMAIN_APPS: Record<string, AppKey> = {
 
 const EXTERNAL_HOST_APPS: Record<string, AppKey> = {};
 
-const PAGES_PROXY_APPS: ReadonlySet<AppKey> = new Set([
-  'quizify',
-  'validator',
-  'interview',
-]);
-
-export function isPagesProxyApp(app: AppKey): boolean {
-  return PAGES_PROXY_APPS.has(app);
-}
-
 const ROOT_DOMAIN = 'hasit.in';
 
 export const AI_CANONICAL_HOST = 'ai.hasit.in';
@@ -122,6 +112,9 @@ export function legacyQuizHostRedirect(
 const SPA_ASSET_ROOTS: Partial<Record<AppKey, string>> = {
   freellm: '/_spa/freellm/',
   fitness: '/_spa/fitness/',
+  quizify: '/_spa/quizify/',
+  validator: '/_spa/validator/',
+  interview: '/_spa/interview/',
 };
 
 export function getSpaAssetRoot(appKey: AppKey): string | null {

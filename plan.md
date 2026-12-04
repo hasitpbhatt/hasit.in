@@ -1,14 +1,14 @@
 # hasit.in Monorepo - Implementation Plan
 
-> **Status**: The Worker serves the portfolio, TRX, Hasit AI, and auth broker directly; retained Pages apps are reverse-proxied. Production D1 changes, deployment, DNS cutover, and legacy-service decommissioning remain gated.
-> **Target**: Serve the available package applications through one Worker and Assets pipeline. Interview remains a separate Cloudflare Pages Next.js SSR deployment.
-> Only the root `plan.md` is checked into this worktree. Interview's source and locked plan were inspected in its separate Pages repository; its Pages-local D1/password auth remains unchanged, with no planned shared Worker auth bridge. Hasit AI source is imported under `apps/freellm` (legacy internal directory) with its AGPL-3.0 license; its schema history still conflicts with the root migration history and is gated.
+> **Status**: The Worker serves every first-party app directly; no `*.hasit.in` host is backed by Cloudflare Pages. Production D1 changes, deployment, and DNS cutover remain gated.
+> **Target**: Serve the available package applications through one Worker and Assets pipeline, sharing one AI client, auth layer, rate limiter, and build path.
+> Interview now lives in `apps/interview/` (Vite SPA) with its API in `src/apps/interview/`, using the shared D1, ES256 JWT, and PBKDF2 password hashes. Hasit AI source is imported under `apps/freellm` (legacy internal directory) with its AGPL-3.0 license; its schema history still conflicts with the root migration history and is gated.
 
 ---
 
 ## 🎯 Goal
 
-Consolidate retained first-party applications behind one Cloudflare Worker and Assets binding, with one D1 database using app prefixes. Hasit AI is built into the Worker deployment; retained Pages apps continue running at their upstream origins behind the Worker.
+Consolidate retained first-party applications behind one Cloudflare Worker and Assets binding, with one D1 database using app prefixes. Every app, including Interview, runs from this Worker.
 
 ---
 
@@ -56,7 +56,7 @@ hasit.in/
 │   │   │   └── routes/
 │   │   ├── portfolio/                  # Portfolio - complete
 │   │   ├── freellm/                    # Hasit AI API mount and D1-backed state adapter (legacy name)
-│   │   ├── fitness/                    # Fitness Pages proxy
+│   │   ├── fitness/                    # Fitness tracker (SPA + Worker API)
 │   │   └── blog/                       # Stub
 │   ├── lib/
 │   │   ├── auth/                       # JWT, Google OAuth, sessions, auth DO
@@ -137,7 +137,7 @@ Do not run the remote command until the Hasit AI schema conflict is resolved thr
 
 ### Deployment Target: Cloudflare Worker
 
-This project is a **Cloudflare Worker**, not Cloudflare Pages. `wrangler.toml` has `main = "src/index.ts"`, and the Worker owns the D1, Durable Object, route, and asset configuration. Interview remains a separate Cloudflare Pages SSR deployment.
+This project is a **Cloudflare Worker**, not Cloudflare Pages. `wrangler.toml` has `main = "src/index.ts"`, and the Worker owns the D1, Durable Object, route, and asset configuration.
 
 Using `cloudflare/pages-action@v1` would have published the repository root as a static site with no Worker behind it. The deployment must use `wrangler deploy` or `cloudflare/wrangler-action@v3`.
 
@@ -153,11 +153,10 @@ The Worker configuration includes:
 
 ### App Hosting
 
-The Worker serves the portfolio, TRX, Hasit AI, Fitness, and auth broker directly. Quizify,
-validator, and interview retain their current Pages projects as upstream application
-origins, but their `hasit.in` hostnames route through this Worker. Airgap, Finance, and Games
-are retired and no longer bound to this Worker. The
-`aiapi.hasit.in` host is forwarded through a service binding to the existing `api` Worker.
+The Worker serves the portfolio, TRX, Hasit AI, Fitness, Quizify, validator, Interview, and
+the auth broker directly. Airgap, Finance, and Games are retired and no longer bound to this
+Worker. The `aiapi.hasit.in` host is forwarded through a service binding to the existing `api`
+Worker.
 `blog.hasit.in` remains hosted independently and is not included in the Worker routes.
 
 ### Environment-Driven Identifiers
@@ -333,8 +332,9 @@ A deploy must never be able to mutate the D1 schema, so a normal push to `main` 
 | `ai.hasit.in` | Hasit AI SPA; `/api/*` and `/v1/*` use mounted Worker handlers (`freellm.hasit.in` is a 308 alias) |
 | `blog.hasit.in` | `{ "name": "Blog", "status": "coming soon" }` |
 | `quiz.hasit.in` | 308 redirect to `quizify.hasit.in` |
-| `quizify.hasit.in` | Quizify Pages app through the Worker |
-| `validate-llm.hasit.in`, `interview.hasit.in` | Their Pages apps through the Worker |
+| `quizify.hasit.in` | Quizify SPA + Worker `/api` routes |
+| `validate-llm.hasit.in` | Validator shell + Worker `/api` proxy |
+| `interview.hasit.in` | Interview SPA + Worker `/api` routes |
 | `aiapi.hasit.in` | Existing API Worker through service binding |
 | `auth.hasit.in/health` | `{ "status": "ok", "service": "auth" }` |
 
@@ -357,7 +357,7 @@ A deploy must never be able to mutate the D1 schema, so a normal push to `main` 
 
 1. Detach `trx.hasit.in` from the legacy Pages project and verify `blog.hasit.in` route ownership.
 2. Reconcile the legacy root FreeLLM schema with the imported upstream migration chain; inspect the actual D1 schema read-only and prepare a data-preserving migration plan before any D1 changes.
-3. Keep Interview on Pages with its planned Pages-local D1/password auth; add a shared Worker API only if an explicit plan specifies one.
+3. Seed the two Interview users in the shared D1 with `apps/interview/scripts/seed-users.mjs` after migrations.
 4. Configure the required Worker secrets, including Hasit AI's `ENCRYPTION_KEY`, `ADMIN_PASSWORD` on a fresh database, and `FREELLM_API_KEY` (legacy variable name).
 5. Review and apply production D1 migrations only after an explicit production change window.
 6. Perform deployment, DNS cutover, and legacy-service retirement only after explicit approval.

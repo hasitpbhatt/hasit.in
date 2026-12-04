@@ -74,14 +74,25 @@ test('CSP permits the CoinMarketCap TRX price widget', async () => {
   assert.equal(response.headers.get('Cross-Origin-Resource-Policy'), 'same-origin');
 });
 
-test('Pages-backed apps retain their upstream CSP', async () => {
+test('the former Pages host now receives the Worker CSP', async () => {
   const app = new Hono<{ Bindings: Env }>();
   app.use('*', securityHeadersMiddleware());
   app.get('/', (c) => c.text('ok', {
     headers: { 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'self'" },
   }));
 
-  const response = await app.request('https://validate-llm.hasit.in/');
+  const response = await app.request('https://interview.hasit.in/');
+  assert.match(response.headers.get('Content-Security-Policy') ?? '', /frame-ancestors 'none'/);
+});
+
+test('the API host keeps its own security headers', async () => {
+  const app = new Hono<{ Bindings: Env }>();
+  app.use('*', securityHeadersMiddleware());
+  app.get('/', (c) => c.text('ok', {
+    headers: { 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'self'" },
+  }));
+
+  const response = await app.request('https://aiapi.hasit.in/');
   assert.equal(
     response.headers.get('Content-Security-Policy'),
     "default-src 'none'; frame-ancestors 'self'",

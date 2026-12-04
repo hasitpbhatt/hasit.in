@@ -1,0 +1,796 @@
+/* ============================================================
+   Notebook View — CSS Overrides
+   Applied when <body data-notebook="true">
+   ============================================================ */
+
+[data-notebook='true'] {
+  --ink-color: #1a365d; /* deep navy blue ink for light theme */
+  animation: none !important;
+}
+
+[data-theme='dark'][data-notebook='true'],
+[data-theme='dark'] [data-notebook='true'] {
+  --ink-color: #a3c4f3; /* light gel pen blue for dark theme */
+}
+
+/* --- Ruled-line background (like a physical notebook) --- */
+/* Continuous ruled-paper spanning the full scroll area */
+[data-notebook='true'] [class*='scrollArea'] {
+  background-color: #faf8f5 !important;
+  background-image:
+    linear-gradient(
+      90deg,
+      transparent 79px,
+      rgba(239, 68, 68, 0.2) 79px,
+      rgba(239, 68, 68, 0.2) 80px,
+      transparent 80px
+    ),
+    repeating-linear-gradient(
+      transparent,
+      transparent 27px,
+      rgba(84, 87, 232, 0.08) 27px,
+      rgba(84, 87, 232, 0.08) 28px
+    ) !important;
+  background-size:
+    100% 100%,
+    100% 28px;
+}
+
+[data-notebook='true'] [class*='nodeGrid'] {
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 24px 96px 96px 96px !important;
+  gap: 32px !important;
+}
+
+[data-notebook='true'] [class*='conceptColumn'] {
+  padding: 24px 0 0 0;
+}
+
+[data-theme='dark'] [data-notebook='true'] [class*='scrollArea'] {
+  background-color: #12110e !important;
+  background-image:
+    linear-gradient(
+      90deg,
+      transparent 79px,
+      rgba(239, 68, 68, 0.15) 79px,
+      rgba(239, 68, 68, 0.15) 81px,
+      transparent 81px
+    ),
+    repeating-linear-gradient(
+      transparent,
+      transparent 27px,
+      rgba(163, 196, 243, 0.06) 27px,
+      rgba(163, 196, 243, 0.06) 28px
+    ) !important;
+}
+
+/* --- Strip card styling on concept/summary so ruled paper shows through --- */
+[data-notebook='true'] [data-node-type='concept'] [class*='node'],
+[data-notebook='true'] [data-node-type='summary'] [class*='node'] {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  padding: 4px 0 !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  transition: none !important;
+  contain: layout style;
+}
+
+/* Quiz nodes keep a subtle card style in notebook mode */
+[data-notebook='true'] [data-node-type='quiz'] [class*='node'] {
+  background: var(--bg-glass) !important;
+  backdrop-filter: saturate(140%) blur(12px) !important;
+  -webkit-backdrop-filter: saturate(140%) blur(12px) !important;
+  border: 2px dashed rgba(84, 87, 232, 0.4) !important;
+  border-radius: var(--radius-sm) !important;
+  padding: var(--space-4) !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+  box-shadow: var(--shadow-sm) !important;
+}
+
+/* Note nodes keep sticky note styling */
+[data-notebook='true'] [data-node-type='note'] [class*='node'] {
+  background: var(--note-bg) !important;
+  border: none !important;
+  border-radius: var(--radius-sm) !important;
+  box-shadow: var(--note-shadow) !important;
+  padding: var(--space-4) var(--space-5) !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+  color: var(--note-text) !important;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+/* Notebook text should never animate its position when the pointer crosses it. */
+[data-notebook='true'] [class*='pulseHighlight'] {
+  animation: none !important;
+}
+
+[data-notebook='true'] [class*='text'] {
+  font-family: var(--font-canvas), 'Caveat', cursive !important;
+  color: var(--note-text) !important;
+}
+
+/* --- Title / header styling for notebook mode --- */
+[data-notebook='true'] [class*='title'],
+[data-notebook='true'] [class*='header'] {
+  font-family: var(--font-canvas), 'Caveat', cursive !important;
+  font-size: 1.8rem !important;
+  font-weight: 700 !important;
+  color: var(--ink-color) !important;
+  margin-bottom: var(--space-2);
+  line-height: 1.2 !important;
+}
+
+/* --- Explanation / body text --- */
+[data-notebook='true'] [class*='explanation'],
+[data-notebook='true'] [class*='recapItem'] {
+  font-family: Georgia, 'Times New Roman', serif !important;
+  font-size: 1.4rem !important;
+  font-weight: 500 !important;
+  color: var(--ink-color) !important;
+  line-height: 1.7 !important;
+  margin-bottom: var(--space-3);
+}
+
+/* --- Quiz card styling in notebook mode --- */
+[data-notebook='true'] [class*='footer'] {
+  display: flex !important;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  font-size: 1.15rem !important;
+  color: var(--ink-color) !important;
+}
+
+[data-notebook='true'] [class*='footer'] span {
+  font-size: 1.15rem !important;
+  color: var(--ink-color) !important;
+}
+
+[data-notebook='true'] [class*='quizBadge'] {
+  display: inline !important;
+  font-size: 1.1rem !important;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+}
+
+[data-notebook='true'] [class*='badge'] {
+  font-size: 1.1rem !important;
+}
+
+[data-notebook='true'] [class*='playButton'],
+[data-notebook='true'] [class*='quizCount'],
+[data-notebook='true'] [class*='launchBtn'],
+[data-notebook='true'] [class*='results'] {
+  display: none !important;
+}
+
+/* --- Quiz format text styling --- */
+[data-notebook='true'] [class*='format'] {
+  font-family: var(--font-canvas), 'Caveat', cursive !important;
+  font-size: 1.1rem !important;
+  font-weight: 700 !important;
+  color: var(--accent) !important;
+  margin-bottom: var(--space-1);
+}
+
+/* --- Paragraph-aware rendering for typing-revealed prose --- */
+[data-notebook='true'] [class*='explanationPara'] {
+  margin: 0;
+  font-family: Georgia, 'Times New Roman', serif !important;
+  font-size: 1.4rem !important;
+  color: var(--ink-color) !important;
+  line-height: 1.7 !important;
+}
+[data-notebook='true'] [class*='promptPara'] {
+  margin: 0;
+  font-family: var(--font-canvas), 'Caveat', cursive !important;
+  color: var(--ink-color) !important;
+  line-height: 1.6 !important;
+}
+[data-notebook='true'] [class*='explanationPara'] + [class*='explanationPara'],
+[data-notebook='true'] [class*='promptPara'] + [class*='promptPara'] {
+  margin-top: var(--space-3);
+}
+
+/* --- Focus ring for keyboard navigation --- */
+[data-notebook='true'] [tabindex]:focus-visible {
+  outline: 2px solid var(--accent-subtle) !important;
+  outline-offset: -2px;
+}
+
+/* --- Quiz prompt looks like inline text in notebook mode --- */
+[data-notebook='true'] [class*='quizPrompt'],
+[data-notebook='true'] [class*='prompt'] {
+  font-family: var(--font-canvas), 'Caveat', cursive !important;
+  font-size: 1.3rem !important;
+  color: var(--ink-color) !important;
+  font-style: normal !important;
+  padding-left: var(--space-4);
+  border-left: 2px solid var(--accent-subtle);
+  margin-bottom: var(--space-2);
+  line-height: 1.5 !important;
+}
+
+/* --- Make quiz nodes obviously clickable in notebook mode --- */
+[data-notebook='true'] [data-node-type='quiz'] {
+  cursor: pointer !important;
+  pointer-events: all !important;
+}
+
+/* --- Typing cursor animation --- */
+[data-notebook='true'] [data-typing='true']::after {
+  content: '|';
+  animation: notebookBlink 0.6s step-end infinite;
+  color: var(--accent);
+  font-weight: 300;
+  font-size: 1.4rem;
+  margin-left: 1px;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+@keyframes notebookBlink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* --- Notebook branding pill (hidden - toolbar has brand) --- */
+.notebookModePill {
+  display: none;
+}
+
+.notebookControls {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  background: var(--bg-glass);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-md);
+  font-family: var(--font-ui);
+  font-size: var(--fs-small);
+  color: var(--text-primary);
+  transition: opacity var(--dur) var(--ease-out);
+}
+
+.notebookDivider {
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+  margin: 0 var(--space-2);
+}
+
+.notebookControls button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 50%;
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.notebookControls button:hover:not(:disabled) {
+  background: var(--accent-subtle);
+  color: var(--accent);
+  transform: scale(var(--hover-scale));
+}
+
+.notebookControls button:active:not(:disabled) {
+  transform: scale(var(--hover-scale-active));
+}
+
+.notebookControls button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  color: var(--text-tertiary);
+}
+
+.notebookControls .notebookRate {
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-family: var(--font-ui), system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 0 6px;
+  cursor: pointer;
+}
+
+.notebookControls .notebookRate:focus-visible {
+  outline: 2px solid var(--accent-subtle);
+  outline-offset: 1px;
+}
+
+/* --- Notebook table-of-contents overlay (desktop) --- */
+.notebookOutlineOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  background: rgba(0, 0, 0, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.notebookOutlinePanel {
+  width: min(420px, 90vw);
+  max-height: 75vh;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+.notebookOutlineHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--border);
+}
+
+.notebookOutlineTitle {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  font-family: var(--font-ui), system-ui, sans-serif;
+}
+
+.notebookOutlineClose {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: none;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 14px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.notebookOutlineList {
+  overflow-y: auto;
+  padding: var(--space-2) 0;
+}
+
+.notebookOutlineItem {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  width: 100%;
+  padding: var(--space-3) var(--space-5);
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  border-bottom: 1px solid var(--border-hairline);
+  transition: background 0.15s ease;
+}
+
+.notebookOutlineItem:hover {
+  background: var(--bg-subtle);
+}
+
+.notebookOutlineKind {
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 2px;
+  letter-spacing: 0.5px;
+  font-family: var(--font-ui), system-ui, sans-serif;
+}
+
+.notebookOutlineItemTitle {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+  font-family: var(--font-ui), system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.notebookControls .progressLabel {
+  color: var(--text-secondary);
+  white-space: nowrap;
+  min-width: 120px;
+  text-align: center;
+}
+
+/* --- Captions: text alternative for default audio narration --- */
+.notebookCaption {
+  position: fixed;
+  bottom: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(720px, 90vw);
+  z-index: 100;
+  padding: var(--space-3) var(--space-5);
+  background: rgba(0, 0, 0, 0.82);
+  color: #fff;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+  font-family: var(--font-ui), system-ui, sans-serif;
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  text-align: center;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* --- Exclude functional UI elements from handwritten cursive style --- */
+[data-notebook='true'] button,
+[data-notebook='true'] [class*='Btn'],
+[data-notebook='true'] [class*='button'],
+[data-notebook='true'] [class*='Button'],
+[data-notebook='true'] [class*='badge'],
+[data-notebook='true'] [class*='Badge'],
+[data-notebook='true'] [class*='results'],
+[data-notebook='true'] [class*='quizCount'],
+[data-notebook='true'] [class*='quizBadge'],
+[data-notebook='true'] [class*='footer'],
+.notebookControls,
+.notebookControls button,
+.notebookControls span,
+.notebookControls div {
+  font-family:
+    var(--font-ui),
+    -apple-system,
+    BlinkMacSystemFont,
+    system-ui,
+    sans-serif !important;
+}
+/* --- First-open orientation cue --- */
+.notebookOrientation {
+  position: fixed;
+  top: 64px;
+  left: 20px;
+  z-index: 160;
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  max-width: min(420px, calc(100vw - 40px));
+  padding: 16px 18px;
+  border-radius: 18px;
+  border: 1px solid rgba(120, 96, 50, 0.24);
+  background: linear-gradient(180deg, rgba(255, 249, 239, 0.96), rgba(248, 240, 225, 0.92));
+  box-shadow: 0 20px 50px rgba(52, 35, 15, 0.12);
+  color: rgba(72, 47, 15, 0.96);
+  backdrop-filter: blur(10px);
+}
+
+[data-theme='dark'] [data-notebook='true'] .notebookOrientation,
+[data-theme='dark'][data-notebook='true'] .notebookOrientation {
+  border-color: rgba(210, 180, 120, 0.22);
+  background: linear-gradient(180deg, rgba(30, 27, 20, 0.96), rgba(23, 20, 15, 0.92));
+  color: rgba(245, 233, 205, 0.96);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.28);
+}
+
+.notebookOrientationCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.notebookOrientationLabel {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent-strong);
+}
+
+.notebookOrientationText {
+  font-size: 0.94rem;
+  line-height: 1.45;
+  color: inherit;
+}
+
+.notebookOrientationClose {
+  flex: 0 0 auto;
+  border: 1px solid rgba(120, 96, 50, 0.22);
+  border-radius: 999px;
+  padding: 10px 14px;
+  background: rgba(255, 255, 255, 0.7);
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    transform 160ms ease,
+    background 160ms ease,
+    border-color 160ms ease;
+}
+
+[data-theme='dark'] [data-notebook='true'] .notebookOrientationClose,
+[data-theme='dark'][data-notebook='true'] .notebookOrientationClose {
+  border-color: rgba(210, 180, 120, 0.24);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.notebookOrientationClose:hover {
+  transform: translateY(-1px);
+  border-color: rgba(120, 96, 50, 0.34);
+}
+
+.notebookOrientationClose:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* --- Pencil-writing treatment for active notebook text --- */
+[data-notebook='true'] [data-typing='true'] {
+  position: relative;
+  display: inline-block;
+  padding-right: 1.05em;
+}
+
+[data-notebook='true'] [data-typing='true']::before {
+  content: '';
+  position: absolute;
+  right: 0.25em;
+  bottom: 0.1em;
+  width: 0.78em;
+  height: 0.14em;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(165, 122, 44, 0.12), rgba(165, 122, 44, 0.7));
+  transform-origin: right center;
+  transform: rotate(-12deg);
+  animation: notebookPencilDraw 1.05s ease-in-out infinite;
+  pointer-events: none;
+}
+
+[data-notebook='true'] [data-typing='true']::after {
+  content: '';
+  position: absolute;
+  right: -0.03em;
+  bottom: 0.02em;
+  width: 0.38em;
+  height: 0.38em;
+  border-radius: 50% 50% 50% 18%;
+  background: linear-gradient(
+    135deg,
+    rgba(180, 133, 49, 0.98) 0%,
+    rgba(145, 102, 31, 0.98) 70%,
+    rgba(76, 52, 16, 0.98) 100%
+  );
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16);
+  transform: rotate(34deg) translateY(0);
+  transform-origin: center center;
+  animation: notebookPencilNip 1.05s ease-in-out infinite;
+  pointer-events: none;
+}
+
+[data-theme='dark'] [data-notebook='true'] [data-typing='true']::before,
+[data-theme='dark'][data-notebook='true'] [data-typing='true']::before {
+  background: linear-gradient(90deg, rgba(214, 178, 108, 0.08), rgba(214, 178, 108, 0.72));
+}
+
+[data-theme='dark'] [data-notebook='true'] [data-typing='true']::after,
+[data-theme='dark'][data-notebook='true'] [data-typing='true']::after {
+  background: linear-gradient(
+    135deg,
+    rgba(233, 203, 136, 0.98) 0%,
+    rgba(192, 154, 82, 0.98) 70%,
+    rgba(100, 76, 28, 0.98) 100%
+  );
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+@keyframes notebookPencilDraw {
+  0% {
+    transform: rotate(-12deg) translateX(0) scaleX(0.92);
+    opacity: 0.36;
+  }
+
+  50% {
+    transform: rotate(-7deg) translateX(-0.06em) scaleX(1);
+    opacity: 0.98;
+  }
+
+  100% {
+    transform: rotate(-12deg) translateX(0) scaleX(0.94);
+    opacity: 0.48;
+  }
+}
+
+@keyframes notebookPencilNip {
+  0% {
+    transform: rotate(34deg) translateY(0);
+  }
+
+  50% {
+    transform: rotate(40deg) translateY(-1px);
+  }
+
+  100% {
+    transform: rotate(34deg) translateY(0);
+  }
+}
+
+/* Final polish: keep the graphite feeling soft and avoid distracting motion. */
+[data-notebook='true'] [data-typing='true'] {
+  text-shadow: 0 0 0.02px rgba(84, 58, 18, 0.72);
+}
+
+[data-theme='dark'] [data-notebook='true'] [data-typing='true'] {
+  text-shadow: 0 0 0.02px rgba(238, 214, 160, 0.66);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-notebook='true'] [data-typing='true']::before,
+  [data-notebook='true'] [data-typing='true']::after {
+    animation: none;
+  }
+}
+
+/* --- Learning cue: resume/review prompt (notebook mode) --- */
+.notebookLearningCue {
+  position: fixed;
+  top: 200px;
+  left: 20px;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(420px, calc(100vw - 40px));
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(84, 87, 232, 0.2);
+  background: linear-gradient(180deg, rgba(239, 246, 255, 0.96), rgba(224, 237, 255, 0.92));
+  box-shadow: 0 4px 16px rgba(52, 35, 15, 0.08);
+  color: rgba(30, 45, 80, 0.96);
+  backdrop-filter: blur(10px);
+  animation: learningCueSlideIn 0.35s var(--ease-out);
+}
+
+[data-theme='dark'] .notebookLearningCue,
+[data-theme='dark'] [data-notebook='true'] .notebookLearningCue {
+  border-color: rgba(130, 140, 240, 0.22);
+  background: linear-gradient(180deg, rgba(20, 28, 50, 0.96), rgba(15, 22, 42, 0.92));
+  color: rgba(210, 218, 255, 0.96);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+}
+
+@keyframes learningCueSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.notebookLearningCueCopy {
+  flex: 1;
+  min-width: 0;
+}
+
+.notebookLearningCueText {
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: inherit;
+  display: block;
+}
+
+.notebookLearningCueAction {
+  flex: 0 0 auto;
+  border: 1px solid rgba(84, 87, 232, 0.3);
+  border-radius: 999px;
+  padding: 8px 16px;
+  background: rgba(84, 87, 232, 0.08);
+  color: inherit;
+  font-family: var(--font-ui), system-ui, sans-serif;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    transform 160ms ease,
+    background 160ms ease,
+    border-color 160ms ease;
+}
+
+.notebookLearningCueAction:hover {
+  transform: translateY(-1px);
+  background: rgba(84, 87, 232, 0.15);
+  border-color: rgba(84, 87, 232, 0.5);
+}
+
+.notebookLearningCueAction:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.notebookLearningCueClose {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  opacity: 0.5;
+  font-size: 14px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    opacity 160ms ease,
+    background 160ms ease;
+}
+
+.notebookLearningCueClose:hover {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.06);
+}
+
+[data-theme='dark'] .notebookLearningCueClose:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* --- Concept progress indicator (notebook mode) - now part of controls area --- */
+.notebookConceptProgress {
+  font-family: var(--font-ui), system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  color: var(--text-secondary);
+  padding: 0 var(--space-3);
+  white-space: nowrap;
+  border-right: 1px solid var(--border);
+  margin-right: var(--space-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notebookLearningCue {
+    animation: none;
+  }
+  .notebookControls button {
+    transition: none;
+  }
+  .notebookControls button:hover {
+    transform: none;
+  }
+}

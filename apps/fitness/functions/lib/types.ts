@@ -6,10 +6,6 @@ export interface Bindings {
   GOOGLE_CLIENT_ID?: string
   GOOGLE_CLIENT_SECRET?: string
   ADMIN_EMAIL?: string
-  FREELLM_BASE_URL?: string
-  FREELLM_VL_MODEL?: string
-  FREELLM_TEXT_MODEL?: string
-  FREELLM_FOOD_TEXT_MODEL?: string
   FITNESS_DATA_KEY?: string
 }
 

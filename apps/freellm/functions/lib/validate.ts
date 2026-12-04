@@ -1,6 +1,11 @@
 // Input validation for auth + admin surfaces. Returns null when valid,
 // or a human-readable reason (which doubles as the error message).
 
+// The SSRF host classifier is shared with the apps that proxy user URLs
+// (validator, Quizify, Interview); keep one implementation of the blocklist.
+import { isPrivateHost } from '../../../../src/lib/outbound.ts'
+export { isPrivateHost } from '../../../../src/lib/outbound.ts'
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 const USERNAME_RE = /^[a-z0-9_]{3,24}$/
 
@@ -111,67 +116,6 @@ export function assertSafeBaseUrl(rawUrl: string): void {
   if (isPrivateHost(parsed.hostname)) {
     throw new Error('Base URL points at a private or internal address.')
   }
-}
-
-/**
- * True when the host is an IP or hostname in reserved space. Covers IPv4
- * loopback/private/link-local/multicast/reserved ranges, IPv6 loopback,
- * unspecified, unique-local, and link-local, plus well-known internal
- * hostnames and suffixes. This is defense-in-depth on top of the Workers
- * runtime's own metadata/link-local blocks; it does not defeat DNS rebinding
- * of a public name to a private IP (full protection needs a fetch-time check).
- */
-export function isPrivateHost(hostname: string): boolean {
-  const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '')
-  if (host === '') return true
-
-  const exact = new Set(['localhost', 'metadata', 'metadata.google.internal', 'instance-data', 'instance-data.ec2.internal'])
-  if (exact.has(host)) return true
-  if (host.endsWith('.internal') || host.endsWith('.local') || host.endsWith('.localhost')) return true
-
-  // IPv4 literal
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return isPrivateIpv4(host)
-  // IPv6 literal
-  if (host.includes(':')) return isPrivateIpv6(host)
-
-  return false
-}
-
-function isPrivateIpv4(ip: string): boolean {
-  const parts = ip.split('.')
-  let n = 0
-  for (const part of parts) {
-    if (!/^\d{1,3}$/.test(part)) return false
-    const value = Number(part)
-    if (value > 255) return false
-    n = n * 256 + value
-  }
-  return (
-    (n >= 0x00000000 && n <= 0x00ffffff) || // 0.0.0.0/8
-    (n >= 0x0a000000 && n <= 0x0affffff) || // 10.0.0.0/8
-    (n >= 0x64400000 && n <= 0x647fffff) || // 100.64.0.0/10 CGNAT
-    (n >= 0x7f000000 && n <= 0x7fffffff) || // 127.0.0.0/8 loopback
-    (n >= 0xa9fe0000 && n <= 0xa9feffff) || // 169.254.0.0/16 link-local / metadata
-    (n >= 0xac100000 && n <= 0xac1fffff) || // 172.16.0.0/12
-    (n >= 0xc0000000 && n <= 0xc00000ff) || // 192.0.0.0/24
-    (n >= 0xc0000200 && n <= 0xc00002ff) || // 192.0.2.0/24 TEST-NET-1
-    (n >= 0xc0a80000 && n <= 0xc0a8ffff) || // 192.168.0.0/16
-    (n >= 0xc6120000 && n <= 0xc613ffff) || // 198.18.0.0/15 benchmark
-    (n >= 0xc6336400 && n <= 0xc63364ff) || // 198.51.100.0/24 TEST-NET-2
-    (n >= 0xcb007100 && n <= 0xcb0071ff) || // 203.0.113.0/24 TEST-NET-3
-    (n >= 0xe0000000 && n <= 0xefffffff) || // 224.0.0.0/4 multicast
-    (n >= 0xf0000000 && n <= 0xffffffff)    // 240.0.0.0/4 reserved
-  )
-}
-
-function isPrivateIpv6(host: string): boolean {
-  const h = host.toLowerCase()
-  if (h === '::' || h === '::1') return true
-  if (h.startsWith('fc') || h.startsWith('fd')) return true // unique-local fc00::/7
-  if (/^fe[89ab]/.test(h)) return true // link-local fe80::/10
-  const mapped = h.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/)
-  if (mapped) return isPrivateIpv4(mapped[1]) // IPv4-mapped ::ffff:a.b.c.d
-  return false
 }
 
 export function validateUpstreamModel(model: unknown): string | null {

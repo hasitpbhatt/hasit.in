@@ -10,6 +10,8 @@
 // unbounded), but every free-text value is length-capped and stripped of
 // control characters before it can reach a prompt.
 
+import { aiChat, resolveAiModel } from '../../../../src/lib/ai/client'
+import type { Env } from '../../../../src/env'
 import type { Bindings } from './types'
 
 export const KNOWN_DIETS = [
@@ -548,9 +550,6 @@ export async function extractPreferences(
   transcript: string,
   current: Preferences | null,
 ): Promise<ExtractedPreferences | null> {
-  const base = (env.FREELLM_BASE_URL ?? 'https://ai.hasit.in/v1').replace(/\/+$/, '')
-  const model = env.FREELLM_TEXT_MODEL ?? 'nemotron-3-ultra-550b-a55b'
-
   const currentJson = JSON.stringify({
     diets: current?.diets ?? [],
     allergens: current?.allergens ?? [],
@@ -559,48 +558,35 @@ export async function extractPreferences(
     notes: current?.notes ?? '',
   })
 
-  try {
-    const response = await fetch(`${base}/chat/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userKey}` },
-      body: JSON.stringify({
-        model,
-        max_tokens: 400,
-        temperature: 0,
-        messages: [
-          {
-            role: 'system',
-            content: `${EXTRACTION_PROMPT}\n\nCURRENT PREFERENCES:\n${currentJson}`,
-          },
-          {
-            role: 'user',
-            content: `CONVERSATION:\n${transcript}\n\nReturn the updated preferences as JSON matching ${EXTRACTION_SCHEMA}.`,
-          },
-        ],
-      }),
-      signal: AbortSignal.timeout(30_000),
-    })
-    if (!response.ok) {
-      console.error('[preferences] extraction call failed', response.status)
-      return null
-    }
-    const data = (await response.json().catch(() => null)) as
-      | { choices?: Array<{ message?: { content?: unknown } }> }
-      | null
-    const content = data?.choices?.[0]?.message?.content
-    if (typeof content !== 'string' || !content.trim()) return null
-    const parsed = extractJsonObject(content)
-    if (!parsed) return null
-
-    return {
-      diets: normalizeKnown(parsed.diets, DIET_ALIASES, KNOWN_DIETS),
-      allergens: normalizeKnown(parsed.allergens, ALLERGEN_ALIASES, KNOWN_ALLERGENS),
-      avoid: normalizeFoodList(parsed.avoid),
-      likes: normalizeFoodList(parsed.likes),
-      notes: normalizeNotes(parsed.notes),
-    }
-  } catch (err) {
-    console.error('[preferences] extraction request failed', err)
+  const reply = await aiChat(env as unknown as Env, undefined, {
+    key: userKey,
+    model: resolveAiModel(env as unknown as Env),
+    maxTokens: 400,
+    temperature: 0,
+    timeoutMs: 30_000,
+    messages: [
+      {
+        role: 'system',
+        content: `${EXTRACTION_PROMPT}\n\nCURRENT PREFERENCES:\n${currentJson}`,
+      },
+      {
+        role: 'user',
+        content: `CONVERSATION:\n${transcript}\n\nReturn the updated preferences as JSON matching ${EXTRACTION_SCHEMA}.`,
+      },
+    ],
+  })
+  if (!reply.ok) {
+    console.error('[preferences] extraction call failed', reply.code)
     return null
+  }
+  const parsed = extractJsonObject(reply.content)
+  if (!parsed) return null
+
+  return {
+    diets: normalizeKnown(parsed.diets, DIET_ALIASES, KNOWN_DIETS),
+    allergens: normalizeKnown(parsed.allergens, ALLERGEN_ALIASES, KNOWN_ALLERGENS),
+    avoid: normalizeFoodList(parsed.avoid),
+    likes: normalizeFoodList(parsed.likes),
+    notes: normalizeNotes(parsed.notes),
   }
 }

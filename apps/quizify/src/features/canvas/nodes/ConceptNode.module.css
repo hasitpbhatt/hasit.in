@@ -1,0 +1,216 @@
+.node {
+  background: var(--bg-glass);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border: none;
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  width: 420px;
+  font-family: var(--font-ui);
+  position: relative;
+  box-shadow:
+    var(--shadow-sm),
+    inset 0 0 0 0.5px var(--border-hairline);
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.node:hover {
+  transform: scale(1.01);
+  box-shadow:
+    var(--shadow-md),
+    inset 0 0 0 0.5px var(--border-hairline);
+}
+
+.loading {
+  pointer-events: none;
+}
+
+.locked {
+  opacity: 0.72;
+}
+
+.lockedBadge {
+  margin-left: var(--space-2);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  color: var(--text-tertiary);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-caption);
+  vertical-align: middle;
+}
+
+.loading::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.06) 50%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 2s ease-in-out infinite;
+  border-radius: var(--radius-lg);
+  pointer-events: none;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.entered {
+  animation: contentEnter 0.35s ease-out;
+}
+
+@keyframes contentEnter {
+  from {
+    opacity: 0.7;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.title {
+  font-size: var(--fs-h2);
+  font-weight: var(--fw-title);
+  color: var(--text-primary);
+  margin-bottom: var(--space-3);
+  line-height: var(--lh-tight);
+  letter-spacing: -0.01em;
+}
+
+.explanation {
+  font-size: var(--fs-body);
+  color: var(--text-secondary);
+  line-height: var(--lh-normal);
+  margin-bottom: var(--space-4);
+}
+
+.generationError {
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-sm);
+  background: var(--danger-subtle, rgba(185, 28, 28, 0.08));
+  color: var(--danger);
+  font-size: var(--fs-small);
+  line-height: 1.4;
+}
+
+.explanationPara {
+  margin: 0;
+}
+.explanationPara + .explanationPara {
+  margin-top: var(--space-3);
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.revealHint {
+  color: var(--text-tertiary);
+  font-size: var(--fs-caption);
+  font-style: italic;
+  margin-left: auto;
+}
+
+.quizBadge {
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-caption);
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+  padding: 2px var(--space-3);
+  border-radius: var(--radius-pill);
+}
+
+.streamingBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-caption);
+  color: var(--accent, #4f46e5);
+  background: var(--bg-subtle);
+  padding: 2px var(--space-3);
+  border-radius: var(--radius-pill);
+  animation: pulse 1.5s ease-in-out infinite;
+}
+
+.streamingDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent, #4f46e5);
+  animation: dotPulse 1.5s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}
+
+@keyframes dotPulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.5;
+    transform: scale(0.8);
+  }
+}
+
+.playButton {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: var(--fs-caption);
+  padding: 4px 8px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: all var(--dur-fast) var(--ease-out);
+}
+
+.playButton:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.playButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.spin {
+  animation: spin 1s linear infinite;
+}

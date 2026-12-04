@@ -82,10 +82,14 @@ GOOGLE_CLIENT_ID = "790517677532-hbolt3juspd1pqvenepc8708msss5hag.apps.googleuse
 GOOGLE_REDIRECT_URI = "https://auth.hasit.in/callback"
 
 PUBLIC_ORIGIN = "https://fitness.hasit.in"
-FREELLM_BASE_URL = "https://ai.hasit.in/v1"
-FREELLM_VL_MODEL = "nemotron-3-5-super-vl"
-FREELLM_TEXT_MODEL = "nemotron-3-ultra-550b-a55b"
-FREELLM_FOOD_TEXT_MODEL = "nemotron-3-5-lightning"
+# The one pool alias first-party apps use (src/lib/ai/client.ts). Changing it
+# is a config change, not a code change.
+AI_APP_MODEL = "deepseek-v4-1-flash"
+
+# Validator proxy: comma-separated host allowlist. Empty = any public host
+# (BYOK: the caller brings their own endpoint and token). Private space is
+# always blocked in src/lib/outbound.ts.
+ALLOWED_TARGETS = ""
 
 [[kv_namespaces]]
 binding = "fitness_sessions"
@@ -97,8 +101,9 @@ id = "7c8d3674dcd64c1c8a9e2b136527b4eb"
 # JWT_PRIVATE_KEY (ES256 PEM)
 # JWT_PUBLIC_KEY (ES256 PEM)
 # GOOGLE_CLIENT_SECRET
-# FREELLM_API_KEY (used by freellm and the quiz AI proxy)
+# FREELLM_API_KEY (upstream provider key used by the pool)
 # FREELLM_MODEL (default: gemini-2.5-flash)
 # ENCRYPTION_KEY (FreeLLM key-vault encryption)
 # RESEND_API_KEY (FreeLLM email verification)
 # ADMIN_EMAIL, MAIL_FROM (optional FreeLLM runtime settings)
+# AI_KEY_QUIZIFY, AI_KEY_INTERVIEW (fl_… gateway tokens, one per app)

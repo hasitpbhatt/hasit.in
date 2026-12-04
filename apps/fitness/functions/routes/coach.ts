@@ -4,6 +4,8 @@
 // member's daily coach replies, and failed upstream calls refund it.
 
 import { Hono } from 'hono'
+import { aiChat, resolveAiModel } from '../../../../src/lib/ai/client'
+import type { Env } from '../../../../src/env'
 import { trackEvent } from '../lib/analytics'
 import { canUseAITools } from '../lib/entitlements'
 import { resolveFreellmKey, clearFreellmKey } from '../lib/freellmKey'
@@ -23,10 +25,7 @@ const MAX_HISTORY = 12
 const MAX_USER_CHARS = 2_000
 const MAX_ASSISTANT_CHARS = 4_000
 const MAX_TOTAL_CHARS = 12_000
-const UPSTREAM_TIMEOUT_MS = 60_000
 const MAX_REPLY_CHARS = 4_000
-const DEFAULT_BASE_URL = 'https://ai.hasit.in/v1'
-const DEFAULT_TEXT_MODEL = 'nemotron-3-ultra-550b-a55b'
 
 export const COACH_EXHAUSTED_MESSAGE =
   "You've used all 20 coach messages for today. Try again tomorrow."
@@ -227,88 +226,68 @@ async function loadContext(env: Bindings, userId: string, today: string, timezon
 async function callCoach(
   c: any,
   env: Bindings,
-  messages: Array<{ role: string; content: string }>,
+  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
   session: { userId: string },
   userKey?: string | null,
 ): Promise<UpstreamResult> {
   if (!userKey) return { ok: false, status: 503, error: 'not_configured', message: COACH_UNAVAILABLE_MESSAGE }
-  const key = userKey
-  const base = (env.FREELLM_BASE_URL ?? DEFAULT_BASE_URL).replace(/\/+$/, '')
-  const model = env.FREELLM_TEXT_MODEL ?? DEFAULT_TEXT_MODEL
 
-  try {
-    const response = await fetch(`${base}/chat/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model, messages, max_tokens: 700, temperature: 0.4 }),
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-    })
-    if (!response.ok) {
-      const detail = (await response.text().catch(() => '')).slice(0, 300)
-      console.error('[coach] freellm returned', response.status, model, detail)
-      if (response.status === 402) {
-        return {
-          ok: false,
-          status: 402,
-          error: 'out_of_credits',
-          message: 'Your Hasit AI account is out of credits. Add credits to keep using the coach.',
-          purchase_url: 'https://ai.hasit.in/earn',
-        }
-      }
-      if (response.status === 401 || response.status === 403) {
-        // Token may be invalid/expired - clear it so a fresh one is minted
-        await clearFreellmKey(c.env, session.userId)
-        return {
-          ok: false,
-          status: 401,
-          error: 'reauth_required',
-          message: 'Your AI token was refreshed. Please try again.',
-        }
-      }
-      if (response.status === 429) {
-        return {
-          ok: false,
-          status: 502,
-          error: 'upstream_busy',
-          message: 'The coach is busy right now - try again in a minute.',
-        }
-      }
-      return {
-        ok: false,
-        status: 502,
-        error: 'upstream_error',
-        message: "The coach couldn't answer that. Try again.",
-      }
-    }
-    const data = (await response.json().catch(() => null)) as
-      | { choices?: Array<{ message?: { content?: unknown } }>; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } }
-      | null
-    const content = data?.choices?.[0]?.message?.content
-    if (typeof content !== 'string' || !content.trim()) {
-      return {
-        ok: false,
-        status: 502,
-        error: 'empty_reply',
-        message: 'The coach returned an empty answer. Try again.',
-      }
-    }
-    const usage = data?.usage
+  const reply = await aiChat(env as unknown as Env, c.executionCtx, {
+    key: userKey,
+    model: resolveAiModel(env as unknown as Env),
+    messages,
+    maxTokens: 700,
+    temperature: 0.4,
+  })
+  if (reply.ok) {
     return {
       ok: true,
-      content: content.trim().slice(0, MAX_REPLY_CHARS),
-      usage:
-        usage && typeof usage.prompt_tokens === 'number' && typeof usage.completion_tokens === 'number' && typeof usage.total_tokens === 'number'
-          ? { prompt_tokens: usage.prompt_tokens, completion_tokens: usage.completion_tokens, total_tokens: usage.total_tokens }
-          : undefined,
+      content: reply.content.slice(0, MAX_REPLY_CHARS),
+      usage: reply.usage,
     }
-  } catch (err) {
-    console.error('[coach] freellm request failed', model, err)
+  }
+
+  if (reply.code === 'unauthorized') {
+    // Token may be invalid/expired - clear it so a fresh one is minted
+    await clearFreellmKey(c.env, session.userId)
+    return {
+      ok: false,
+      status: 401,
+      error: 'reauth_required',
+      message: 'Your AI token was refreshed. Please try again.',
+    }
+  }
+  if (reply.code === 'out_of_credits') {
+    return {
+      ok: false,
+      status: 402,
+      error: 'out_of_credits',
+      message: 'Your Hasit AI account is out of credits. Add credits to keep using the coach.',
+      purchase_url: 'https://ai.hasit.in/earn',
+    }
+  }
+  if (reply.code === 'rate_limited') {
     return {
       ok: false,
       status: 502,
-      error: 'upstream_error',
-      message: 'The coach did not respond in time. Try again.',
+      error: 'upstream_busy',
+      message: 'The coach is busy right now - try again in a minute.',
     }
+  }
+  if (reply.code === 'empty_reply') {
+    return {
+      ok: false,
+      status: 502,
+      error: 'empty_reply',
+      message: 'The coach returned an empty answer. Try again.',
+    }
+  }
+  console.error('[coach] freellm request failed', reply.code, reply.message)
+  return {
+    ok: false,
+    status: 502,
+    error: 'upstream_error',
+    message: "The coach couldn't answer that. Try again.",
   }
 }
 
@@ -390,7 +369,10 @@ app.post('/api/fitness/coach', async (c) => {
   ]
     .filter(Boolean)
     .join('\n\n')
-  const messages = [{ role: 'system', content: systemContent }, ...history]
+  const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
+    { role: 'system', content: systemContent },
+    ...history,
+  ]
 
   const result = await callCoach(c, c.env, messages, session, memberKey)
   if (!result.ok) {

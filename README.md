@@ -18,7 +18,7 @@ holding all app data behind per-app table prefixes.
 │    trx2.hasit.in           → 308 to trx.hasit.in              │
 │    ai.hasit.in             → Hasit AI (SPA + Worker API)       │
 │    freellm.hasit.in        → 308 to ai.hasit.in               │
-│    Pages-backed app hosts  → reverse proxy to their Pages app │
+│    interview.hasit.in      → Interview (SPA + Worker API)     │
 │    aiapi.hasit.in          → service binding to API Worker    │
 │    auth.hasit.in           → shared OAuth / JWT broker (API)  │
 ├──────────────────────────────────────────────────────────────┤
@@ -32,9 +32,8 @@ holding all app data behind per-app table prefixes.
 ```
 
 This is a Worker deployment, not a Pages project. It is configured in `wrangler.toml` and
-released with `wrangler deploy`. Pages-backed app code remains in its existing Pages projects,
-but their custom domains enter through this Worker and are reverse-proxied to those origins.
-`blog.hasit.in` is the sole custom-domain exception and remains on its independent VPS.
+released with `wrangler deploy`. Every first-party app is served by this Worker; no
+`*.hasit.in` host is backed by Cloudflare Pages. `blog.hasit.in` remains on its independent VPS.
 
 > **Deploy hazard.** `wrangler deploy` reconciles Worker custom domains and route patterns from
 > the `routes` array. Before transferring a hostname, detach it from its current Pages/Worker
@@ -64,15 +63,16 @@ hasit.in/
 │   │   ├── portfolio/           # hasit.in and www.hasit.in
 │   │   ├── trx/                 # TRX faucet (claim, admin, api, user page, templates)
 │   │   ├── freellm/             # Hasit AI API mount (legacy internal directory)
-│   │   ├── fitness/             # Fitness Pages proxy
-│   │   ├── pages-proxy.ts       # Reverse proxies to retained Pages projects
+│   │   ├── fitness/             # Fitness tracker (SPA + Worker API)
+│   │   ├── quizify/             # Quizify (SPA + chat/fetch/book-summary API)
+│   │   ├── validator/           # LLM API validator (static shell + /api proxy)
+│   │   ├── interview/           # Interview auth, JD import, LLM tasks
 │   │   └── blog/                # Blog stub (JSON only)
 │   ├── lib/
 │   │   ├── auth/                # JWT, Google OAuth, sessions, auth broker routes
 │   │   ├── db/                  # queries.ts (non-TRX), trx-queries.ts
 │   │   ├── host-routing.ts      # Hostname → app key, SPA asset roots
 │   │   ├── trx-host.ts          # Faucet host resolution (trx2 today, trx later)
-│   │   ├── pages-proxy.ts       # Shared request/response forwarding
 │   │   ├── theme.ts             # Theme bootstrap and toggle markup
 │   │   ├── site-config.ts       # GA4, AdSense, Turnstile config
 │   │   ├── ui-components.ts     # Shared page chrome
@@ -113,15 +113,15 @@ hasit.in/
 | `freellm.hasit.in` | Legacy alias | Worker redirects with `308` to `ai.hasit.in` |
 | `fitness.hasit.in` | Fitness | Fitness app mounted directly in the unified Worker |
 | `quiz.hasit.in` | Legacy quiz alias | Worker redirects with `308` to `quizify.hasit.in` |
-| `quizify.hasit.in` | Quizify | Worker reverse proxy → Quizify Pages |
-| `validate-llm.hasit.in` | LLM API Validator | Worker reverse proxy → validator Pages |
-| `interview.hasit.in` | Interview | Worker reverse proxy → interview Pages |
+| `quizify.hasit.in` | Quizify | Worker (SPA in `public/_spa/quizify/` + `/api` routes) |
+| `validate-llm.hasit.in` | LLM API Validator | Worker (static shell + `/api` proxy) |
+| `interview.hasit.in` | Interview | Worker (SPA in `public/_spa/interview/` + `/api` routes) |
 | `aiapi.hasit.in` | API | Worker service binding → existing `api` Worker |
 | `auth.hasit.in` | Auth broker | Worker, **API only** (no browsable UI) |
 | `blog.hasit.in` | Blog | Separate VPS; intentionally not this Worker |
 
 Detach every listed host from its existing Pages/Worker owner before adding Worker bindings.
-Keep the Pages origins available as upstreams. The blog host stays outside this Worker.
+The blog host stays outside this Worker.
 
 ## Hostname-resolution rule
 
@@ -205,13 +205,22 @@ Turnstile plus its own claim session. Hasit AI uses the shared broker for every 
 the verified Google identity to a Hasit AI account. Only admins provision upstream pool keys;
 users spend credits and never supply provider credentials.
 
-## Pages reverse proxy
+## Interview
 
-Pages-backed apps continue to own their application code, cookies, redirects, and SPA fallback.
-The Worker forwards each method, path, query, and body to the matching Pages origin and preserves
-the upstream response headers and status. `securityHeadersMiddleware()` leaves those responses'
-CSP and Permissions-Policy intact. `aiapi.hasit.in` is routed separately through a service
-binding to the existing `api` Worker.
+`interview.hasit.in` is a Vite SPA in `apps/interview/` with its API in
+`src/apps/interview/`. Auth uses PBKDF2 password hashes in the shared D1 and the
+site's ES256 JWT. Sessions, stories and cheatsheets stay in the browser, so the
+same-origin cutover keeps existing data. `aiapi.hasit.in` is routed separately
+through a service binding to the existing `api` Worker.
+
+## One AI backend
+
+All first-party model calls go through `src/lib/ai/client.ts`. The client
+imports `v1App` from `apps/freellm/functions/v1/[[route]].ts` and dispatches to
+it in-process: the same router, auth, rate limit, metering and provider pool
+that `https://ai.hasit.in/v1` serves. Apps hold only an `fl_…` token
+(`AI_KEY_*`) and the pool alias comes from `AI_APP_MODEL`; there are no
+per-app provider clients or provider keys.
 
 ## Configuration
 

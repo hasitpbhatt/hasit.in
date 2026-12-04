@@ -28,9 +28,16 @@ export interface Env {
   FREELLM_API_KEY?: string;
   FREELLM_MODEL?: string;
   FREELLM_SYSTEM_API_KEY?: string;
-  // Deprecated - fallback for apps migrating from Mistral
-  MISTRAL_API_KEY?: string;
-  MISTRAL_MODEL?: string;
+  /** Pool alias every first-party app uses through src/lib/ai/client.ts. */
+  AI_APP_MODEL?: string;
+  /** Per-app `fl_…` gateway tokens (wrangler secret put). Never sent to clients. */
+  AI_KEY_QUIZIFY?: string;
+  AI_KEY_INTERVIEW?: string;
+  /** Validator proxy: comma-separated host allowlist. Empty = any public host. */
+  ALLOWED_TARGETS?: string;
+  DEFAULT_TARGET?: string;
+  /** Exa search key used by Quizify's book-summary fallback. */
+  EXA_API_KEY?: string;
   ENCRYPTION_KEY: string;
   ADMIN_EMAIL?: string;
   MAIL_FROM?: string;
@@ -53,8 +60,4 @@ export interface Env {
   GOOGLE_CLIENT_ID: string;
   GOOGLE_REDIRECT_URI?: string;
   FITNESS_DATA_KEY?: string;
-  FREELLM_BASE_URL?: string;
-  FREELLM_VL_MODEL?: string;
-  FREELLM_TEXT_MODEL?: string;
-  FREELLM_FOOD_TEXT_MODEL?: string;
 }

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.vite/
+*.local
+.DS_Store
+*.tsbuildinfo
+.env
+test-results/
+playwright-report/
+screenshot-canvas.mjs

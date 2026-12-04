@@ -147,7 +147,7 @@ for (const [host, app] of SUBDOMAINS) {
   });
 }
 
-const PAGES_APPS = [
+const SPA_APPS = [
   ['fitness.hasit.in', 'fitness'],
   ['quiz.hasit.in', 'quizify'],
   ['quizify.hasit.in', 'quizify'],
@@ -155,8 +155,8 @@ const PAGES_APPS = [
   ['interview.hasit.in', 'interview'],
 ];
 
-for (const [host, app] of PAGES_APPS) {
-  await check(`GET / on ${host} reaches ${app} Pages app`, async () => {
+for (const [host, app] of SPA_APPS) {
+  await check(`GET / on ${host} serves ${app}`, async () => {
     const { response } = await request('/', host);
     assert(response.status >= 200 && response.status < 400, `status ${response.status}`);
     assert(response.headers.get('x-hasit-app') === app, `app ${response.headers.get('x-hasit-app')}`);

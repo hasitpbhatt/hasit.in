@@ -2,12 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  getSpaAssetRoot,
   isKnownSubdomain,
-  isPagesProxyApp,
   legacyAiHostRedirect,
   legacyQuizHostRedirect,
   legacyTrxHostRedirect,
   resolveAppKey,
+  resolveSpaAssetPaths,
 } from '../src/lib/host-routing.ts';
 
 test('known subdomains map to their app', () => {
@@ -57,12 +58,23 @@ test('isLocalHostname recognises loopback only', () => {
   assert.equal(isKnownSubdomain('quiz.hasit.in'), true);
 });
 
-test('Pages app routes are identified for header and asset handling', () => {
-  assert.equal(isPagesProxyApp('fitness'), false);
-  assert.equal(isPagesProxyApp('quizify'), true);
-  assert.equal(isPagesProxyApp('validator'), true);
-  assert.equal(isPagesProxyApp('aiapi'), false);
-  assert.equal(isPagesProxyApp('trx'), false);
+test('interview is served from its own staged shell', () => {
+  assert.equal(resolveAppKey('interview.hasit.in'), 'interview');
+  assert.equal(getSpaAssetRoot('interview'), '/_spa/interview/');
+  assert.deepEqual(resolveSpaAssetPaths('interview', '/prep/s_1'), ['/_spa/interview/index.html']);
+  assert.deepEqual(resolveSpaAssetPaths('interview', '/assets/app.js'), ['/_spa/interview/assets/app.js']);
+});
+
+test('quizify is served from its own staged shell', () => {
+  assert.equal(getSpaAssetRoot('quizify'), '/_spa/quizify/');
+  assert.deepEqual(resolveSpaAssetPaths('quizify', '/'), ['/_spa/quizify/index.html']);
+  assert.deepEqual(resolveSpaAssetPaths('quizify', '/assets/app.js'), ['/_spa/quizify/assets/app.js']);
+});
+
+test('validator is served from its own staged shell', () => {
+  assert.equal(getSpaAssetRoot('validator'), '/_spa/validator/');
+  assert.deepEqual(resolveSpaAssetPaths('validator', '/'), ['/_spa/validator/index.html']);
+  assert.deepEqual(resolveSpaAssetPaths('validator', '/assets/app.js'), ['/_spa/validator/assets/app.js']);
 });
 
 test('legacy freellm host redirects to canonical AI host in production', () => {
