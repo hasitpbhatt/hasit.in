@@ -6,7 +6,10 @@ compatibility_date = "2026-05-03"
 routes = [
   { pattern = "hasit.in", custom_domain = true },
   { pattern = "www.hasit.in", custom_domain = true },
-  { pattern = "trx.hasit.in/*", zone_name = "hasit.in" },
+  # trx.hasit.in must stay a custom domain. As a zone route it has no
+  # Cloudflare-managed DNS record, and switching it to a route deletes the
+  # record, leaving the hostname NXDOMAIN.
+  { pattern = "trx.hasit.in", custom_domain = true },
   { pattern = "trx2.hasit.in", custom_domain = true },
   { pattern = "ai.hasit.in", custom_domain = true },
   { pattern = "freellm.hasit.in", custom_domain = true },
