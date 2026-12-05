@@ -53,10 +53,12 @@ function renderNav(trxOrigin: string): string {
       <div class="nav-dropdown">
         <button class="nav-link nav-dropdown-trigger" aria-expanded="false" aria-haspopup="true">Apps ▾</button>
         <div class="nav-dropdown-menu" role="menu">
-          <a href="${escapeHtml(trxOrigin)}" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">💰</span><span>TRX Faucet</span></a>
           <a href="https://ai.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">🤖</span><span>Hasit AI</span></a>
           <a href="https://fitness.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">💪</span><span>Fitness</span></a>
           <a href="https://quizify.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">⚡</span><span>Quizify</span></a>
+          <a href="https://validate-llm.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">✅</span><span>Validate LLM</span></a>
+          <a href="https://interview.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">🎯</span><span>Interview</span></a>
+          <a href="${escapeHtml(trxOrigin)}" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">💰</span><span>TRX Faucet</span></a>
         </div>
       </div>
       ${renderThemeToggle()}

@@ -42,7 +42,7 @@
     }
   };
 </script>
-<script src="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/lib/common.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/build/highlight.min.js"></script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/styles/github-dark.min.css" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -110,6 +110,37 @@
   textarea { field-sizing: content; }
   #composer { max-height: 12rem; }
   details.debug summary { cursor: pointer; }
+
+  /* Keep the dense desktop toolbar usable on narrow phones. The connection
+     status and file actions remain available from the desktop layout; on a
+     phone the sidebar is the primary configuration surface. */
+  @media (max-width: 640px) {
+    body > header {
+      min-width: 0;
+      gap: 0.5rem;
+    }
+    body > header .brand-lockup {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+    body > header #statusPill,
+    body > header #exportBtn,
+    body > header label[title*="Load"] {
+      display: none;
+    }
+    body > header #newChatBtn {
+      flex: 0 0 auto;
+      padding-inline: 0.55rem;
+      font-size: 0;
+    }
+    body > header #newChatBtn::after {
+      content: "+ New";
+      font-size: 0.75rem;
+    }
+    body > header #themeBtn {
+      flex: 0 0 36px;
+    }
+  }
 </style>
 </head>
 <body class="bg-ink h-screen flex flex-col overflow-hidden">
