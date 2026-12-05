@@ -14,7 +14,7 @@ routes = [
   { pattern = "ai.hasit.in", custom_domain = true },
   { pattern = "freellm.hasit.in", custom_domain = true },
   { pattern = "fitness.hasit.in", custom_domain = true },
-  { pattern = "quiz.hasit.in/*", zone_name = "hasit.in" },
+  { pattern = "quiz.hasit.in", custom_domain = true },
   { pattern = "quizify.hasit.in", custom_domain = true },
   { pattern = "validate-llm.hasit.in", custom_domain = true },
   { pattern = "interview.hasit.in", custom_domain = true },

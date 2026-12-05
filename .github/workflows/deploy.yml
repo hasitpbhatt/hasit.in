@@ -108,6 +108,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       # cloudflare/wrangler-action v3, pinned to a commit (mutable tag avoided)
       - uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd
+        env:
+          WRANGLER_LOG: debug
         with:
           command: deploy
           wranglerVersion: '4.166.0'
