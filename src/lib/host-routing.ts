@@ -13,7 +13,6 @@ export type AppKey =
   | 'quizify'
   | 'validator'
   | 'interview'
-  | 'aiapi'
   | 'blog'
   | 'auth';
 
@@ -28,7 +27,6 @@ const SUBDOMAIN_APPS: Record<string, AppKey> = {
   quizify: 'quizify',
   'validate-llm': 'validator',
   interview: 'interview',
-  aiapi: 'aiapi',
   blog: 'blog',
   auth: 'auth',
 };

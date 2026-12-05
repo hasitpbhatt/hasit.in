@@ -85,20 +85,6 @@ test('the former Pages host now receives the Worker CSP', async () => {
   assert.match(response.headers.get('Content-Security-Policy') ?? '', /frame-ancestors 'none'/);
 });
 
-test('the API host keeps its own security headers', async () => {
-  const app = new Hono<{ Bindings: Env }>();
-  app.use('*', securityHeadersMiddleware());
-  app.get('/', (c) => c.text('ok', {
-    headers: { 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'self'" },
-  }));
-
-  const response = await app.request('https://aiapi.hasit.in/');
-  assert.equal(
-    response.headers.get('Content-Security-Policy'),
-    "default-src 'none'; frame-ancestors 'self'",
-  );
-});
-
 test('a Cloudflare country ban is enforced case-insensitively', () => {
   assert.equal(edgeBanReason(settings, { country: 'CN', asn: 1 }), 'Country banned');
   assert.equal(edgeBanReason(settings, { country: 'RU', asn: 1 }), 'Country banned');

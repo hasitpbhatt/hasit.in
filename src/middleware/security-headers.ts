@@ -1,24 +1,15 @@
 import type { MiddlewareHandler } from 'hono';
 import type { Env } from '../env';
-import { resolveAppKey } from '../lib/host-routing.ts';
 
 type AppEnv = { Bindings: Env };
 
 /**
  * Security headers middleware
  * Adds CSP, HSTS, frame-ancestors, Permissions-Policy and other security headers
- *
- * The API-only host is skipped because it publishes its own headers.
  */
 export function securityHeadersMiddleware(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     await next();
-
-    const hostname = (c.req.header('Host') ?? new URL(c.req.url).hostname).toLowerCase();
-    const app = resolveAppKey(hostname);
-    if (app === 'aiapi') {
-      return;
-    }
 
     const headers = c.res.headers;
 

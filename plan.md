@@ -155,7 +155,6 @@ The Worker configuration includes:
 
 The Worker serves the portfolio, TRX, Hasit AI, Fitness, Quizify, validator, Interview, and
 the auth broker directly. Airgap, Finance, and Games are retired and no longer bound to this
-Worker. The `aiapi.hasit.in` host is forwarded through a service binding to the existing `api`
 Worker.
 `blog.hasit.in` remains hosted independently and is not included in the Worker routes.
 
@@ -300,7 +299,6 @@ A deploy must never be able to mutate the D1 schema, so a normal push to `main` 
 ### Manual Pre-Deployment Checks
 
 - [ ] Detach every non-blog custom domain from its previous Pages/Worker owner before deployment
-- [ ] Confirm the `aiapi.hasit.in` service binding resolves to the existing `api` Worker
 - [ ] Keep `blog.hasit.in` on its current independent host
 - [ ] All required Worker secrets are set
 - [ ] JWT keys are generated and set
@@ -335,7 +333,6 @@ A deploy must never be able to mutate the D1 schema, so a normal push to `main` 
 | `quizify.hasit.in` | Quizify SPA + Worker `/api` routes |
 | `validate-llm.hasit.in` | Validator shell + Worker `/api` proxy |
 | `interview.hasit.in` | Interview SPA + Worker `/api` routes |
-| `aiapi.hasit.in` | Existing API Worker through service binding |
 | `auth.hasit.in/health` | `{ "status": "ok", "service": "auth" }` |
 
 ---

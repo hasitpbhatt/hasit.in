@@ -32,7 +32,6 @@ const APP_ROUTES: Record<string, Hono<AppEnv>> = {
   quizify: quizifyApp,
   validator: validatorApp,
   interview: interviewApp,
-  aiapi: new Hono<AppEnv>().all('*', (c) => c.env.AI_API.fetch(c.req.raw)),
   blog: blogApp,
   auth: authRoutes,
   '': portfolioApp,
@@ -112,7 +111,7 @@ app.all('*', async (c) => {
         : resolveAppKey(effectiveHostname, local);
 
   const pathname = url.pathname;
-  if (isPrivatePath(pathname) && appKey !== 'aiapi') {
+  if (isPrivatePath(pathname)) {
     return c.body(null, 404);
   }
 
@@ -147,7 +146,7 @@ app.all('*', async (c) => {
 
   // If the app returns 404, try serving from static Assets binding
   // (for custom domains where Assets binding isn't automatic).
-  if (response.status === 404 && appKey !== 'aiapi') {
+  if (response.status === 404) {
     const assetResponse = await env.ASSETS.fetch(request);
     if (assetResponse.status !== 404) {
       const responseHeaders = new Headers(assetResponse.headers);
@@ -160,9 +159,7 @@ app.all('*', async (c) => {
     }
   }
 
-  if (appKey !== 'aiapi') {
-    response.headers.set('X-Hasit-App', appKey);
-  }
+  response.headers.set('X-Hasit-App', appKey);
   return response;
 });
 

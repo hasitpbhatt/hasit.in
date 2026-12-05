@@ -50,7 +50,6 @@ const HOST_APPS = {
   'quizify.hasit.in': 'quizify',
   'validate-llm.hasit.in': 'validator',
   'interview.hasit.in': 'interview',
-  'aiapi.hasit.in': 'aiapi',
   'blog.hasit.in': 'blog',
   'auth.hasit.in': 'auth',
 };

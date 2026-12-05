@@ -19,7 +19,6 @@ holding all app data behind per-app table prefixes.
 │    ai.hasit.in             → Hasit AI (SPA + Worker API)       │
 │    freellm.hasit.in        → 308 to ai.hasit.in               │
 │    interview.hasit.in      → Interview (SPA + Worker API)     │
-│    aiapi.hasit.in          → service binding to API Worker    │
 │    auth.hasit.in           → shared OAuth / JWT broker (API)  │
 ├──────────────────────────────────────────────────────────────┤
 │  Static assets (public/, public/_spa/) served by ASSETS       │
@@ -116,7 +115,6 @@ hasit.in/
 | `quizify.hasit.in` | Quizify | Worker (SPA in `public/_spa/quizify/` + `/api` routes) |
 | `validate-llm.hasit.in` | LLM API Validator | Worker (static shell + `/api` proxy) |
 | `interview.hasit.in` | Interview | Worker (SPA in `public/_spa/interview/` + `/api` routes) |
-| `aiapi.hasit.in` | API | Worker service binding → existing `api` Worker |
 | `auth.hasit.in` | Auth broker | Worker, **API only** (no browsable UI) |
 | `blog.hasit.in` | Blog | Separate VPS; intentionally not this Worker |
 
@@ -210,8 +208,7 @@ users spend credits and never supply provider credentials.
 `interview.hasit.in` is a Vite SPA in `apps/interview/` with its API in
 `src/apps/interview/`. Auth uses PBKDF2 password hashes in the shared D1 and the
 site's ES256 JWT. Sessions, stories and cheatsheets stay in the browser, so the
-same-origin cutover keeps existing data. `aiapi.hasit.in` is routed separately
-through a service binding to the existing `api` Worker.
+same-origin cutover keeps existing data.
 
 ## One AI backend
 

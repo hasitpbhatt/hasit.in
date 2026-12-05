@@ -18,7 +18,6 @@ routes = [
   { pattern = "quizify.hasit.in", custom_domain = true },
   { pattern = "validate-llm.hasit.in", custom_domain = true },
   { pattern = "interview.hasit.in", custom_domain = true },
-  { pattern = "aiapi.hasit.in", custom_domain = true },
   { pattern = "auth.hasit.in", custom_domain = true },
   # blog.hasit.in remains on its independent VPS.
 ]
@@ -60,10 +59,6 @@ class_name = "AuthState"
 [[durable_objects.bindings]]
 name = "RATE_LIMITER"
 class_name = "RateLimiter"
-
-[[services]]
-binding = "AI_API"
-service = "api"
 
 [[migrations]]
 tag = "v1"

@@ -112,7 +112,6 @@ function generateSitemap() {
   //  - www: duplicate of the canonical root
   //  - trx2 and quiz: temporary hosts that redirect to canonical hosts
   //  - auth: API-only broker, no browsable pages
-  //  - aiapi: API-only service
   //  - /claim and /p: the claim form lives at /, and /p requires a slug
   const SUBDOMAINS = [
     { subdomain: '', paths: ['/'], priority: '1.0' },

@@ -23,7 +23,6 @@ test('known subdomains map to their app', () => {
   assert.equal(resolveAppKey('quizify.hasit.in'), 'quizify');
   assert.equal(resolveAppKey('validate-llm.hasit.in'), 'validator');
   assert.equal(resolveAppKey('interview.hasit.in'), 'interview');
-  assert.equal(resolveAppKey('aiapi.hasit.in'), 'aiapi');
   assert.equal(resolveAppKey('blog.hasit.in'), 'blog');
   assert.equal(resolveAppKey('auth.hasit.in'), 'auth');
 });
