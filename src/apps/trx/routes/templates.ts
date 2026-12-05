@@ -78,6 +78,7 @@ function renderHead(data: ClaimPageData): string {
   <meta name="keywords" content="trx,tron,trx faucet,tron faucet,free trx,crypto faucet,faucet,payments">
   <meta name="description" content="Claim free TRX on our TRON faucet! Get instant payouts, no fees, and enjoy a seamless experience. Withdraw instantly with Faucetpay!">
   <meta name="referrer" content="no-referrer">
+  <link rel="icon" type="image/svg+xml" href="/brand/favicon.svg">
   <link rel="canonical" href="https://${escapeHtml(data.trxHost)}/">
   <meta property="og:title" content="Hasit's Tron (TRX) Faucet">
   <meta property="og:description" content="Claim free TRX on our TRON faucet! Get instant payouts, no fees, and enjoy a seamless experience. Withdraw instantly with Faucetpay!">
@@ -108,7 +109,7 @@ function renderHeader(data: ClaimPageData): string {
   return `<div class="container">
   ${renderAdSlot(data.site, 'ad-header')}
 
-  <h1 class="trx-title text-center"><b>Hasit's Tron (TRX) Faucet</b></h1>
+  <h1 class="trx-title text-center"><a class="brand-lockup trx-brand-lockup" href="https://hasit.in" aria-label="Hasit home"><img src="/brand/mark.svg" alt="" width="28" height="28"><span class="brand-name">Hasit</span><span class="brand-sep" aria-hidden="true">/</span><span class="brand-app">TRX Faucet</span></a></h1>
   <p class="trx-short">Claim free TRX on our TRON faucet! Instant FaucetPay payouts, no fees.</p>
   <p class="text-center text-muted disclaimer">I run this page just for fun, not a paid/unpaid promotion.</p>
 

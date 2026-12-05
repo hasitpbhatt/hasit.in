@@ -190,9 +190,17 @@ export default function Onboarding() {
     <div className="flex min-h-screen flex-col bg-bg">
       <header className="border-b border-line">
         <div className="mx-auto flex min-h-[56px] max-w-2xl items-center justify-between px-4">
-          <p className="text-[13px] text-muted">
-            {t('onboarding.step', { current: stepIndex + 1, total: steps.length })}
-          </p>
+          <div className="flex items-center gap-4">
+            <a href="https://hasit.in" className="brand-lockup" aria-label="Hasit home">
+              <img src="/brand/mark.svg" alt="" width={22} height={22} />
+              <span className="brand-name">Hasit</span>
+              <span className="brand-sep" aria-hidden="true">/</span>
+              <span className="brand-app">Fitness</span>
+            </a>
+            <p className="text-[13px] text-muted">
+              {t('onboarding.step', { current: stepIndex + 1, total: steps.length })}
+            </p>
+          </div>
           <button
             type="button"
             onClick={() => void logout()}

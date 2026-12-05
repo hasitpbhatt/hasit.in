@@ -364,6 +364,12 @@ export function WelcomeModal({
         )}
 
         <header className={styles.hero}>
+          <a className="brand-lockup" href="https://hasit.in" aria-label="Hasit home">
+            <img src="/brand/mark.svg" alt="" width={22} height={22} />
+            <span className="brand-name">Hasit</span>
+            <span className="brand-sep" aria-hidden="true">/</span>
+            <span className="brand-app">Quizify</span>
+          </a>
           <div className={styles.eyebrow}>
             <Sparkles size={14} />
             <span>Quizify · Knowledge that sticks</span>

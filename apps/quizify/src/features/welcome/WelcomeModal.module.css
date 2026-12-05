@@ -52,6 +52,10 @@
   text-align: center;
 }
 
+.hero > :global(.brand-lockup) {
+  margin-bottom: var(--space-4);
+}
+
 .eyebrow {
   display: inline-flex;
   align-items: center;

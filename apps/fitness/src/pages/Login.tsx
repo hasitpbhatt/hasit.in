@@ -27,13 +27,15 @@ export default function Login() {
   return (
     <div className="flex min-h-screen flex-col bg-bg">
       <header className="border-b border-line">
-        <div className="mx-auto flex min-h-[56px] max-w-5xl items-center px-4">
-            <Link
-            to="/"
-            className="tap -ml-2 flex items-center gap-1.5 rounded-lg px-2 text-[13px] text-muted hover:text-content"
-          >
-            <Icon name="chevron-left" size={16} />
-            {t('login.back')}
+        <div className="mx-auto flex min-h-[56px] max-w-5xl items-center justify-between gap-3 px-4">
+          <Link to="/" className="brand-lockup" aria-label="Hasit Fitness home">
+            <img src="/brand/mark.svg" alt="" width={22} height={22} />
+            <span className="brand-name">Hasit</span>
+            <span className="brand-sep" aria-hidden="true">/</span>
+            <span className="brand-app">Fitness</span>
+          </Link>
+          <Link to="/" className="tap flex items-center gap-1.5 rounded-lg px-2 text-[13px] text-muted hover:text-content">
+            <Icon name="chevron-left" size={16} />{t('login.back')}
           </Link>
         </div>
       </header>

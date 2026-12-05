@@ -24,10 +24,12 @@ export default function Landing() {
     <div className="flex min-h-screen flex-col bg-bg">
       <header className="border-b border-line">
         <div className="mx-auto flex min-h-[56px] max-w-5xl items-center justify-between gap-3 px-4">
-          <a href="https://hasit.in" className="flex items-center gap-2 text-[13px] text-muted hover:text-content">
-            <span aria-hidden="true">◈</span> Hasit
+          <a href="https://hasit.in" className="brand-lockup" aria-label="Hasit home">
+            <img src="/brand/mark.svg" alt="" width={22} height={22} />
+            <span className="brand-name">Hasit</span>
+            <span className="brand-sep" aria-hidden="true">/</span>
+            <span className="brand-app">Fitness</span>
           </a>
-          <span className="font-semibold text-content">Hasit Fitness</span>
           <Link to="/login" className="btn-secondary">
             {t('common.signIn')}
           </Link>
