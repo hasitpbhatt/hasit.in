@@ -206,10 +206,11 @@ users spend credits and never supply provider credentials.
 ## Interview
 
 `interview.hasit.in` is a Vite SPA in `apps/interview/` with its API in
-`src/apps/interview/`. Auth is "Continue with Google" through `auth.hasit.in`,
-plus PBKDF2 password hashes in the shared D1 as a backup; both issue the same
-ES256 session cookie. Sessions, stories and cheatsheets stay in the browser, so
-the same-origin cutover keeps existing data.
+`src/apps/interview/`. Auth is "Continue with Google" through `auth.hasit.in`
+(any verified Google account), plus PBKDF2 password hashes in the shared D1 as
+a backup for hasit/monika; both issue the same ES256 session cookie. Sessions,
+stories and cheatsheets stay in the browser, so the same-origin cutover keeps
+existing data.
 
 ## One AI backend
 

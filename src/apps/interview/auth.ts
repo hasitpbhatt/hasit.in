@@ -82,29 +82,24 @@ export function normalizeInterviewUser(value: unknown): InterviewUser | null {
 }
 
 /**
- * Map a verified Google address onto one of the two workspace users.
+ * Derive a stable, display-safe username from a verified Google address.
  *
- * `INTERVIEW_ALLOWED_EMAILS` (comma-separated) narrows the door when set.
- * Either way the address itself must resolve to hasit or monika; strangers
- * who happen to have a Google account are rejected.
+ * Any Google account is welcome (the AI gateway enforces the token/credit
+ * budget). The local part keeps the browser labels readable and does not
+ * control what data the app stores.
  */
-export function interviewUserForEmail(
-  env: Pick<Env, 'INTERVIEW_ALLOWED_EMAILS'>,
-  email: string | undefined,
-): InterviewUser | null {
-  const normalized = String(email ?? '').toLowerCase().trim();
+export function interviewUsernameFromEmail(email: string | undefined): string | null {
+  const normalized = String(email ?? '').trim().toLowerCase();
   if (!normalized.includes('@')) return null;
 
-  const allowlist = (env.INTERVIEW_ALLOWED_EMAILS ?? '')
-    .split(',')
-    .map((entry) => entry.trim().toLowerCase())
-    .filter(Boolean);
-  if (allowlist.length > 0 && !allowlist.includes(normalized)) return null;
+  const local = normalized
+    .split('@')[0]
+    .split('+')[0]
+    .replace(/[^a-z0-9._-]+/g, '.')
+    .replace(/\.{2,}/g, '.')
+    .replace(/^[._-]+|[._-]+$/g, '');
 
-  const local = normalized.split('@')[0].split('+')[0];
-  if (local.includes('monika')) return 'monika';
-  if (local.includes('hasit')) return 'hasit';
-  return null;
+  return local ? local.slice(0, 64) : null;
 }
 
 export async function verifyInterviewPassword(
@@ -121,11 +116,15 @@ export async function verifyInterviewPassword(
   return verifyPasswordHash(password, row.password_hash);
 }
 
-export async function signInterviewSession(env: Env, username: InterviewUser): Promise<string> {
+export async function signInterviewSession(
+  env: Env,
+  username: string,
+  identity: { email?: string; sub?: string } = {},
+): Promise<string> {
   return signJWT(
     {
-      sub: `interview:${username}`,
-      email: `${username}@interview.hasit.in`,
+      sub: identity.sub ? `interview:google:${identity.sub}` : `interview:${username}`,
+      email: identity.email ?? `${username}@interview.hasit.in`,
       name: username,
       picture: '',
       app: 'interview',
@@ -137,10 +136,12 @@ export async function signInterviewSession(env: Env, username: InterviewUser): P
   );
 }
 
+const SESSION_USERNAME = /^[a-z0-9._-]{1,64}$/;
+
 export async function getInterviewSession(
   request: Request,
   env: Env,
-): Promise<{ username: InterviewUser } | null> {
+): Promise<{ username: string } | null> {
   const cookie = request.headers.get('cookie') ?? '';
   const match = cookie
     .split(';')
@@ -151,8 +152,8 @@ export async function getInterviewSession(
   const token = decodeURIComponent(match.slice(INTERVIEW_COOKIE.length + 1));
   const payload = await verifyJWT(token, env);
   if (!payload || payload.app !== 'interview' || payload.scope !== 'interview') return null;
-  const username = normalizeInterviewUser(payload.name);
-  return username ? { username } : null;
+  const username = typeof payload.name === 'string' ? payload.name.trim().toLowerCase() : '';
+  return SESSION_USERNAME.test(username) ? { username } : null;
 }
 
 export function interviewSessionCookie(token: string, environment: string | undefined): string {

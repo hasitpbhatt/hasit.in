@@ -10,7 +10,7 @@ import {
   clearInterviewSessionCookie,
   getInterviewSession,
   interviewSessionCookie,
-  interviewUserForEmail,
+  interviewUsernameFromEmail,
   normalizeInterviewUser,
   signInterviewSession,
   verifyInterviewPassword,
@@ -121,9 +121,10 @@ app.post('/api/auth/logout', (c) =>
 
 /**
  * Google sign-in. The SPA exchanges the auth.hasit.in callback code for an
- * access token, then posts it here. That token proves the Google identity; this
- * route only maps the address onto one of the two workspace users and issues
- * the same local session cookie the password form uses.
+ * access token, then posts it here. That token proves the Google identity;
+ * this route derives a username and issues the same local session cookie the
+ * password form uses. There is no email allowlist — the AI gateway enforces
+ * the token/credit budget on every model call.
  */
 app.post('/api/auth/google', async (c) => {
   const limit = await allow(c, 'login', LOGIN_PER_MINUTE);
@@ -141,10 +142,13 @@ app.post('/api/auth/google', async (c) => {
     return error('Google sign-in expired. Try again.', 401);
   }
 
-  const username = interviewUserForEmail(c.env, payload.email);
-  if (!username) return error('This workspace is limited to its two members.', 403);
+  const username = interviewUsernameFromEmail(payload.email);
+  if (!username) return error('Google did not return an email address.', 403);
 
-  const token = await signInterviewSession(c.env, username);
+  const token = await signInterviewSession(c.env, username, {
+    email: payload.email,
+    sub: payload.sub,
+  });
   return json(
     { ok: true, username },
     200,

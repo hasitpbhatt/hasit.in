@@ -105,7 +105,7 @@ export default function LoginPage() {
     <main className="min-h-screen flex items-center justify-center px-5">
       <div className="w-full max-w-[380px] rise">
         <h1 className="display-md text-center mb-1">Sign in</h1>
-        <p className="caption text-center mb-8" style={{ color: 'var(--secondary)' }}>Private workspace — Hasit &amp; Monika</p>
+        <p className="caption text-center mb-8" style={{ color: 'var(--secondary)' }}>Sign in to your prep workspace</p>
         <div className="glass-card p-8 space-y-4">
           <a
             href={GOOGLE_HREF}

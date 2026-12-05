@@ -1,10 +1,10 @@
 # interview.hasit.in — Plan MD (Locked P0)
 
 ## 1. Goal
-Private Candidate OS for 2 users (hasit, monika) — `Text + JD Link + Browser STT/TTS (auto-play) + Type & Read + Memory + Cheatsheet print` inside the unified `hasit.in` Worker + D1.
+Private Candidate OS with Google sign-in (password accounts for hasit, monika) — `Text + JD Link + Browser STT/TTS (auto-play) + Type & Read + Memory + Cheatsheet print` inside the unified `hasit.in` Worker + D1.
 
 ## 2. Non-Goals (Do NOT Build)
-- No R2, no multi-tenant beyond 2, no payments, no public portfolio, no video, no job board, no analytics. Google sign-in is allowed only for addresses that map to hasit/monika. LLM = the shared `ai.hasit.in/v1` pool. Any addition needs explicit approval.
+- No R2, no payments, no public portfolio, no video, no job board, no analytics. Google sign-in is open to any verified account; the AI gateway enforces the token/credit budget. LLM = the shared `ai.hasit.in/v1` pool. Any addition needs explicit approval.
 
 ## 3. Stack
 - Vite + React + react-router-dom + Tailwind + TS

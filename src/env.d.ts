@@ -34,11 +34,6 @@ export interface Env {
   /** Validator proxy: comma-separated host allowlist. Empty = any public host. */
   ALLOWED_TARGETS?: string;
   DEFAULT_TARGET?: string;
-  /**
-   * Interview Google sign-in allowlist (comma-separated email addresses).
-   * Unset = any Google account whose address maps to the hasit/monika users.
-   */
-  INTERVIEW_ALLOWED_EMAILS?: string;
   /** Exa search key used by Quizify's book-summary fallback. */
   EXA_API_KEY?: string;
   ENCRYPTION_KEY: string;

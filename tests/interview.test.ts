@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 
 import { interviewApp } from '../src/apps/interview/index.ts'
-import { hashPassword, interviewUserForEmail, verifyPasswordHash } from '../src/apps/interview/auth.ts'
+import { hashPassword, interviewUsernameFromEmail, verifyPasswordHash } from '../src/apps/interview/auth.ts'
 import { signJWT } from '../src/lib/auth/jwt.ts'
 import type { Env } from '../src/env.ts'
 
@@ -148,23 +148,14 @@ test('JD fetch requires a session', async () => {
   assert.equal(response.status, 401)
 })
 
-test('Google addresses map onto the two workspace users', () => {
-  const testEnv = env()
-  assert.equal(interviewUserForEmail(testEnv, 'hasit.p.bhatt@gmail.com'), 'hasit')
-  assert.equal(interviewUserForEmail(testEnv, 'Hasit+interview@gmail.com'), 'hasit')
-  assert.equal(interviewUserForEmail(testEnv, 'monika.bhatt@gmail.com'), 'monika')
-  assert.equal(interviewUserForEmail(testEnv, 'stranger@example.com'), null)
-  assert.equal(interviewUserForEmail(testEnv, 'not-an-email'), null)
-})
-
-test('Google allowlist narrows the door when configured', () => {
-  const allowed = env({ INTERVIEW_ALLOWED_EMAILS: 'hasit.p.bhatt@gmail.com, monika.work@gmail.com' })
-  assert.equal(interviewUserForEmail(allowed, 'hasit.p.bhatt@gmail.com'), 'hasit')
-  assert.equal(interviewUserForEmail(allowed, 'monika.work@gmail.com'), 'monika')
-
-  const locked = env({ INTERVIEW_ALLOWED_EMAILS: 'someone.else@gmail.com' })
-  assert.equal(interviewUserForEmail(locked, 'hasit.p.bhatt@gmail.com'), null)
-  assert.equal(interviewUserForEmail(env({ INTERVIEW_ALLOWED_EMAILS: '' }), 'hasit.p.bhatt@gmail.com'), 'hasit')
+test('Google addresses become stable usernames', () => {
+  assert.equal(interviewUsernameFromEmail('hasit.p.bhatt@gmail.com'), 'hasit.p.bhatt')
+  assert.equal(interviewUsernameFromEmail('Hasit+interview@gmail.com'), 'hasit')
+  assert.equal(interviewUsernameFromEmail('monika.bhatt@gmail.com'), 'monika.bhatt')
+  assert.equal(interviewUsernameFromEmail('stranger@example.com'), 'stranger')
+  assert.equal(interviewUsernameFromEmail('..odd--name..@example.com'), 'odd--name')
+  assert.equal(interviewUsernameFromEmail('not-an-email'), null)
+  assert.equal(interviewUsernameFromEmail(undefined), null)
 })
 
 async function googleToken(overrides: Partial<Record<string, unknown>> = {}): Promise<string> {
@@ -197,7 +188,7 @@ test('Google login issues a session accepted by /api/auth/me', async () => {
   const response = await googleCall(token)
   assert.equal(response.status, 200)
   const body = (await response.json()) as { ok: boolean; username: string }
-  assert.deepEqual(body, { ok: true, username: 'hasit' })
+  assert.deepEqual(body, { ok: true, username: 'hasit.p.bhatt' })
 
   const cookie = response.headers.get('set-cookie') ?? ''
   assert.match(cookie, /interview_session=/)
@@ -205,7 +196,13 @@ test('Google login issues a session accepted by /api/auth/me', async () => {
 
   const me = await call('/api/auth/me', { headers: { Cookie: cookie.split(';')[0] } })
   assert.equal(me.status, 200)
-  assert.deepEqual(await me.json(), { ok: true, user: { username: 'hasit' } })
+  assert.deepEqual(await me.json(), { ok: true, user: { username: 'hasit.p.bhatt' } })
+})
+
+test('Google login accepts any verified account', async () => {
+  const response = await googleCall(await googleToken({ email: 'stranger@example.com' }))
+  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), { ok: true, username: 'stranger' })
 })
 
 test('Google login rejects a token minted for another app', async () => {
@@ -214,15 +211,8 @@ test('Google login rejects a token minted for another app', async () => {
   assert.equal(response.status, 401)
 })
 
-test('Google login rejects an unverified address and strangers', async () => {
+test('Google login rejects an unverified address', async () => {
   assert.equal((await googleCall(await googleToken({ email_verified: false }))).status, 401)
-
-  const stranger = await googleCall(await googleToken({ email: 'stranger@example.com' }))
-  assert.equal(stranger.status, 403)
-  assert.deepEqual(await stranger.json(), {
-    ok: false,
-    error: 'This workspace is limited to its two members.',
-  })
 })
 
 test('Google login requires a bearer token', async () => {
