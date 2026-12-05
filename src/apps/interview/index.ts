@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 
 import type { Env } from '../../env.ts';
 import { aiChatJSON, resolveAiModel } from '../../lib/ai/client.ts';
+import { verifyJWT } from '../../lib/auth/jwt.ts';
 import { openPublicUrl, readCapped } from '../../lib/outbound.ts';
 import { limitRequest } from '../../lib/rate-limit.ts';
 import { getClientIP } from '../../lib/validator.ts';
@@ -9,6 +10,7 @@ import {
   clearInterviewSessionCookie,
   getInterviewSession,
   interviewSessionCookie,
+  interviewUserForEmail,
   normalizeInterviewUser,
   signInterviewSession,
   verifyInterviewPassword,
@@ -116,6 +118,39 @@ app.post('/api/auth/login', async (c) => {
 app.post('/api/auth/logout', (c) =>
   json({ ok: true }, 200, { 'Set-Cookie': clearInterviewSessionCookie(c.env.ENVIRONMENT) }),
 );
+
+/**
+ * Google sign-in. The SPA exchanges the auth.hasit.in callback code for an
+ * access token, then posts it here. That token proves the Google identity; this
+ * route only maps the address onto one of the two workspace users and issues
+ * the same local session cookie the password form uses.
+ */
+app.post('/api/auth/google', async (c) => {
+  const limit = await allow(c, 'login', LOGIN_PER_MINUTE);
+  if (!limit.allowed) {
+    return json({ ok: false, error: 'Too many attempts. Try again shortly.' }, 429, {
+      'Retry-After': String(limit.retryAfter),
+    });
+  }
+
+  const header = c.req.header('authorization') ?? '';
+  if (!header.startsWith('Bearer ')) return error('Google sign-in required.', 401);
+
+  const payload = await verifyJWT(header.slice(7), c.env);
+  if (!payload || payload.app !== 'interview' || payload.email_verified !== true) {
+    return error('Google sign-in expired. Try again.', 401);
+  }
+
+  const username = interviewUserForEmail(c.env, payload.email);
+  if (!username) return error('This workspace is limited to its two members.', 403);
+
+  const token = await signInterviewSession(c.env, username);
+  return json(
+    { ok: true, username },
+    200,
+    { 'Set-Cookie': interviewSessionCookie(token, c.env.ENVIRONMENT) },
+  );
+});
 
 app.get('/api/auth/me', async (c) => {
   const session = await getInterviewSession(c.req.raw, c.env);

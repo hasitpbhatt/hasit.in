@@ -58,3 +58,18 @@ test('Study origin is not authorized to use another app auth endpoint', () => {
   assert.equal(isAppOrigin(undefined, 'study'), true);
   assert.equal(isAppOrigin(undefined, 'unregistered-app'), false);
 });
+
+test('Interview is a supported Google auth app with its own origin', () => {
+  assert.equal(isValidApp('interview'), true);
+  assert.equal(ALLOWED_ORIGINS.has('https://interview.hasit.in'), true);
+  assert.equal(isAppOrigin('https://interview.hasit.in', 'interview'), true);
+  assert.equal(isAppOrigin('https://interview.hasit.in', 'freellm'), false);
+  assert.equal(
+    trustedReturnUrl('https://interview.hasit.in/login', 'interview'),
+    'https://interview.hasit.in/login',
+  );
+  assert.equal(
+    trustedReturnUrl('https://evil.example/login', 'interview'),
+    'https://interview.hasit.in',
+  );
+});

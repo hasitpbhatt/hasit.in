@@ -1,4 +1,4 @@
-export const VALID_APPS = ['freellm', 'fitness', 'blog', 'trx', 'quizify', 'study'] as const;
+export const VALID_APPS = ['freellm', 'fitness', 'blog', 'trx', 'quizify', 'study', 'interview'] as const;
 
 export type ValidApp = typeof VALID_APPS[number];
 
@@ -14,6 +14,7 @@ const APP_ORIGINS: Record<ValidApp, readonly string[]> = {
   trx: ['https://trx.hasit.in', 'https://trx2.hasit.in'],
   quizify: ['https://quizify.hasit.in'],
   study: [STUDY_ORIGIN],
+  interview: ['https://interview.hasit.in'],
 };
 
 export function isValidApp(app: string): app is ValidApp {

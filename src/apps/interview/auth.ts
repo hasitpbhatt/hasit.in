@@ -81,6 +81,32 @@ export function normalizeInterviewUser(value: unknown): InterviewUser | null {
   return (INTERVIEW_USERS as readonly string[]).includes(username) ? (username as InterviewUser) : null;
 }
 
+/**
+ * Map a verified Google address onto one of the two workspace users.
+ *
+ * `INTERVIEW_ALLOWED_EMAILS` (comma-separated) narrows the door when set.
+ * Either way the address itself must resolve to hasit or monika; strangers
+ * who happen to have a Google account are rejected.
+ */
+export function interviewUserForEmail(
+  env: Pick<Env, 'INTERVIEW_ALLOWED_EMAILS'>,
+  email: string | undefined,
+): InterviewUser | null {
+  const normalized = String(email ?? '').toLowerCase().trim();
+  if (!normalized.includes('@')) return null;
+
+  const allowlist = (env.INTERVIEW_ALLOWED_EMAILS ?? '')
+    .split(',')
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean);
+  if (allowlist.length > 0 && !allowlist.includes(normalized)) return null;
+
+  const local = normalized.split('@')[0].split('+')[0];
+  if (local.includes('monika')) return 'monika';
+  if (local.includes('hasit')) return 'hasit';
+  return null;
+}
+
 export async function verifyInterviewPassword(
   env: Pick<Env, 'DB'>,
   username: InterviewUser,

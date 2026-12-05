@@ -5,6 +5,7 @@ export const SCOPES = {
   blog: 'openid email profile',
   trx: 'openid email profile',
   study: 'openid email profile',
+  interview: 'openid email profile',
   default: 'openid email profile',
 } as const;
 

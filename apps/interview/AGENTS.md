@@ -8,17 +8,19 @@ Host: `interview.hasit.in`, mounted in the unified Worker (no Pages origin).
 ## Hard Constraints
 - Dev-first testing. No production push without explicit ask.
 - Zero commits or PRs without asking. No auto-commit, no auto-push.
-- Auth: D1 `interview_users` with PBKDF2-SHA256 passwords, ES256 JWT in an
-  httpOnly `interview_session` cookie. `/api/llm` and `/api/jd/fetch` are
-  session-gated.
+- Auth: "Continue with Google" through `auth.hasit.in` (only addresses that map
+  to hasit/monika), plus D1 `interview_users` PBKDF2-SHA256 passwords as a
+  backup. Both mint the same ES256 JWT in an httpOnly `interview_session`
+  cookie. `/api/llm` and `/api/jd/fetch` are session-gated.
 - Storage: D1 stores auth only. Sessions, stories, cheatsheets and debriefs
   stay in the browser (localStorage) so they survive the same-origin cutover.
 - Data isolation: each user's data lives only in their own browser. Nothing is
   shared server-side except the auth row.
 
 ## Non-Goals
-No Google OAuth, no public portfolio, no job board, no payments, no video,
-no analytics, no multi-tenant beyond the two fixed users.
+No public portfolio, no job board, no payments, no video, no analytics,
+no multi-tenant beyond the two fixed users. Google sign-in is allowed only for
+addresses that map to hasit/monika.
 
 ## LLM
 All model work goes through the in-process `ai.hasit.in/v1` gateway using the
