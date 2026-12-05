@@ -145,8 +145,10 @@ app.all('*', async (c) => {
   const response = await subApp.fetch(appRequest, env, c.executionCtx);
 
   // If the app returns 404, try serving from static Assets binding
-  // (for custom domains where Assets binding isn't automatic).
-  if (response.status === 404) {
+  // (for custom domains where Assets binding isn't automatic). Only page
+  // requests may fall through: forwarding an API POST to Assets throws and
+  // turns a real 404 into a 500.
+  if (response.status === 404 && isPageRequest && !isApiPath(pathname)) {
     const assetResponse = await env.ASSETS.fetch(request);
     if (assetResponse.status !== 404) {
       const responseHeaders = new Headers(assetResponse.headers);
