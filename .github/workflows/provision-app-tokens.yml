@@ -1,0 +1,87 @@
+name: Provision app AI tokens
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  provision:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create app tokens, set secrets, align interview schema
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node <<'NODE'
+          const crypto = require('node:crypto');
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          const db = 'ea3f54ed-75e6-4a45-b7b9-d80509efe4e8';
+          const api = 'https://api.cloudflare.com/client/v4';
+          const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+
+          async function cf(path, init = {}) {
+            const res = await fetch(`${api}${path}`, { ...init, headers });
+            const body = await res.json();
+            if (!body.success) throw new Error(`${path}: ${JSON.stringify(body.errors)}`);
+            return body.result;
+          }
+
+          async function d1(sql, params = []) {
+            const result = await cf(`/accounts/${account}/d1/database/${db}/query`, {
+              method: 'POST',
+              body: JSON.stringify({ sql, params }),
+            });
+            return result[0]?.results ?? [];
+          }
+
+          (async () => {
+            const admins = await d1(
+              "SELECT id FROM freellm_users WHERE role = 'admin' ORDER BY created_at ASC LIMIT 1",
+            );
+            const userId = admins[0]?.id;
+            if (!userId) throw new Error('No admin user found for app tokens');
+            console.log(`owner=${userId}`);
+
+            const users = await d1('SELECT COUNT(*) AS n FROM interview_users');
+            if ((users[0]?.n ?? 0) === 0) {
+              await d1('DROP TABLE interview_users');
+              await d1(`CREATE TABLE interview_users (
+                id TEXT PRIMARY KEY,
+                username TEXT UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL,
+                display_name TEXT,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+              )`);
+              console.log('interview_users recreated with created_at');
+            } else {
+              console.log('interview_users has rows; leaving schema untouched');
+            }
+
+            for (const [app, label] of [['quizify', 'quizify-app'], ['interview', 'interview-app']]) {
+              const raw = `fl_${crypto.randomUUID().replace(/-/g, '')}`;
+              const hash = crypto.createHash('sha256').update(raw).digest('hex');
+              const id = crypto.randomUUID();
+              const prefix = `${raw.slice(0, 6)}…${raw.slice(-4)}`;
+              const now = Date.now();
+
+              await d1('DELETE FROM freellm_api_tokens WHERE user_id = ? AND label = ?', [userId, label]);
+              await d1(
+                'INSERT INTO freellm_api_tokens (id, user_id, label, token_prefix, token_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+                [id, userId, label, prefix, hash, now],
+              );
+
+              await cf(`/accounts/${account}/workers/scripts/hasit-in/secrets`, {
+                method: 'PUT',
+                body: JSON.stringify({ name: `AI_KEY_${app.toUpperCase()}`, text: raw, type: 'secret_text' }),
+              });
+              console.log(`${app}: token ${prefix} inserted and secret updated`);
+            }
+          })().catch((error) => {
+            console.error(error);
+            process.exit(1);
+          });
+          NODE
