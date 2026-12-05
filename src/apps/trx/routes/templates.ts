@@ -45,7 +45,7 @@ export interface PayoutRow {
 function renderNav(trxOrigin: string): string {
   return `<nav class="nav" role="navigation" aria-label="Hasit.in Network">
   <div class="nav-inner">
-    <a href="https://hasit.in" class="nav-logo" aria-label="Hasit.in Home">HB</a>
+    <a href="https://hasit.in" class="nav-logo" aria-label="Hasit.in Home"><img src="/brand/mark.svg" alt="" width="24" height="24"></a>
     ${renderAuthorNav(trxOrigin)}
     <div class="nav-links">
       <a href="https://hasit.in" class="nav-link">Home</a>

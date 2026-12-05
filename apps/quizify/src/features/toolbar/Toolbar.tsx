@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import { useSessionStore } from '@/shared/stores/sessionStore';
 import { AccessibleDialog } from '@/lib/components/AccessibleDialog';
 import { ChevronDown, X } from 'lucide-react';
+import { ThemeToggle } from './ThemeToggle';
 import styles from './Toolbar.module.css';
 
 interface ToolbarProps {
@@ -119,19 +120,16 @@ export function Toolbar({
     : undefined;
   return (
     <div className={styles.toolbar}>
-      <span className={styles.brand}>
-        Quizify
-        <a
-          className={styles.byline}
-          href="https://hasit.in"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          by hasit.in
-        </a>
-      </span>
+      <a className="brand-lockup" href="https://hasit.in" aria-label="Hasit home">
+        <img src="/brand/mark.svg" alt="" width={22} height={22} />
+        <span className="brand-name">Hasit</span>
+        <span className="brand-sep" aria-hidden="true">/</span>
+        <span className="brand-app">Quizify</span>
+      </a>
 
       <div className={styles.spacer} />
+
+      <ThemeToggle />
 
       {isGenerating && onCancelGeneration && (
         <button

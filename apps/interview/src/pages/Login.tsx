@@ -12,12 +12,11 @@ let exchangeStarted = false
 export default function LoginPage() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [showPw, setShowPw] = useState(false)
 
   /**
    * Google returns to /login?code=…; exchange that one-time code with
-   * auth.hasit.in, then hand the access token to the Worker, which maps the
-   * Google identity onto hasit/monika and issues the normal session cookie.
+   * auth.hasit.in, then hand the access token to the Worker, which derives a
+   * username and issues the normal session cookie.
    */
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -75,41 +74,16 @@ export default function LoginPage() {
     })()
   }, [])
 
-  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    setError('')
-    setBusy(true)
-    const fd = new FormData(e.currentTarget)
-    const u = (fd.get('username') || '').toString().trim().toLowerCase()
-    const p = (fd.get('password') || '').toString()
-    if (!u || !p) { setError('Enter username and password.'); setBusy(false); return }
-    try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ username: u, password: p }),
-      })
-      const data = await res.json()
-      if (res.ok && data?.ok) {
-        localStorage.setItem('user', u)
-        window.location.href = '/prep'
-      } else {
-        setError(data?.error || 'Invalid username or password.')
-      }
-    } catch {
-      setError('Could not sign in — try again.')
-    } finally { setBusy(false) }
-  }
-
   return (
-    <main className="min-h-screen flex items-center justify-center px-5">
+    <main className="min-h-[calc(100vh-56px)] flex items-center justify-center px-5">
       <div className="w-full max-w-[380px] rise">
         <h1 className="display-md text-center mb-1">Sign in</h1>
-        <p className="caption text-center mb-8" style={{ color: 'var(--secondary)' }}>Sign in to your prep workspace</p>
+        <p className="caption text-center mb-8">Use your Google account to continue</p>
+
         <div className="glass-card p-8 space-y-4">
           <a
             href={GOOGLE_HREF}
-            className="btn-glass w-full flex items-center justify-center gap-2.5 py-3 disabled:opacity-40"
+            className={`btn-google w-full ${busy ? 'is-busy' : ''}`}
             aria-disabled={busy}
             aria-label="Continue with Google"
             title="Leaves Interview for Google sign-in, then returns here"
@@ -123,32 +97,19 @@ export default function LoginPage() {
             {busy ? 'Signing in…' : 'Continue with Google'}
           </a>
 
-          <div className="flex items-center gap-3">
-            <span className="h-px flex-1" style={{ background: 'var(--border)' }} />
-            <span className="text-xs uppercase tracking-wide" style={{ color: 'var(--muted)' }}>or use a password</span>
-            <span className="h-px flex-1" style={{ background: 'var(--border)' }} />
-          </div>
-
-          <form onSubmit={onSubmit} className="space-y-4" noValidate>
-            <div>
-              <label className="field-label" htmlFor="username">Username</label>
-              <input id="username" name="username" className="glass-input w-full" autoComplete="username" placeholder="hasit or monika" aria-describedby="login-hint" required />
-              <p id="login-hint" className="caption mt-2" style={{ color: 'var(--muted)' }}>Enter <span style={{ color: 'var(--ink)', fontWeight: 500 }}>hasit</span> or <span style={{ color: 'var(--ink)', fontWeight: 500 }}>monika</span> — lowercase</p>
-            </div>
-            <div>
-              <label className="field-label" htmlFor="password">Password</label>
-              <div className="relative">
-                <input id="password" name="password" type={showPw ? 'text' : 'password'} className="glass-input w-full pr-16" autoComplete="current-password" placeholder="12-char password" required />
-                <button type="button" onClick={() => setShowPw(v => !v)} className="absolute right-1.5 top-1/2 -translate-y-1/2 btn-glass px-3 py-1.5 text-[12px]" aria-label={showPw ? 'Hide password' : 'Show password'}>{showPw ? 'Hide' : 'Show'}</button>
-              </div>
-              <p className="caption mt-2" style={{ color: 'var(--muted)' }}>Google is the primary sign-in; the password form stays as a backup. Model calls run through ai.hasit.in with your session.</p>
-            </div>
-            {error && <p className="text-sm flex items-center gap-2 px-3 py-2 rounded-lg" style={{ color: 'var(--red)', background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.2)' }} role="alert">⚠ {error}</p>}
-            <button type="submit" disabled={busy} className="btn-glow w-full py-3 text-[17px] font-medium disabled:opacity-40" aria-label="Sign in">{busy ? 'Signing in…' : 'Sign in'}</button>
-            <p className="flex items-center justify-center gap-1.5 caption text-center">
-              <IconLock /> D1-backed auth · httpOnly session · LLM routes gated server-side
+          {error && (
+            <p
+              className="text-sm flex items-center gap-2 px-3 py-2 rounded-lg"
+              style={{ color: 'var(--danger)', background: 'var(--danger-subtle)', border: '1px solid var(--danger)' }}
+              role="alert"
+            >
+              ⚠ {error}
             </p>
-          </form>
+          )}
+
+          <p className="flex items-center justify-center gap-1.5 caption text-center">
+            <IconLock /> Google sign-in via auth.hasit.in · httpOnly session
+          </p>
         </div>
       </div>
     </main>

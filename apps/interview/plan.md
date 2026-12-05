@@ -1,7 +1,7 @@
 # interview.hasit.in — Plan MD (Locked P0)
 
 ## 1. Goal
-Private Candidate OS with Google sign-in (password accounts for hasit, monika) — `Text + JD Link + Browser STT/TTS (auto-play) + Type & Read + Memory + Cheatsheet print` inside the unified `hasit.in` Worker + D1.
+Private Candidate OS with Google-only sign-in — `Text + JD Link + Browser STT/TTS (auto-play) + Type & Read + Memory + Cheatsheet print` inside the unified `hasit.in` Worker.
 
 ## 2. Non-Goals (Do NOT Build)
 - No R2, no payments, no public portfolio, no video, no job board, no analytics. Google sign-in is open to any verified account; the AI gateway enforces the token/credit budget. LLM = the shared `ai.hasit.in/v1` pool. Any addition needs explicit approval.
@@ -12,15 +12,15 @@ Private Candidate OS with Google sign-in (password accounts for hasit, monika) �
 - Browser: Web Speech API (STT: SpeechRecognition, TTS: speechSynthesis), localStorage
 - Print: the browser print dialog with the cheatsheet print stylesheet
 
-## 4. Auth (Static 2 Users)
-- Users: `hasit`, `monika` — PBKDF2-SHA256 hashes in `interview_users`.
-- Flow: POST /api/auth/login -> PBKDF2 verify -> ES256 JWT in an httpOnly `interview_session` cookie -> /api/auth/me guards all. No server-side session table.
+## 4. Auth (Google only)
+- Flow: "Continue with Google" -> `auth.hasit.in` -> one-time code exchange -> `POST /api/auth/google` -> ES256 JWT in an httpOnly `interview_session` cookie -> `/api/auth/me` guards all. No server-side session table.
+- Any verified Google account is accepted. The username shown locally is derived from the email local part; the AI gateway enforces the token/credit budget.
+- No password form, password hashes, seeding script, or email allowlist.
 - User identity is private. Do NOT display usernames in UI. Session is implicit after login.
-- Seed with `node apps/interview/scripts/seed-users.mjs <user> '<password>'` then `wrangler d1 execute hasit-in --remote --command "<sql>"`. Passwords and hashes are never committed.
 
-## 5. Data Model (D1)
-- interview_users(id, username UNIQUE, password_hash, display_name, created_at)
-- Everything else (sessions, stories, cheatsheets, debriefs) stays in the
+## 5. Data Model
+- No D1 table is required at runtime. The legacy `interview_users` table may remain from earlier migrations but is unused.
+- Everything (sessions, stories, cheatsheets, debriefs) stays in the
   candidate's browser localStorage; there is no server-side transcript table.
 
 ## 6. Core Capabilities (Must Not Deviate)
@@ -63,6 +63,7 @@ Private Candidate OS with Google sign-in (password accounts for hasit, monika) �
 - Dev-first only. No commits/PRs without explicit ask.
 
 ## 10. Change Log
+- 2026-12-05 (Google-only, approved): Password sign-in removed. `/api/auth/login`, PBKDF2 helpers, `interview_users` runtime usage, the password UI and `seed-users.mjs` are gone. Google is the only path; any verified account is accepted. Interview also adopts the shared brand mark, font stack and theme toggle.
 - 2026-12-04 (Worker migration, approved): Interview moved off Pages into the
   unified Worker. Vite + react-router SPA in `apps/interview/`, API in
   `src/apps/interview/`, PBKDF2 passwords in the shared `hasit-in` D1, ES256

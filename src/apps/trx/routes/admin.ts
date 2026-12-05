@@ -310,7 +310,7 @@ function renderAdminDashboard(data: AdminDashboardData): string {
 <body>
   <nav class="navbar">
     <div class="container">
-      <a class="navbar-brand" href="/admin">TRX Faucet Admin</a>
+      <a class="navbar-brand" href="/admin"><img src="/brand/mark.svg" alt="" width="24" height="24" style="width:24px;height:24px;border-radius:6px;vertical-align:middle;margin-right:6px">TRX Faucet Admin</a>
       <div class="pull-right">
           ${renderThemeToggle()}
         <a href="/admin/settings" class="btn btn-default btn-sm">Settings</a>
@@ -412,7 +412,7 @@ function renderAdminSettings(settings: Map<string, string>, csrf: string): strin
 <body>
   <nav class="navbar">
     <div class="container">
-      <a class="navbar-brand" href="/admin">TRX Faucet Admin</a>
+      <a class="navbar-brand" href="/admin"><img src="/brand/mark.svg" alt="" width="24" height="24" style="width:24px;height:24px;border-radius:6px;vertical-align:middle;margin-right:6px">TRX Faucet Admin</a>
       <div class="pull-right">
           ${renderThemeToggle()}
         <a href="/admin" class="btn btn-default btn-sm">Dashboard</a>

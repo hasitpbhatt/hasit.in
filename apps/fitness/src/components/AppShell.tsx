@@ -106,12 +106,13 @@ function AppShellContent() {
       </a>
       <header className="sticky top-0 z-30 border-b border-line bg-bg/90 backdrop-blur">
         <div className="mx-auto flex min-h-[48px] max-w-6xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-1">
-          <div className="flex min-h-[44px] items-center gap-2 font-semibold">
-            <a href="https://hasit.in" className="text-muted transition-colors hover:text-content" aria-label="Hasit home">
-              Hasit
+          <div className="flex min-h-[44px] items-center">
+            <a href="https://hasit.in" className="brand-lockup" aria-label="Hasit home">
+              <img src="/brand/mark.svg" alt="" width={22} height={22} />
+              <span className="brand-name">Hasit</span>
+              <span className="brand-sep" aria-hidden="true">/</span>
+              <Link to="/" className="brand-app">Fitness</Link>
             </a>
-            <span className="text-muted" aria-hidden="true">/</span>
-            <Link to="/" className="text-content">Fitness</Link>
           </div>
           <nav
             aria-label={t('nav.primary')}

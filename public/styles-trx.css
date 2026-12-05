@@ -46,7 +46,8 @@ a:hover, a:focus { color: var(--accent-hover); }
     align-items: center;
     gap: 8px 18px;
 }
-.nav-logo { font-size: 1.05rem; font-weight: 700; letter-spacing: -0.02em; }
+.nav-logo { display: inline-flex; align-items: center; font-size: 1.05rem; font-weight: 700; letter-spacing: -0.02em; }
+.nav-logo img { display: block; width: 24px; height: 24px; border-radius: 6px; }
 .nav-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-left: auto; }
 .nav-link { font-size: 0.875rem; font-weight: 500; color: var(--text-secondary); display: inline-block; padding: 8px 4px; }
 .nav-link:hover { color: var(--accent); }

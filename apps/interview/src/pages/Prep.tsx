@@ -97,7 +97,6 @@ export default function PrepPage() {
       <div className="flex justify-between items-baseline mb-10">
         <h1 className="display-md">New prep</h1>
         <div className="flex items-baseline gap-4">
-          <button onClick={signOut} className="btn-plain text-[15px]">Sign out</button>
           <a href="/memory" className="btn-plain text-[15px]">Session History</a>
         </div>
       </div>

@@ -11,13 +11,11 @@ import {
   getInterviewSession,
   interviewSessionCookie,
   interviewUsernameFromEmail,
-  normalizeInterviewUser,
   signInterviewSession,
-  verifyInterviewPassword,
 } from './auth.ts';
 
 /**
- * Interview — the private two-user prep workspace behind `interview.hasit.in`.
+ * Interview — the prep workspace behind `interview.hasit.in`.
  *
  * The app itself is a static Vite SPA. This Worker router replaces the old
  * Next.js route handlers: auth, JD import and the model tasks. Model calls go
@@ -88,33 +86,6 @@ async function allow(c: { env: Env; req: { raw: Request } }, bucket: string, lim
 
 app.get('/health', (c) => c.json({ status: 'ok', app: 'interview' }));
 
-app.post('/api/auth/login', async (c) => {
-  const limit = await allow(c, 'login', LOGIN_PER_MINUTE);
-  if (!limit.allowed) {
-    return json({ ok: false, error: 'Too many attempts. Try again shortly.' }, 429, {
-      'Retry-After': String(limit.retryAfter),
-    });
-  }
-  if (declaredTooLarge(c)) return error('Request body too large.', 413);
-
-  const body = (await c.req.json().catch(() => null)) as
-    | { username?: unknown; password?: unknown }
-    | null;
-  const username = normalizeInterviewUser(body?.username);
-  const password = String(body?.password ?? '');
-  if (!username || !password) return error('Enter username and password.', 400);
-
-  const valid = await verifyInterviewPassword(c.env, username, password);
-  if (!valid) return error('Invalid username or password.', 401);
-
-  const token = await signInterviewSession(c.env, username);
-  return json(
-    { ok: true, username },
-    200,
-    { 'Set-Cookie': interviewSessionCookie(token, c.env.ENVIRONMENT) },
-  );
-});
-
 app.post('/api/auth/logout', (c) =>
   json({ ok: true }, 200, { 'Set-Cookie': clearInterviewSessionCookie(c.env.ENVIRONMENT) }),
 );
@@ -123,7 +94,7 @@ app.post('/api/auth/logout', (c) =>
  * Google sign-in. The SPA exchanges the auth.hasit.in callback code for an
  * access token, then posts it here. That token proves the Google identity;
  * this route derives a username and issues the same local session cookie the
- * password form uses. There is no email allowlist — the AI gateway enforces
+ * rest of the app uses. There is no email allowlist — the AI gateway enforces
  * the token/credit budget on every model call.
  */
 app.post('/api/auth/google', async (c) => {

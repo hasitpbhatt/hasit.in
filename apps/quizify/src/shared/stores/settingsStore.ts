@@ -56,7 +56,12 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     set({ persona });
   },
   setTheme: (theme) => {
-    saveString('quizify:theme', theme);
+    try {
+      if (theme === 'auto') localStorage.removeItem('theme');
+      else localStorage.setItem('theme', theme);
+    } catch {
+      /* private mode */
+    }
     setThemeOnDocument(theme);
     set({ theme });
   },

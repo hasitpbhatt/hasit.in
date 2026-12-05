@@ -81,14 +81,17 @@ img, svg { display: block; }
   padding: 0 1.5rem;
 }
 .nav-logo {
+  display: inline-flex;
+  align-items: center;
   font-size: 1.125rem;
   font-weight: 700;
   color: var(--text-primary);
   text-decoration: none;
   letter-spacing: -0.02em;
-  opacity: 0.6;
+  opacity: 0.9;
   transition: opacity var(--transition);
 }
+.nav-logo img { display: block; width: 26px; height: 26px; border-radius: 7px; }
 .nav-logo:hover { opacity: 1; }
 .nav-links { display: flex; gap: 2rem; }
 .nav-link {

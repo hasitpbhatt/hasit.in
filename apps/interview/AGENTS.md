@@ -1,8 +1,7 @@
 # AGENTS.md — interview.hasit.in
 
 ## Project Ethos
-Candidate prep OS with Google sign-in; password accounts stay limited to
-hasit / monika.
+Candidate prep OS with Google-only sign-in.
 Goal: type + read, browser STT/TTS, adaptive Q&A, memory, printable cheatsheet.
 Host: `interview.hasit.in`, mounted in the unified Worker (no Pages origin).
 
@@ -10,13 +9,14 @@ Host: `interview.hasit.in`, mounted in the unified Worker (no Pages origin).
 - Dev-first testing. No production push without explicit ask.
 - Zero commits or PRs without asking. No auto-commit, no auto-push.
 - Auth: "Continue with Google" through `auth.hasit.in` (any verified Google
-  account), plus D1 `interview_users` PBKDF2-SHA256 passwords for hasit/monika
-  as a backup. Both mint the same ES256 JWT in an httpOnly `interview_session`
-  cookie. `/api/llm` and `/api/jd/fetch` are session-gated.
-- Storage: D1 stores auth only. Sessions, stories, cheatsheets and debriefs
-  stay in the browser (localStorage) so they survive the same-origin cutover.
+  account). The Worker mints an ES256 JWT in an httpOnly `interview_session`
+  cookie. `/api/llm` and `/api/jd/fetch` are session-gated. There is no password
+  form and no email allowlist.
+- Storage: sessions, stories, cheatsheets and debriefs stay in the browser
+  (localStorage) so they survive the same-origin cutover. No server-side
+  profile or transcript table is required.
 - Data isolation: each user's data lives only in their own browser. Nothing is
-  shared server-side except the auth row.
+  shared server-side.
 
 ## Non-Goals
 No public portfolio, no job board, no payments, no video, no analytics.
@@ -34,7 +34,7 @@ Prompts never receive, log, or echo environment values.
 - Voice is additive: auto-play after the Start unlock, always show the
   textarea, transcript, replay/mute/pause controls.
 - No voice failure hides the chat. Typing always works.
-- Usernames are private: never show `hasit`/`monika` in the UI.
+- Usernames are private: never show the signed-in email or derived username in the UI.
 
 ## Tech Stack
 Vite + React + react-router-dom + Tailwind + TS.
@@ -43,9 +43,10 @@ Browser: Web Speech API, localStorage.
 PDF: the browser print dialog (print stylesheet), no PDF library.
 
 ## Auth
-Two fixed users. `wrangler d1 execute hasit-in --remote` seeds a user with
-`node apps/interview/scripts/seed-users.mjs <user> '<password>'`.
-Passwords and hashes are never committed.
+Google-only. `auth.hasit.in` verifies the address; the Worker derives a stable
+username from the email local part and issues the session cookie. Any verified
+Google account is accepted — the AI gateway enforces the token/credit budget.
+There is no password store and no allowlist.
 
 ## Routes
 `/login`, `/prep`, `/prep/:id`, `/memory`, `/stories`, `/cheatsheet/:id`,

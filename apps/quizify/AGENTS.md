@@ -23,7 +23,9 @@ in `docs/roadmap.md`.
 
 - **Runtime**: Vite 5 + React 18 + TypeScript 5.6, `"type": "module"`.
 - **State**: Zustand.
-  - `src/shared/stores/settingsStore.ts` — persona / theme (`quizify:*` localStorage).
+  - `src/shared/stores/settingsStore.ts` — persona (`quizify:*`) and the shared
+    `theme` key used by every hasit.in app; `data-theme` mirrors the shared
+    `dark-theme` / `light-theme` classes.
   - `src/shared/stores/sessionStore.ts` — sessions + `currentId` (IndexedDB).
   - `src/shared/stores/notebookStore.ts` — notebook mode / TTS / typing progress.
 - **Persistence**: IndexedDB via `idb`. DB `quizify` v2: `source_cache`, `sessions`.

@@ -57,8 +57,12 @@ async function resetOutput(appName) {
  * before falling back to the root asset.
  */
 async function copySharedTheme(output) {
-  for (const file of ['theme.css', 'theme.js']) {
+  for (const file of ['theme.css', 'theme.js', 'brand.css']) {
     await copyFile(path.join(publicDir, file), path.join(output, file));
+  }
+  await mkdir(path.join(output, 'brand'), { recursive: true });
+  for (const file of ['mark.svg', 'favicon.svg']) {
+    await copyFile(path.join(publicDir, 'brand', file), path.join(output, 'brand', file));
   }
 }
 
@@ -103,6 +107,7 @@ async function buildValidator() {
   const appRoot = path.join(appsRoot, 'validator');
   const output = await resetOutput('validator');
   await copyFile(path.join(appRoot, 'index.html'), path.join(output, 'index.html'));
+  await copySharedTheme(output);
 }
 
 function generateSitemap() {

@@ -40,6 +40,7 @@ portfolioApp.get('/', (c) => {
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://hasit.in/og.png">
   <link rel="canonical" href="https://hasit.in/">
+  <link rel="icon" type="image/svg+xml" href="/brand/favicon.svg">
   ${renderAnalyticsTags(site)}
   ${renderAdsenseLoader(site)}
   <link rel="stylesheet" href="/theme.css">
@@ -50,7 +51,7 @@ portfolioApp.get('/', (c) => {
 
   <nav class="nav" role="navigation" aria-label="Main navigation">
     <div class="nav-inner">
-      <a href="#" class="nav-logo" aria-label="Home">HB</a>
+      <a href="#" class="nav-logo" aria-label="Home"><img src="/brand/mark.svg" alt="" width="26" height="26"></a>
       <div class="nav-links">
         <a href="#work" class="nav-link">Experience</a>
         <a href="#projects" class="nav-link">Selected work</a>

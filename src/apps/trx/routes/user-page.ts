@@ -67,7 +67,7 @@ function renderUserPage(data: { title: string; content: string }): string {
 <body>
   <nav class="navbar">
     <div class="container">
-      <a class="navbar-brand" href="/">TRX Faucet</a>
+      <a class="navbar-brand" href="/"><img src="/brand/mark.svg" alt="" width="24" height="24" style="width:24px;height:24px;border-radius:6px;vertical-align:middle;margin-right:6px">TRX Faucet</a>
       ${renderThemeToggle()}
     </div>
   </nav>

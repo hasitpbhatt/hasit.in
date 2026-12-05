@@ -2,7 +2,7 @@
 
 > **Status**: The Worker serves every first-party app directly; no `*.hasit.in` host is backed by Cloudflare Pages. Production D1 changes, deployment, and DNS cutover remain gated.
 > **Target**: Serve the available package applications through one Worker and Assets pipeline, sharing one AI client, auth layer, rate limiter, and build path.
-> Interview now lives in `apps/interview/` (Vite SPA) with its API in `src/apps/interview/`, using the shared D1, ES256 JWT, and PBKDF2 password hashes. Hasit AI source is imported under `apps/freellm` (legacy internal directory) with its AGPL-3.0 license; its schema history still conflicts with the root migration history and is gated.
+> Interview now lives in `apps/interview/` (Vite SPA) with its API in `src/apps/interview/`, using Google-only sign-in, ES256 JWT sessions, and the shared browser storage for prep data. Hasit AI source is imported under `apps/freellm` (legacy internal directory) with its AGPL-3.0 license; its schema history still conflicts with the root migration history and is gated.
 
 ---
 
@@ -354,10 +354,9 @@ A deploy must never be able to mutate the D1 schema, so a normal push to `main` 
 
 1. Detach `trx.hasit.in` from the legacy Pages project and verify `blog.hasit.in` route ownership.
 2. Reconcile the legacy root FreeLLM schema with the imported upstream migration chain; inspect the actual D1 schema read-only and prepare a data-preserving migration plan before any D1 changes.
-3. Seed the two Interview users in the shared D1 with `apps/interview/scripts/seed-users.mjs` after migrations.
-4. Configure the required Worker secrets, including Hasit AI's `ENCRYPTION_KEY`, `ADMIN_PASSWORD` on a fresh database, and `FREELLM_API_KEY` (legacy variable name).
-5. Review and apply production D1 migrations only after an explicit production change window.
-6. Perform deployment, DNS cutover, and legacy-service retirement only after explicit approval.
+3. Configure the required Worker secrets, including Hasit AI's `ENCRYPTION_KEY`, `ADMIN_PASSWORD` on a fresh database, and `FREELLM_API_KEY` (legacy variable name).
+4. Review and apply production D1 migrations only after an explicit production change window.
+5. Perform deployment, DNS cutover, and legacy-service retirement only after explicit approval.
 
 ---
 

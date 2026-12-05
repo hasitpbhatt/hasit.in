@@ -26,8 +26,13 @@ export default function AppShell() {
       </a>
       <header className="sticky top-0 z-30 border-b border-line bg-bg/90 backdrop-blur">
         <div className="mx-auto flex min-h-[48px] max-w-6xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-1">
-          <div className="flex min-h-[44px] items-center gap-2 font-semibold">
-            <a href="https://hasit.in" className="text-content transition-colors hover:text-muted" aria-label="Hasit AI home"> Hasit AI</a>
+          <div className="flex min-h-[44px] items-center">
+            <a href="https://hasit.in" className="brand-lockup" aria-label="Hasit home">
+              <img src="/brand/mark.svg" alt="" width={22} height={22} />
+              <span className="brand-name">Hasit</span>
+              <span className="brand-sep" aria-hidden="true">/</span>
+              <span className="brand-app">AI</span>
+            </a>
           </div>
           <nav aria-label="Primary" className="-mx-1 hidden max-w-full flex-1 items-center gap-1 overflow-x-auto whitespace-nowrap px-1 text-sm [scrollbar-width:thin] md:flex">
             {navItems.map((item) => (
