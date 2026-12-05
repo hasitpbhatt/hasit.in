@@ -1,0 +1,33 @@
+name: Inspect Cloudflare routing
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Token and zone routing
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          api="https://api.cloudflare.com/client/v4"
+          auth=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")
+          echo "== token verify =="
+          curl -sS "${auth[@]}" "$api/user/tokens/verify" | head -c 2000; echo
+          echo "== zones =="
+          zones=$(curl -sS "${auth[@]}" "$api/zones?name=hasit.in")
+          echo "$zones" | head -c 2000; echo
+          zone=$(echo "$zones" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{const j=JSON.parse(s);process.stdout.write(j.result?.[0]?.id||'')}catch{}})")
+          echo "zone=$zone"
+          if [ -n "$zone" ]; then
+            echo "== zone worker routes =="
+            curl -sS "${auth[@]}" "$api/zones/$zone/workers/routes" | head -c 6000; echo
+          fi
+          echo "== account worker domains =="
+          curl -sS "${auth[@]}" "$api/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/domains" | head -c 6000; echo
