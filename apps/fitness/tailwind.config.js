@@ -40,8 +40,10 @@ export default {
          warn: token('--fitness-amber'),
       },
       fontFamily: {
-        sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+        // The stack is defined once, in /theme.css, so every app renders in the
+        // same face and a change lands everywhere at the same time.
+        sans: ['var(--font-ui)'],
+        mono: ['var(--font-mono)'],
       },
       fontSize: {
         base: ['13px', '1.55'],

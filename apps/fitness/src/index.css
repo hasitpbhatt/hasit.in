@@ -97,7 +97,7 @@
 
   .btn-primary {
     @apply btn bg-accent hover:bg-accent-hover;
-    color: var(--accent-fg);
+    color: var(--fitness-accent-fg);
   }
 
   .btn-secondary {

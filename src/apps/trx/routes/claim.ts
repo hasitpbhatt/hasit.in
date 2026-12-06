@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 
 import { trx, toSettingsMap } from '../../../lib/db/trx-queries';
@@ -184,38 +184,38 @@ claimRoutes.post(
     // A plain GET mints an unbound session before the user pastes an address;
     // only reject sessions bound to a *different* non-empty address.
     if (!session || (session.address && session.address !== address)) {
-      return c.json({ error: 'Invalid session' }, 400);
+      return flashBack(c, 'Your session expired — reload the page and try again.');
     }
 
     if (!validateCSRF(session.csrf, csrf)) {
-      return c.json({ error: 'Invalid CSRF token' }, 400);
+      return flashBack(c, 'Your form expired — reload the page and try again.');
     }
 
     if (!isValidTRXAddress(address)) {
-      return c.json({ error: 'Invalid TRX address' }, 400);
+      return flashBack(c, 'That is not a valid TRON (TRX) address.');
     }
 
     if (disallowEmail && address.includes('@')) {
-      return c.json({ error: 'Email addresses not allowed' }, 400);
+      return flashBack(c, 'Email addresses are not allowed. Use a TRON wallet address.');
     }
 
     const timeLeftIp = await checkTimeLeft(c.env.DB, 'ip', ip, timer);
     const timeLeftAddr = await checkTimeLeft(c.env.DB, 'address', address, timer);
     if (timeLeftIp > 0 || timeLeftAddr > 0) {
-      return c.json({ error: 'Please wait before claiming again' }, 429);
+      return flashBack(c, 'Please wait before claiming again.');
     }
 
     if (limit24h > 0) {
       const countResult = await trx.claimlog.countLast24h(c.env.DB, address, ip);
       const count = (countResult?.count as number) || 0;
       if (count >= limit24h) {
-        return c.json({ error: 'Daily claim limit reached' }, 429);
+        return flashBack(c, 'Daily claim limit reached — come back tomorrow.');
       }
     }
 
     const captchaValid = await verifyTurnstile(turnstileToken, turnstileSecret, ip);
     if (!captchaValid) {
-      return c.json({ error: 'Invalid captcha' }, 400);
+      return flashBack(c, 'Captcha check failed — please try again.');
     }
 
     await trx.locks.acquire(c.env.DB, 'ip', ip);
@@ -291,6 +291,30 @@ claimRoutes.post(
 );
 
 // Helper functions
+
+/**
+ * Reject a claim attempt the way the rest of this route already does: a redirect
+ * back to the form with a one-shot flash message.
+ *
+ * These gates used to return `c.json({ error })`. The claim form is a plain
+ * HTML POST — `interactions.js` has no fetch handler for it — so a validation
+ * failure replaced the whole page with a JSON blob and the user had no way back
+ * except the browser's Back button. The success and payout-failure paths above
+ * already redirect with a flash cookie; this makes the early rejections match.
+ *
+ * 303, not 400/429: a browser only follows `Location` on a 3xx, so returning 400
+ * with a `Location` header still renders an empty page. 303 also tells the
+ * browser to re-request as GET, so a refresh cannot silently re-post the claim.
+ *
+ * No status code is lost: nothing but the browser form POSTs to this route, and
+ * `/api/eligibility/:address` is the machine-readable interface, with its own
+ * checks.
+ */
+function flashBack(c: Context<{ Bindings: Env }>, message: string) {
+  const flash = createFlashCookie(message, 'error', c.env);
+  return c.body(null, 303, { Location: '/', 'Set-Cookie': flash });
+}
+
 async function checkTimeLeft(
   db: D1Database,
   kind: 'ip' | 'address',
