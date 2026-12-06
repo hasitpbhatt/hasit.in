@@ -1,41 +1,41 @@
 :root {
-  /* neutrals — warm paper-gray (light theme) */
-  --bg-canvas: #f5f4f0;
-  --bg-elevated: #ffffff;
-  --bg-subtle: #eeede8;
-  --bg-glass: rgba(255, 255, 255, 0.82);
-  --border: #e2dfd6;
-  --border-strong: #c9c4b6;
-  --border-hairline: rgba(0, 0, 0, 0.06);
+  /*
+   * Quizify's notebook skin.
+   *
+   * Colour, type, radius and motion come from /theme.css, which every app
+   * loads first. This file must not redeclare a canonical token with a
+   * different value — it did for a long time (a warmer accent, a different
+   * paper white), which made Quizify a visually separate product sharing a
+   * logo. `tests/tokens.test.ts` enforces that.
+   *
+   * What stays here is genuinely Quizify: the ruled-paper surfaces, the
+   * notebook type scale, the "Apple-soft" elevation ramp, and the note card.
+   */
 
-  --text-primary: #15140f;
-  --text-secondary: #595650;
-  --text-tertiary: #8e8b82;
+  /* Surfaces — named for the notebook, aliased to the canonical palette. */
+  --bg-canvas: var(--bg);
+  --bg-elevated: var(--surface);
+  --bg-subtle: var(--surface-hover);
+  --bg-glass: var(--surface-glass);
+  --border-hairline: color-mix(in srgb, var(--text-primary) 8%, transparent);
 
-  /* Slightly warmer/less-saturated accent for light mode — better contrast on white */
-  --accent: #4f52d4;
-  --accent-hover: #4245c2;
-  --accent-pressed: #3538ab;
-  --accent-subtle: rgba(79, 82, 212, 0.1);
-  --accent-glass: rgba(79, 82, 212, 0.14);
+  /* Accent derivatives. `color-mix` keeps them derived, so a palette change
+     in theme.css propagates instead of leaving a stale hex behind. */
+  --accent-glass: color-mix(in srgb, var(--accent) 14%, transparent);
+  --accent-light: var(--accent-violet);
+  --accent-muted: color-mix(in srgb, var(--accent) 6%, transparent);
 
-  /* pastel accent palette — softer variations for premium feel */
-  --accent-light: #7c7ef5;
-  --accent-muted: rgba(79, 82, 212, 0.06);
-
-  --success: #2e9e5b;
-  --warning: #d9a441;
-  --danger: #d14b4b;
-  /* Feedback colors maintain WCAG AA contrast for normal text. */
+  /* Feedback text/border/bg triplets. Separate from the status colours
+     because they are tuned for AA contrast on the notebook paper. */
   --feedback-success-text: #176b3a;
   --feedback-success-border: #2e7d4f;
-  --feedback-success-bg: rgba(23, 107, 58, 0.1);
+  --feedback-success-bg: color-mix(in srgb, var(--success) 10%, transparent);
   --feedback-warning-text: #765600;
   --feedback-warning-border: #9b7200;
-  --feedback-warning-bg: rgba(118, 86, 0, 0.1);
+  --feedback-warning-bg: color-mix(in srgb, var(--warning) 10%, transparent);
   --feedback-danger-text: #a12626;
   --feedback-danger-border: #b93838;
-  --feedback-danger-bg: rgba(161, 38, 38, 0.1);
+  --feedback-danger-bg: color-mix(in srgb, var(--danger) 10%, transparent);
 
   /* spacing */
   --space-0: 0px;
@@ -49,11 +49,12 @@
   --space-8: 48px;
   --space-9: 64px;
   --space-10: 80px;
+  --space-11: 96px;
+  --space-12: 120px;
 
   /* radii — Apple favors large, soft corners */
   --radius-xs: 4px;
   --radius-sm: 8px;
-  --radius-ui: 12px;
   --radius-lg: 16px;
   --radius-xl: 20px;
   --radius-2xl: 28px;
@@ -64,25 +65,32 @@
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.07), 0 1px 2px rgba(0, 0, 0, 0.06);
   --shadow-md: 0 2px 4px rgba(0, 0, 0, 0.05), 0 8px 20px rgba(0, 0, 0, 0.08);
   --shadow-lg: 0 4px 8px rgba(0, 0, 0, 0.05), 0 16px 40px rgba(0, 0, 0, 0.1);
+  --shadow-xl: 0 8px 16px rgba(0, 0, 0, 0.06), 0 32px 64px rgba(0, 0, 0, 0.14);
   --shadow-focus: 0 0 0 3px var(--accent-subtle);
   --shadow-card:
     0 0 0 1px var(--border-hairline), 0 2px 4px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.04);
+
+  /* Aliases used by the notebook canvas stylesheets. They were referenced for
+     a long time without ever being defined, so every use silently fell back to
+     the inherited value. Keep them pointing at the semantic tokens above. */
+  --bg-hover: var(--bg-subtle);
+  --border-subtle: var(--border-hairline);
+  --accent-strong: var(--accent-pressed);
 
   --note-bg: #fde96a;
   --note-text: #1a1a2e;
   --note-shadow: 0 2px 6px rgba(0, 0, 0, 0.12), 0 8px 24px rgba(0, 0, 0, 0.08);
 
-  /* font families */
-  --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  --font-heading: 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  /* font families — UI and mono come from theme.css */
+  --font-heading: var(--font-ui);
   --font-canvas: 'Caveat', cursive;
-  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 
   /* type scale — refined hierarchy */
   --fs-display: clamp(1.75rem, 4vw, 2rem);
   --fs-title: clamp(1.5rem, 3vw, 1.75rem);
   --fs-h1: clamp(1.125rem, 2vw, 1.25rem);
   --fs-h2: 1rem;
+  --fs-h3: 0.9375rem;
   --fs-body: clamp(0.875rem, 1.5vw, 0.95rem);
   --fs-small: 0.8125rem;
   --fs-caption: 0.75rem;
@@ -91,6 +99,7 @@
   --fw-title: 600;
   --fw-h1: 600;
   --fw-h2: 500;
+  --fw-medium: 500;
   --fw-body: 400;
   --fw-caption: 500;
 
@@ -113,41 +122,20 @@
   --notebook-header-height: 48px;
 }
 
+/*
+ * Dark values for the notebook-only tokens. The canonical palette is already
+ * dark here via `html.dark-theme` in theme.css — `useTheme()` mirrors that
+ * class onto `data-theme`, which is what this stylesheet keys off.
+ */
 [data-theme='dark'] {
-  --bg-canvas: #0e0d0a;
-  --bg-elevated: #1a1814;
-  --bg-subtle: #232118;
-  --bg-glass: rgba(26, 24, 20, 0.72);
-  --border: #2e2b22;
-  --border-strong: #423d31;
-  --border-hairline: rgba(255, 255, 255, 0.06);
+  --border-hairline: color-mix(in srgb, var(--text-primary) 12%, transparent);
 
-  --text-primary: #f0ede3;
-  --text-secondary: #aba89e;
-  --text-tertiary: #76726a;
-
-  --accent: #7e80f0;
-  --accent-hover: #9496f4;
-  --accent-pressed: #6a6cec;
-  --accent-subtle: rgba(126, 128, 240, 0.14);
-  --accent-glass: rgba(126, 128, 240, 0.18);
-
-  /* pastel accent palette — softer variations for dark theme */
-  --accent-light: #a5a7f8;
-  --accent-muted: rgba(126, 128, 240, 0.08);
-
-  --success: #3dbe73;
-  --warning: #e6bb66;
-  --danger: #e26c6c;
   --feedback-success-text: #6fdc9b;
   --feedback-success-border: #459866;
-  --feedback-success-bg: rgba(111, 220, 155, 0.12);
   --feedback-warning-text: #f0ca78;
   --feedback-warning-border: #a88642;
-  --feedback-warning-bg: rgba(240, 202, 120, 0.12);
   --feedback-danger-text: #ff8f8f;
   --feedback-danger-border: #a95353;
-  --feedback-danger-bg: rgba(255, 143, 143, 0.12);
 
   --shadow-xs: 0 0.5px 1px rgba(0, 0, 0, 0.3);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3), 0 1px 3px rgba(0, 0, 0, 0.2);
@@ -158,6 +146,4 @@
   --note-bg: #4f4a12;
   --note-text: #e8e2a0;
   --note-shadow: 0 2px 6px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.3);
-
-  /* empty */
 }

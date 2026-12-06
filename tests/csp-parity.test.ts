@@ -1,0 +1,81 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+import { buildCsp, cspMap } from '../src/lib/csp.ts';
+
+/**
+ * CSP has two delivery paths: the Worker middleware (live, because
+ * `run_worker_first = true`) and Cloudflare's `public/_headers` (fallback for
+ * assets served without the Worker). They had drifted. This test is the gate:
+ * `_headers` must be the exact output of `scripts/gen-headers.js`.
+ */
+
+const root = path.resolve(import.meta.dirname, '..');
+const headers = readFileSync(path.join(root, 'public', '_headers'), 'utf8');
+
+function parseHeadersFile(text: string): Map<string, Map<string, string>> {
+  const blocks = new Map<string, Map<string, string>>();
+  let current: Map<string, string> | null = null;
+  for (const raw of text.split(/\r?\n/)) {
+    if (!raw.trim()) continue;
+    if (!/^\s/.test(raw)) {
+      current = new Map();
+      blocks.set(raw.trim(), current);
+      continue;
+    }
+    const idx = raw.indexOf(':');
+    assert.ok(idx > 0, `malformed header line: ${raw}`);
+    current?.set(raw.slice(0, idx).trim(), raw.slice(idx + 1).trim());
+  }
+  return blocks;
+}
+
+test('_headers carries the canonical CSP', () => {
+  const blocks = parseHeadersFile(headers);
+  const rootBlock = blocks.get('/*');
+  assert.ok(rootBlock, 'missing /* block');
+  const headerCsp = rootBlock.get('Content-Security-Policy');
+  assert.ok(headerCsp, 'missing Content-Security-Policy');
+  assert.deepEqual(cspMap(headerCsp), cspMap(buildCsp()));
+});
+
+test('_headers is byte-identical to the generator output', async () => {
+  // A stale file means someone edited the policy by hand instead of running
+  // `npm run gen:headers`, which is exactly how the two copies drifted before.
+  // Compare against the generator's output without writing to disk: a test
+  // that mutates the working tree races with concurrent runs and leaves a
+  // dirty checkout when it fails. Line endings are normalised because a Windows
+  // checkout materialises CRLF while the generator always writes LF.
+  const { headersFile } = (await import('../scripts/gen-headers.js')) as {
+    headersFile: string;
+  };
+  const normalize = (text: string) => text.replace(/\r\n/g, '\n');
+  assert.equal(
+    normalize(headersFile),
+    normalize(headers),
+    'run `npm run gen:headers` and commit the result',
+  );
+});
+
+test('CSP never widens a directive to a bare wildcard', () => {
+  const map = cspMap(buildCsp());
+  for (const directive of ['img-src', 'connect-src', 'script-src', 'frame-src', 'style-src']) {
+    const sources = (map[directive] ?? '').split(' ').filter(Boolean);
+    assert.ok(!sources.includes('*'), `${directive} must not allow *`);
+    // `https:` in img-src is an explicit, reviewed decision (avatars, CMS
+    // thumbnails). Every other directive must name its hosts.
+    if (directive !== 'img-src') {
+      assert.ok(!sources.includes('https:'), `${directive} must not allow bare https:`);
+    }
+  }
+});
+
+test('default-src is first and frame-ancestors denies framing', () => {
+  const policy = buildCsp();
+  assert.ok(policy.startsWith("default-src 'self'"));
+  assert.match(policy, /frame-ancestors 'none'/);
+  assert.match(policy, /object-src 'none'/);
+  assert.match(policy, /base-uri 'self'/);
+});
