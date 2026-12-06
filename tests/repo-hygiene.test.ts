@@ -103,3 +103,40 @@ test('the portfolio footer year does not depend on JavaScript', () => {
   );
   assert.match(src, /© \$\{new Date\(\)\.getFullYear\(\)\}/);
 });
+
+test('a flash message with an em dash is not a 500', async () => {
+  // `btoa` only accepts code points below U+0100 and throws otherwise. Four of
+  // the seven claim rejection messages contain an em dash, so every expired
+  // session and every failed captcha returned 500 instead of the explanation —
+  // the failure path crashed while reporting a failure. This is the round-trip
+  // the real cookie goes through.
+  const { encodeFlash, decodeFlash } = await import('../src/lib/flash-cookie.ts');
+
+  const messages = [
+    'Your session expired — reload the page and try again.',
+    'Your form expired — reload the page and try again.',
+    'Daily claim limit reached — come back tomorrow.',
+    'Captcha check failed — please try again.',
+    'That is not a valid TRON (TRX) address.',
+    'Déjà vu — çà marche ✓',
+  ];
+
+  for (const message of messages) {
+    const cookie = encodeFlash(JSON.stringify({ message, type: 'error' }));
+    const read = JSON.parse(decodeFlash(cookie));
+    assert.equal(read.message, message, `flash did not round-trip: ${message}`);
+    assert.equal(read.type, 'error');
+  }
+});
+
+test('a flash message is never base64-ed from a raw string again', () => {
+  // Guard the mechanism, not just the current messages: `btoa(JSON.stringify(…))`
+  // is the exact shape that throws on an em dash.
+  const session = read('src/middleware/session.ts');
+  const codec = read('src/lib/flash-cookie.ts');
+  assert.ok(
+    !/btoa\(JSON\.stringify\(/.test(session),
+    'btoa() throws on any character above U+00FF; encode to UTF-8 bytes first',
+  );
+  assert.match(codec, /new TextEncoder\(\)\.encode\(/, 'flash payload is not UTF-8 encoded');
+});

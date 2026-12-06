@@ -1,4 +1,5 @@
 import { signJWT, verifyJWT, type HasitJWTPayload } from '../lib/auth/jwt';
+import { encodeFlash, decodeFlash } from '../lib/flash-cookie';
 import type { Env } from '../env';
 
 const CLAIM_SESSION_TTL = 30 * 60; // 30 minutes
@@ -141,12 +142,17 @@ export function setAdminSessionCookie(token: string, env?: Env): string {
 const FLASH_TTL = 60; // 1 minute
 const FLASH_COOKIE_NAME = 'flash';
 
+/**
+ * Flash cookies carry a base64 payload in a cookie header. The encoding lives in
+ * `src/lib/flash-cookie.ts` because `btoa()` alone throws on any character above
+ * U+00FF — see the note there.
+ */
 export function createFlashCookie(
   message: string,
   type: 'success' | 'error' | 'info' = 'info',
   env?: Env
 ): string {
-  const data = btoa(JSON.stringify({ message, type }));
+  const data = encodeFlash(JSON.stringify({ message, type }));
   return `${FLASH_COOKIE_NAME}=${data}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${FLASH_TTL}${cookieDomain(env)}`;
 }
 
@@ -155,7 +161,7 @@ export function readFlashCookie(cookieHeader: string | null): { message: string;
   const match = cookieHeader.match(new RegExp(`${FLASH_COOKIE_NAME}=([^;]+)`));
   if (!match) return null;
   try {
-    return JSON.parse(atob(match[1]));
+    return JSON.parse(decodeFlash(match[1]));
   } catch {
     return null;
   }

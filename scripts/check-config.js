@@ -136,7 +136,12 @@ if (errors.length > 0) {
       errors.push(`${rel} is missing the theme-head markers`);
       continue;
     }
-    if (applyThemeHead(html) !== html) {
+    // Normalise line endings before comparing, exactly as the _headers check
+    // above does. A Windows checkout has CRLF, but the generator emits LF, so a
+    // raw string comparison reports every shell as stale on Windows and passes
+    // on Linux CI — the gate was unusable on the platform most edits happen on.
+    const normalize = (text) => text.replace(/\r\n/g, '\n');
+    if (normalize(applyThemeHead(html)) !== normalize(html)) {
       errors.push(`theme head is stale in ${rel} - run: npm run gen:theme`);
     }
   }
