@@ -23,9 +23,13 @@ test('every app shell carries the canonical theme block', () => {
     const html = readShell(rel);
     assert.match(html, /<!-- theme-head:start -->/, `${rel}: missing start marker`);
     assert.match(html, /<!-- theme-head:end -->/, `${rel}: missing end marker`);
+    // Normalise line endings before comparing. A Windows checkout has CRLF but
+    // the generator emits LF, so a raw comparison reports every shell as stale
+    // on Windows while passing on Linux CI.
+    const normalize = (text: string) => text.replace(/\r\n/g, '\n');
     assert.equal(
-      applyThemeHead(html),
-      html,
+      normalize(applyThemeHead(html)),
+      normalize(html),
       `${rel}: theme block is stale - run \`npm run gen:theme\``,
     );
   }
