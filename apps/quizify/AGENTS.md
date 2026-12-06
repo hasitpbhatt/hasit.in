@@ -23,9 +23,10 @@ in `docs/roadmap.md`.
 
 - **Runtime**: Vite 5 + React 18 + TypeScript 5.6, `"type": "module"`.
 - **State**: Zustand.
-  - `src/shared/stores/settingsStore.ts` — persona (`quizify:*`) and the shared
-    `theme` key used by every hasit.in app; `data-theme` mirrors the shared
-    `dark-theme` / `light-theme` classes.
+  - `src/shared/stores/settingsStore.ts` — persona (`quizify:*`) and narration
+    preferences. **Theme is not stored here**: `public/theme.js` owns the shared
+    `theme` key, the generated head bootstrap applies it before first paint, and
+    both set `data-theme` alongside the `dark-theme` / `light-theme` classes.
   - `src/shared/stores/sessionStore.ts` — sessions + `currentId` (IndexedDB).
   - `src/shared/stores/notebookStore.ts` — notebook mode / TTS / typing progress.
 - **Persistence**: IndexedDB via `idb`. DB `quizify` v2: `source_cache`, `sessions`.
@@ -106,7 +107,7 @@ is incomplete relative to the roadmap (completed concepts must re-enter review).
 
 ```
 src/
-  app/          App, ProgressScreen, theme, toast
+  app/          App, ProgressScreen, toast
   features/
     canvas/     CanvasPage, MobileFocusView, nodes, typing animation
     quiz/       QuizInteraction, formats, grading hooks

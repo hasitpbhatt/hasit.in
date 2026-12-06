@@ -19,6 +19,8 @@
     "db:migrate:local": "node scripts/migrate.js --local",
     "db:migrate:remote": "node scripts/migrate.js --remote",
     "check:config": "node scripts/check-config.js",
+    "gen:headers": "node scripts/gen-headers.js",
+    "gen:theme": "node scripts/gen-theme-head.js",
     "build:apps": "node scripts/build-apps.js",
     "pretypecheck": "npm run check:config",
     "typecheck": "tsc --noEmit",

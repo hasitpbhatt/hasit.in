@@ -25,9 +25,6 @@ import {
   Download,
   Volume2,
   VolumeX,
-  Monitor,
-  Moon,
-  Sun,
 } from 'lucide-react';
 import { exportSessionJson } from '@/lib/export/json';
 import { downloadSessionMarkdown } from '@/lib/export/markdown';
@@ -135,8 +132,6 @@ export function MobileFocusView({
   const ttsRate = useSettingsStore((s) => s.ttsRate);
   const setTtsEnabled = useSettingsStore((s) => s.setTtsEnabled);
   const setTtsRate = useSettingsStore((s) => s.setTtsRate);
-  const theme = useSettingsStore((s) => s.theme);
-  const setTheme = useSettingsStore((s) => s.setTheme);
   const session = useSessionStore((state) =>
     state.currentId ? (state.sessions.find((item) => item.id === state.currentId) ?? null) : null,
   );
@@ -272,11 +267,6 @@ export function MobileFocusView({
     [session, updateCurrent],
   );
 
-  const cycleTheme = useCallback(() => {
-    setTheme(theme === 'light' ? 'dark' : theme === 'dark' ? 'auto' : 'light');
-  }, [theme, setTheme]);
-  const ThemeIcon = theme === 'light' ? Sun : theme === 'dark' ? Moon : Monitor;
-
   const conceptProgress = useMemo(() => {
     const conceptNodes = nodes.filter((item) => item.data.kind === 'concept');
     if (!node || conceptNodes.length === 0) return null;
@@ -375,15 +365,6 @@ export function MobileFocusView({
         >
           <List size={14} />
           <span>Table of contents</span>
-        </button>
-        <button
-          className={styles.topActionBtn}
-          onClick={cycleTheme}
-          aria-label={`Theme: ${theme}`}
-          type="button"
-        >
-          <ThemeIcon size={14} />
-          <span>Theme: {theme}</span>
         </button>
         {conceptProgress && <span className={styles.lessonProgress}>{conceptProgress}</span>}
       </div>

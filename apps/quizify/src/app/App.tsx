@@ -1,5 +1,4 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { useTheme } from './useTheme';
 import { useSettingsStore } from '@/shared/stores/settingsStore';
 import { useSessionStore } from '@/shared/stores/sessionStore';
 import { useNotebookStore } from '@/shared/stores/notebookStore';
@@ -43,7 +42,6 @@ function extractHostname(url: string): string {
 }
 
 export function App() {
-  useTheme();
   const [page, setPage] = useState<'welcome' | 'today' | 'progress' | 'canvas'>('welcome');
   const [showGoalModal, setShowGoalModal] = useState(false);
   const [progress, setProgress] = useState<JourneyProgress>({
@@ -359,20 +357,10 @@ export function App() {
     }
   }, []);
 
-  const theme = useSettingsStore((s) => s.theme);
-  const setTheme = useSettingsStore((s) => s.setTheme);
-  const cycleTheme = () => {
-    const next = theme === 'light' ? 'dark' : theme === 'dark' ? 'auto' : 'light';
-    setTheme(next);
-  };
   const main =
     page === 'progress' ? (
       <div key="progress" className="pageEnter">
-        <Toolbar
-          isGenerating={isGenerating}
-          onCancelGeneration={handleCancel}
-          onCycleTheme={cycleTheme}
-        />
+        <Toolbar isGenerating={isGenerating} onCancelGeneration={handleCancel} />
         <ProgressScreen
           progress={progress}
           error={error}
@@ -382,20 +370,12 @@ export function App() {
       </div>
     ) : page === 'canvas' ? (
       <div key="canvas" className={isGenerating ? 'pageEnterInstant' : 'pageEnter'}>
-        <Toolbar
-          isGenerating={isGenerating}
-          onCancelGeneration={handleCancel}
-          onCycleTheme={cycleTheme}
-        />
+        <Toolbar isGenerating={isGenerating} onCancelGeneration={handleCancel} />
         <CanvasPage progress={progress} isGenerating={isGenerating} onHome={goWelcome} />
       </div>
     ) : page === 'today' ? (
       <div key="today" className="pageEnter">
-        <Toolbar
-          isGenerating={isGenerating}
-          onCancelGeneration={handleCancel}
-          onCycleTheme={cycleTheme}
-        />
+        <Toolbar isGenerating={isGenerating} onCancelGeneration={handleCancel} />
         <TodayPage
           onSelectSession={handleSelectSession}
           onNewGoal={() => setShowGoalModal(true)}

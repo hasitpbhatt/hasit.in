@@ -1,7 +1,5 @@
 export type Persona = 'curious' | 'student' | 'professional' | 'expert';
 
-export type Theme = 'light' | 'dark' | 'auto';
-
 export type QuizFormat =
   'multipleChoice' | 'trueFalse' | 'shortAnswer' | 'freeText' | 'fillBlank' | 'ordering';
 

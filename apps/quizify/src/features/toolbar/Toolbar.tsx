@@ -8,14 +8,9 @@ import styles from './Toolbar.module.css';
 interface ToolbarProps {
   isGenerating?: boolean;
   onCancelGeneration?: () => void;
-  onCycleTheme?: () => void;
 }
 
-export function Toolbar({
-  isGenerating = false,
-  onCancelGeneration,
-  onCycleTheme: _onCycleTheme,
-}: ToolbarProps) {
+export function Toolbar({ isGenerating = false, onCancelGeneration }: ToolbarProps) {
   const sessions = useSessionStore((s) => s.sessions);
   const currentId = useSessionStore((s) => s.currentId);
   const select = useSessionStore((s) => s.select);

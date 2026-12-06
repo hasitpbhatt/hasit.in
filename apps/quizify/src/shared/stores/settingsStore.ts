@@ -1,17 +1,14 @@
 import { create } from 'zustand';
-import type { Persona, Theme } from '@/shared/types';
-import { getPreferredTheme, setThemeOnDocument } from '@/app/theme';
+import type { Persona } from '@/shared/types';
 
 interface SettingsState {
   persona: Persona | null;
-  theme: Theme;
   /** Whether Notebook auto-narration should play audio. Default on. */
   ttsEnabled: boolean;
   /** Speech rate for narration (0.5–2). Default 1. */
   ttsRate: number;
 
   setPersona: (p: Persona) => void;
-  setTheme: (t: Theme) => void;
   setTtsEnabled: (on: boolean) => void;
   setTtsRate: (rate: number) => void;
 
@@ -46,7 +43,6 @@ function loadNumber(key: string, fallback: number): number {
 
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   persona: (loadString('quizify:persona') as Persona | '') || 'curious',
-  theme: getPreferredTheme(),
   // Narration is opt-in so a lesson never starts audio unexpectedly.
   ttsEnabled: loadBool('quizify:ttsEnabled', false),
   ttsRate: loadNumber('quizify:ttsRate', 1),
@@ -54,16 +50,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   setPersona: (persona) => {
     saveString('quizify:persona', persona);
     set({ persona });
-  },
-  setTheme: (theme) => {
-    try {
-      if (theme === 'auto') localStorage.removeItem('theme');
-      else localStorage.setItem('theme', theme);
-    } catch {
-      /* private mode */
-    }
-    setThemeOnDocument(theme);
-    set({ theme });
   },
   setTtsEnabled: (on) => {
     saveString('quizify:ttsEnabled', String(on));
