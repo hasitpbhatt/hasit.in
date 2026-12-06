@@ -4,7 +4,7 @@ import { cors } from 'hono/cors';
 import { trx } from '../../../lib/db/trx-queries';
 import { escapeHtml } from '../../../lib/html';
 import { getTrxAuthorPage, renderTrxAuthorPageContent } from '../../../lib/trx-author-pages';
-import { THEME_BOOTSTRAP, THEME_RUNTIME, renderThemeToggle } from '../../../lib/theme';
+import { THEME_HEAD, THEME_RUNTIME, renderThemeToggle } from '../../../lib/theme';
 import type { Env } from '../../../env';
 
 export const userPageRoutes = new Hono<{ Bindings: Env }>();
@@ -45,7 +45,7 @@ function renderUserPage(data: { title: string; content: string }): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
-  ${THEME_BOOTSTRAP}
+  ${THEME_HEAD}
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(data.title)} - TRX Faucet</title>

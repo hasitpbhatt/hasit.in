@@ -45,11 +45,6 @@ vi.mock('@/shared/stores/toastStore', () => ({
   },
 }));
 
-const mockTheme = vi.hoisted(() => vi.fn());
-vi.mock('@/app/useTheme', () => ({
-  useTheme: mockTheme,
-}));
-
 vi.mock('@/features/welcome/WelcomeModal', () => ({
   WelcomeModal: ({
     onGenerate,

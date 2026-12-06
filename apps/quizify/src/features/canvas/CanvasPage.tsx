@@ -29,10 +29,7 @@ import {
   RefreshCw,
   AlertTriangle,
   CircleHelp,
-  Monitor,
-  Moon,
   Plus,
-  Sun,
   Download,
 } from 'lucide-react';
 import { useNotebookStore } from '@/shared/stores/notebookStore';
@@ -147,8 +144,6 @@ export function CanvasPage({ progress, isGenerating = false, onHome }: CanvasPag
   const ttsRate = useSettingsStore((s) => s.ttsRate);
   const setTtsEnabled = useSettingsStore((s) => s.setTtsEnabled);
   const setTtsRate = useSettingsStore((s) => s.setTtsRate);
-  const theme = useSettingsStore((s) => s.theme);
-  const setTheme = useSettingsStore((s) => s.setTheme);
   const ttsPlaying = useNotebookStore((s) => s.ttsPlaying);
   const ttsPaused = useNotebookStore((s) => s.ttsPaused);
   const segmentIndex = useNotebookStore((s) => s.segmentIndex);
@@ -814,12 +809,6 @@ export function CanvasPage({ progress, isGenerating = false, onHome }: CanvasPag
     setShowShortcuts(true);
   }, []);
 
-  const cycleTheme = useCallback(() => {
-    const next = theme === 'light' ? 'dark' : theme === 'dark' ? 'auto' : 'light';
-    setTheme(next);
-  }, [setTheme, theme]);
-  const ThemeIcon = theme === 'light' ? Sun : theme === 'dark' ? Moon : Monitor;
-
   // Global keyboard shortcuts: N = add note, ? = help, Escape = close quiz
   useKeyboardShortcuts({
     enabled: !isMobile,
@@ -1158,14 +1147,6 @@ export function CanvasPage({ progress, isGenerating = false, onHome }: CanvasPag
                 type="button"
               >
                 <CircleHelp size={14} />
-              </button>
-              <button
-                onClick={cycleTheme}
-                title={`Theme: ${theme}`}
-                aria-label={`Theme: ${theme}`}
-                type="button"
-              >
-                <ThemeIcon size={14} />
               </button>
               <button
                 onClick={() => setShowExport(true)}

@@ -10,7 +10,8 @@ import {
 import { renderNoDataState } from '../../../lib/ui-components.ts';
 import { renderAuthorNav, renderQuoteOfDay } from '../../../lib/quotes.ts';
 import { renderCmcWidget, renderFaucetFooterLinks } from '../../../lib/cmc-widget.ts';
-import { THEME_BOOTSTRAP, THEME_RUNTIME, renderThemeToggle } from '../../../lib/theme';
+import { renderAppSwitcher } from '../../../lib/app-nav.ts';
+import { THEME_HEAD, THEME_RUNTIME, renderThemeToggle } from '../../../lib/theme';
 
 export interface ClaimPageData {
   page: 'eligible' | 'paid' | 'visit_later' | 'disabled';
@@ -50,17 +51,7 @@ function renderNav(trxOrigin: string): string {
     <div class="nav-links">
       <a href="https://hasit.in" class="nav-link">Home</a>
       <a href="https://blog.hasit.in" class="nav-link">Blog</a>
-      <div class="nav-dropdown">
-        <button class="nav-link nav-dropdown-trigger" aria-expanded="false" aria-haspopup="true">Apps ▾</button>
-        <div class="nav-dropdown-menu" role="menu">
-          <a href="https://ai.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">🤖</span><span>Hasit AI</span></a>
-          <a href="https://fitness.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">💪</span><span>Fitness</span></a>
-          <a href="https://quizify.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">⚡</span><span>Quizify</span></a>
-          <a href="https://validate-llm.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">✅</span><span>Validate LLM</span></a>
-          <a href="https://interview.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">🎯</span><span>Interview</span></a>
-          <a href="${escapeHtml(trxOrigin)}" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">💰</span><span>TRX Faucet</span></a>
-        </div>
-      </div>
+      ${renderAppSwitcher('Apps', trxOrigin)}
       ${renderThemeToggle()}
     </div>
   </div>
@@ -71,7 +62,7 @@ function renderHead(data: ClaimPageData): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
-  ${THEME_BOOTSTRAP}
+  ${THEME_HEAD}
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Hasit's Tron (TRX) Faucet</title>
@@ -93,6 +84,10 @@ function renderHead(data: ClaimPageData): string {
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="//cdn.jsdelivr.net/bootstrap/3.3.4/css/bootstrap.min.css">
   <link rel="stylesheet" href="/theme.css">
+  <!-- The header lockup uses .brand-lockup/.brand-name/.brand-app. Without this
+       file those classes matched nothing and the lockup fell back to Bootstrap's
+       plain anchor styling. Loaded before the app stylesheet, as everywhere else. -->
+  <link rel="stylesheet" href="/brand.css">
   <link rel="stylesheet" href="/styles-trx.css">
   ${renderAnalyticsTags(data.site)}
   ${renderAdsenseLoader(data.site)}
@@ -109,7 +104,7 @@ function renderHeader(data: ClaimPageData): string {
   return `<div class="container">
   ${renderAdSlot(data.site, 'ad-header')}
 
-  <h1 class="trx-title text-center"><a class="brand-lockup trx-brand-lockup" href="https://hasit.in" aria-label="Hasit home"><img src="/brand/mark.svg" alt="" width="28" height="28"><span class="brand-name">Hasit</span><span class="brand-sep" aria-hidden="true">/</span><span class="brand-app">TRX Faucet</span></a></h1>
+  <h1 class="trx-title text-center"><a class="brand-lockup" href="https://hasit.in" aria-label="Hasit home"><img src="/brand/mark.svg" alt="" width="28" height="28"><span class="brand-name">Hasit</span><span class="brand-sep" aria-hidden="true">/</span><span class="brand-app">TRX Faucet</span></a></h1>
   <p class="trx-short">Claim free TRX on our TRON faucet! Instant FaucetPay payouts, no fees.</p>
   <p class="text-center text-muted disclaimer">I run this page just for fun, not a paid/unpaid promotion.</p>
 
@@ -251,13 +246,14 @@ export function renderClaimPage(data: ClaimPageData): string {
 
   return `${renderHead(data)}
 <body>
+<a href="#main" class="skip-link">Skip to content</a>
 ${renderNav(`https://${data.trxHost}`)}
 ${renderHeader(data)}
-<div class="container">
+<main id="main" class="container">
 ${renderFlash(data)}
 ${content}
 ${renderQuoteOfDay()}
-</div>
+</main>
 ${renderFooter(data)}
 
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>

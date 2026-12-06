@@ -1,9 +1,10 @@
 /*
  * hasit.in — shared theme runtime.
  *
- * Kept dependency-free and tiny because every app loads it. The bootstrap part
- * is inlined into each document's <head> (see THEME_BOOTSTRAP below) so the
- * correct theme is applied before first paint; this file only wires up clicks.
+ * Kept dependency-free and tiny because every app loads it. The anti-flicker
+ * bootstrap is NOT here: each document inlines it in <head> (generated from
+ * src/lib/theme.ts by scripts/gen-theme-head.js) so the correct theme is on
+ * <html> before first paint. This file only handles clicks and OS-following.
  */
 (function () {
   'use strict';
@@ -36,6 +37,9 @@
     root.classList.toggle('dark-theme', theme === 'dark');
     root.classList.toggle('light-theme', theme === 'light');
     root.style.colorScheme = theme;
+    // `data-theme` is what Quizify's notebook stylesheets key off; keep it in
+    // step here so no app needs a MutationObserver to mirror the class.
+    root.setAttribute('data-theme', theme);
 
     if (persist) {
       try {
@@ -54,6 +58,31 @@
     apply(current() === 'dark' ? 'light' : 'dark', true);
   }
 
+  /*
+   * Keep the browser UI (address bar, status bar) matching the page.
+   *
+   * The documents ship two `theme-color` metas scoped by media query, which
+   * follows the OS but not an explicit choice: a visitor on a light OS who
+   * picks dark got a light status bar around a dark page. The event already
+   * existed with no listeners; this is the one that needed it.
+   */
+  var THEME_COLORS = { light: '#FBFAF7', dark: '#14130F' };
+
+  function syncThemeColor(theme) {
+    var color = THEME_COLORS[theme] || THEME_COLORS.light;
+    var metas = document.querySelectorAll('meta[name="theme-color"]');
+    // Keep one meta and drop the media-scoped siblings: with an explicit
+    // choice made, the media queries are what would override it.
+    for (var i = 0; i < metas.length; i++) {
+      if (i === 0) {
+        metas[i].removeAttribute('media');
+        metas[i].setAttribute('content', color);
+      } else if (metas[i].parentNode) {
+        metas[i].parentNode.removeChild(metas[i]);
+      }
+    }
+  }
+
   function init() {
     // One delegated listener instead of binding each button. React (and any
     // other client renderer) mounts its own toggles after this script runs, and
@@ -66,6 +95,13 @@
       if (!target.closest('[data-theme-toggle]')) return;
       event.preventDefault();
       toggle();
+    });
+
+    // Mirror the resolved theme onto the browser chrome, including the very
+    // first paint (the bootstrap already resolved the theme by now).
+    syncThemeColor(current());
+    root.addEventListener('hasit:themechange', function (event) {
+      syncThemeColor(event.detail.theme);
     });
 
     // Follow the OS only while the visitor has not chosen a theme themselves.

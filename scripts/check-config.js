@@ -4,9 +4,11 @@
 // 1. Secrets must never live in wrangler.toml [vars].
 // 2. public/ads.txt must advertise the publisher id from ADSENSE_CLIENT.
 // 3. [assets] html_handling must be "none" so the SPA shell rewrite works.
+// 4. public/_headers must be the generated output of src/lib/csp.ts.
 //
 // Run with: npm run check:config
 
+import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 
@@ -76,6 +78,67 @@ if (!adsenseClient) {
     errors.push(
       `public/ads.txt does not advertise "${publisherId}" (ADSENSE_CLIENT=${adsenseClient})`
     );
+  }
+}
+
+if (errors.length > 0) {
+  for (const error of errors) console.error(`✖ ${error}`);
+  process.exit(1);
+}
+
+// 4. public/_headers must stay generated from src/lib/csp.ts.
+//
+// The policy had two hand-maintained copies that drifted (different
+// connect-src, img-src and frame-src). The committed file must be the exact
+// output of the generator, so a deploy can never ship a stale policy.
+{
+  const headersPath = path.join(root, 'public', '_headers');
+  const before = fs.existsSync(headersPath) ? fs.readFileSync(headersPath, 'utf8') : null;
+  if (before === null) {
+    errors.push('public/_headers is missing - run: npm run gen:headers');
+  } else {
+    execFileSync(process.execPath, [path.join(root, 'scripts', 'gen-headers.js')], {
+      cwd: root,
+      stdio: 'pipe',
+    });
+    // Normalise line endings: a Windows checkout has CRLF, the generator writes LF.
+    const normalize = (text) => text.replace(/\r\n/g, '\n');
+    if (normalize(fs.readFileSync(headersPath, 'utf8')) !== normalize(before)) {
+      // Restore the committed file so the working tree is not left modified.
+      fs.writeFileSync(headersPath, before);
+      errors.push('public/_headers is stale - run: npm run gen:headers');
+    }
+  }
+}
+
+if (errors.length > 0) {
+  for (const error of errors) console.error(`✖ ${error}`);
+  process.exit(1);
+}
+
+// 5. The theme head block in each static app shell must match src/lib/theme.ts.
+//
+// Five hand-rolled anti-flicker scripts had quietly diverged (some set
+// data-theme, some did not). The block is generated now; a stale copy would
+// bring back the flash-of-wrong-theme on that one host. Compared in memory so
+// this check never leaves the working tree modified.
+{
+  const { APP_SHELLS, applyThemeHead, readShell } = await import('./gen-theme-head.js');
+  for (const rel of APP_SHELLS) {
+    let html;
+    try {
+      html = readShell(rel);
+    } catch {
+      errors.push(`${rel} is missing`);
+      continue;
+    }
+    if (!html.includes('<!-- theme-head:start -->')) {
+      errors.push(`${rel} is missing the theme-head markers`);
+      continue;
+    }
+    if (applyThemeHead(html) !== html) {
+      errors.push(`theme head is stale in ${rel} - run: npm run gen:theme`);
+    }
   }
 }
 

@@ -5,6 +5,21 @@
  * mark and wordmark so app stylesheets stay in charge of layout.
  */
 
+/*
+ * The lockup is usually the page's only <h1>, so the heading wrapper has to
+ * drop the browser's heading defaults (2em, bold, block margins) or the brand
+ * renders at twice its intended size.
+ */
+.brand-heading {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
 .brand-lockup {
   display: inline-flex;
   align-items: center;

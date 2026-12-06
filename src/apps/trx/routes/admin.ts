@@ -14,7 +14,7 @@ import {
 } from '../../../middleware/session';
 import { setNewPass, verifyPass, safeEqual } from '../../../lib/auth/db';
 import { escapeHtml } from '../../../lib/html';
-import { THEME_BOOTSTRAP, THEME_RUNTIME, renderThemeToggle } from '../../../lib/theme';
+import { THEME_HEAD, THEME_RUNTIME, renderThemeToggle } from '../../../lib/theme';
 import { strictRateLimitMiddleware } from '../../../middleware/rate-limit';
 import type { Env } from '../../../env';
 
@@ -219,7 +219,7 @@ function renderAdminLogin(): string {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Admin Login - TRX Faucet</title>
-    ${THEME_BOOTSTRAP}
+    ${THEME_HEAD}
   <link rel="stylesheet" href="//cdn.jsdelivr.net/bootstrap/3.3.4/css/bootstrap.min.css">
     <link rel="stylesheet" href="/theme.css">
   <style>
@@ -275,7 +275,7 @@ function renderAdminDashboard(data: AdminDashboardData): string {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Admin Dashboard - TRX Faucet</title>
-    ${THEME_BOOTSTRAP}
+    ${THEME_HEAD}
   <link rel="stylesheet" href="//cdn.jsdelivr.net/bootstrap/3.3.4/css/bootstrap.min.css">
     <link rel="stylesheet" href="/theme.css">
   <style>
@@ -383,7 +383,7 @@ function renderAdminSettings(settings: Map<string, string>, csrf: string): strin
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Admin Settings - TRX Faucet</title>
-    ${THEME_BOOTSTRAP}
+    ${THEME_HEAD}
   <link rel="stylesheet" href="//cdn.jsdelivr.net/bootstrap/3.3.4/css/bootstrap.min.css">
     <link rel="stylesheet" href="/theme.css">
   <style>

@@ -7,7 +7,8 @@ import {
   renderAdsenseLoader,
   renderAnalyticsTags,
 } from '../../lib/site-config';
-import { THEME_BOOTSTRAP, THEME_RUNTIME, renderThemeToggle } from '../../lib/theme';
+import { THEME_HEAD, THEME_RUNTIME, renderThemeToggle } from '../../lib/theme';
+import { renderAppSwitcher } from '../../lib/app-nav';
 import { TRX_PUBLIC_ORIGIN } from '../../lib/trx-host';
 
 export const portfolioApp = new Hono<{ Bindings: Env }>();
@@ -23,7 +24,7 @@ portfolioApp.get('/', (c) => {
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
-  ${THEME_BOOTSTRAP}
+  ${THEME_HEAD}
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Hasit Bhatt — Staff Engineer, AI Products & Systems</title>
@@ -51,24 +52,14 @@ portfolioApp.get('/', (c) => {
 
   <nav class="nav" role="navigation" aria-label="Main navigation">
     <div class="nav-inner">
-      <a href="#" class="nav-logo" aria-label="Home"><img src="/brand/mark.svg" alt="" width="26" height="26"></a>
+      <a href="#top" class="nav-logo" aria-label="Hasit home"><img src="/brand/mark.svg" alt="" width="26" height="26"></a>
       <div class="nav-links">
         <a href="#work" class="nav-link">Experience</a>
         <a href="#projects" class="nav-link">Selected work</a>
         <a href="#musings" class="nav-link">Writing</a>
-        <a href="#ecosystem" class="nav-link">Products</a>
+        <a href="#progress" class="nav-link">Products</a>
         <a href="#connect" class="nav-link">Contact</a>
-        <div class="nav-dropdown">
-           <button class="nav-link nav-dropdown-trigger" aria-expanded="false" aria-haspopup="true">Built by Hasit ▾</button>
-          <div class="nav-dropdown-menu" role="menu">
-            <a href="https://ai.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">🤖</span><span>Hasit AI</span></a>
-            <a href="https://fitness.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">💪</span><span>Hasit Fitness</span></a>
-            <a href="https://quizify.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">⚡</span><span>Quizify</span></a>
-            <a href="https://validate-llm.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">✅</span><span>Validate LLM</span></a>
-            <a href="https://interview.hasit.in" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">🎯</span><span>Interview</span></a>
-            <a href="${TRX_PUBLIC_ORIGIN}" class="nav-dropdown-item" role="menuitem"><span class="nav-dropdown-icon">💰</span><span>TRX Faucet</span></a>
-          </div>
-        </div>
+        ${renderAppSwitcher('Built by Hasit')}
         ${renderThemeToggle()}
       </div>
       <button class="nav-hamburger" type="button" aria-label="Menu" aria-expanded="false">
@@ -93,7 +84,13 @@ portfolioApp.get('/', (c) => {
     </div>
   </header>
 
-  <section id="ecosystem" class="ecosystem-section reveal">
+  <!--
+    "progress" is the destination of the "Explore Hasit" link in Hasit AI and
+    Hasit Fitness. They have pointed here since those apps shipped and the
+    anchor never existed, so the link landed at the top of the page. It marks
+    the products section, which is what someone leaving an app is looking for.
+  -->
+  <section id="progress" class="ecosystem-section reveal">
     <div class="container">
         <div class="section-header" style="text-align: center;">
         <p class="eyebrow">Independent products</p>
@@ -201,54 +198,54 @@ portfolioApp.get('/', (c) => {
           <p class="section-subtitle" style="margin-left: auto; margin-right: auto;">Side projects, experiments, and things that scratch an itch.</p>
         </div>
         <div class="projects-grid">
-          <div class="project-card" onclick="window.location.href='https://validate-llm.hasit.in'">
+          <a href="https://validate-llm.hasit.in" class="project-card">
             <div class="project-icon" aria-hidden="true">🔑</div>
             <h3>Hasit LLM Validator</h3>
             <p>Point it at any LLM API - OpenAI-compatible or Anthropic - and it works out which models your key can actually reach, then lets you send a real chat completion and inspect exactly what came back. Your bearer token never leaves your browser.</p>
-            <a href="https://validate-llm.hasit.in" class="project-link" onclick="event.stopPropagation()">Try it →</a>
-          </div>
+            <span class="project-link">Try it →</span>
+          </a>
 
-          <div class="project-card" onclick="window.open('https://github.com/Continuum-AI-Corp/OrcaRouter-Lite', '_blank')">
+          <a href="https://github.com/Continuum-AI-Corp/OrcaRouter-Lite" class="project-card" target="_blank" rel="noopener noreferrer">
             <div class="project-icon" aria-hidden="true">🐋</div>
             <h3>OrcaRouter Lite</h3>
             <p>An open-source contributor to a 1.7k-star, MIT-licensed LLM router: self-hosted, OpenAI-compatible, and model="auto" resolves to the cheapest model that can genuinely handle the request. Anthropic and Gemini ingress, cross-provider prompt cache, keys sealed at rest.</p>
-            <a href="https://github.com/Continuum-AI-Corp/OrcaRouter-Lite" class="project-link" target="_blank" onclick="event.stopPropagation()">See the repo →</a>
-          </div>
+            <span class="project-link">See the repo →</span>
+          </a>
 
-          <div class="project-card" onclick="window.location.href='books/what-is-a-man-fixing.html'">
+          <a href="books/what-is-a-man-fixing.html" class="project-card">
             <div class="project-icon" aria-hidden="true">🕯️</div>
             <h3>What Is a Man Fixing?</h3>
             <p>A short philosophical fable: a man who has spent his life being the most capable person in the room goes to his dead uncle's dark lighthouse, and finds a notebook with almost nothing in it. 21,000 words, and the question is never answered. Read free in the browser, built for a phone.</p>
-            <a href="books/what-is-a-man-fixing.html" class="project-link" onclick="event.stopPropagation()">Read the Book →</a>
-          </div>
+            <span class="project-link">Read the Book →</span>
+          </a>
 
-          <div class="project-card" onclick="window.open('https://instagram.com/hasit_bhatt', '_blank')">
+          <a href="https://instagram.com/hasit_bhatt" class="project-card" target="_blank" rel="noopener noreferrer">
             <div class="project-icon" aria-hidden="true">📝</div>
-            <h3>Quotes & Poetry</h3>
+            <h3>Quotes &amp; Poetry</h3>
             <p>Words that make me pause - a collection of poetry, thoughtful quotes, and quiet musings on Instagram.</p>
-            <a href="https://instagram.com/hasit_bhatt" class="project-link" target="_blank" onclick="event.stopPropagation()">Follow @hasit_bhatt →</a>
-          </div>
+            <span class="project-link">Follow @hasit_bhatt →</span>
+          </a>
 
-          <div class="project-card" onclick="window.open('https://hasitpbhatt.medium.com/', '_blank')">
+          <a href="https://hasitpbhatt.medium.com/" class="project-card" target="_blank" rel="noopener noreferrer">
             <div class="project-icon" aria-hidden="true">✍️</div>
-            <h3>Writing & Reflection</h3>
+            <h3>Writing &amp; Reflection</h3>
             <p>Where I share thoughts on software engineering history, system design, and the occasional poem or story that caught my attention.</p>
-            <a href="https://hasitpbhatt.medium.com/" class="project-link" target="_blank" onclick="event.stopPropagation()">Read My Thoughts →</a>
-          </div>
+            <span class="project-link">Read My Thoughts →</span>
+          </a>
 
-          <div class="project-card" onclick="window.location.href='https://quizify.hasit.in'">
+          <a href="https://quizify.hasit.in" class="project-card">
             <div class="project-icon" aria-hidden="true">⚡</div>
             <h3>Quizify by Hasit</h3>
             <p>Learn anything from a URL. Paste any article, book, or webpage and get instant interactive AI-generated quizzes - effortless learning from any content.</p>
-            <a href="https://quizify.hasit.in" class="project-link" onclick="event.stopPropagation()">Try Quizify →</a>
-          </div>
+            <span class="project-link">Try Quizify →</span>
+          </a>
 
-          <div class="project-card" onclick="window.location.href='${TRX_PUBLIC_ORIGIN}'">
+          <a href="${TRX_PUBLIC_ORIGIN}" class="project-card">
             <div class="project-icon" aria-hidden="true">💰</div>
             <h3>Hasit TRX Faucet</h3>
             <p>Free TRX faucet with instant FaucetPay payouts. Memory game verification, referral program, and daily claims.</p>
-            <a href="${TRX_PUBLIC_ORIGIN}" class="project-link" onclick="event.stopPropagation()">Claim TRX →</a>
-          </div>
+            <span class="project-link">Claim TRX →</span>
+          </a>
         </div>
       </div>
     </section>
@@ -271,19 +268,19 @@ portfolioApp.get('/', (c) => {
           <p class="section-subtitle">Find me across the web.</p>
         </div>
         <div class="connect-grid">
-          <a href="https://github.com/hasitpbhatt" class="connect-link" target="_blank" aria-label="GitHub">
+          <a href="https://github.com/hasitpbhatt" class="connect-link" target="_blank" rel="noopener noreferrer" aria-label="GitHub">
             <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
             GitHub
           </a>
-          <a href="https://linkedin.com/in/hasitpbhatt" class="connect-link" target="_blank" aria-label="LinkedIn">
+          <a href="https://linkedin.com/in/hasitpbhatt" class="connect-link" target="_blank" rel="noopener noreferrer" aria-label="LinkedIn">
             <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 01-2.063-2.065 2.064 2.064 0 112.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/></svg>
             LinkedIn
           </a>
-          <a href="https://hasitpbhatt.medium.com/" class="connect-link" target="_blank" aria-label="Medium">
+          <a href="https://hasitpbhatt.medium.com/" class="connect-link" target="_blank" rel="noopener noreferrer" aria-label="Medium">
             <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M0 0v24h24V0H0zm19.938 5.686L18.651 6.92a.376.376 0 00-.143.362v9.067a.376.376 0 00.143.361l1.257 1.234v.271h-6.322v-.27l1.302-1.264c.128-.128.128-.165.128-.36V8.99l-3.62 9.195h-.49L6.69 8.99v6.163a.85.85 0 00.233.707l1.694 2.054v.271H3.815v-.27l1.694-2.054a.82.82 0 00.218-.707V8.027a.624.624 0 00-.203-.526L4.025 5.686v-.27h4.574l3.536 7.759 3.11-7.759H19.94v.27z"/></svg>
             Medium
           </a>
-          <a href="https://instagram.com/hasit_bhatt" class="connect-link" target="_blank" aria-label="Instagram">
+          <a href="https://instagram.com/hasit_bhatt" class="connect-link" target="_blank" rel="noopener noreferrer" aria-label="Instagram">
             <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zM12 0C8.741 0 8.333.014 7.053.072 2.695.272.273 2.69.073 7.052.014 8.333 0 8.741 0 12c0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98C8.333 23.986 8.741 24 12 24c3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98C15.668.014 15.259 0 12 0zm0 5.838a6.162 6.162 0 100 12.324 6.162 6.162 0 000-12.324zM12 16a4 4 0 110-8 4 4 0 010 8zm6.406-11.845a1.44 1.44 0 100 2.881 1.44 1.44 0 000-2.881z"/></svg>
             Instagram
           </a>
@@ -297,13 +294,14 @@ portfolioApp.get('/', (c) => {
   <footer>
     <div class="container-narrow">
       <a href="#top" class="back-to-top">Back to top ↑</a>
-      <p class="footer-copyright">© <span id="year"></span> Hasit Bhatt. All rights reserved.</p>
+      <!-- The year is rendered server-side. It used to be an empty <span>
+           filled in by JS, so with JS off (or before the script ran) the
+           footer read "©  Hasit Bhatt" with a gap where the year belongs. -->
+      <p class="footer-copyright">© ${new Date().getFullYear()} Hasit Bhatt. All rights reserved.</p>
     </div>
   </footer>
 
   <script>
-    document.getElementById('year').textContent = new Date().getFullYear();
-    
     // Particles
     (function() {
       var canvas = document.getElementById('particles-canvas');
@@ -353,8 +351,17 @@ portfolioApp.get('/', (c) => {
     (function() {
       var hamburger = document.querySelector('.nav-hamburger'); var menu = document.querySelector('.nav-links');
       if (!hamburger || !menu) return;
-      hamburger.addEventListener('click', function() { var isOpen = menu.classList.toggle('open'); hamburger.classList.toggle('open'); hamburger.setAttribute('aria-expanded', isOpen); document.body.style.overflow = isOpen ? 'hidden' : ''; if (isOpen) { hamburger.setAttribute('aria-label', 'Close menu'); } else { hamburger.setAttribute('aria-label', 'Menu'); } });
-      menu.querySelectorAll('a').forEach(function(link) { link.addEventListener('click', function() { menu.classList.remove('open'); hamburger.classList.remove('open'); hamburger.setAttribute('aria-expanded', 'false'); hamburger.setAttribute('aria-label', 'Menu'); document.body.style.overflow = ''; }); });
+      function closeMenu() { menu.classList.remove('open'); hamburger.classList.remove('open'); hamburger.setAttribute('aria-expanded', 'false'); hamburger.setAttribute('aria-label', 'Menu'); document.body.style.overflow = ''; }
+      hamburger.addEventListener('click', function() { var isOpen = menu.classList.toggle('open'); hamburger.classList.toggle('open'); hamburger.setAttribute('aria-expanded', String(isOpen)); document.body.style.overflow = isOpen ? 'hidden' : ''; hamburger.setAttribute('aria-label', isOpen ? 'Close menu' : 'Menu'); });
+      /*
+       * One delegated listener. The app switcher's items are inside the
+       * dropdown, so a listener bound only to links that existed at load time
+       * closed the panel for the top-level links but left it open when someone
+       * picked an app — the navigation happened underneath an open full-screen
+       * menu.
+       */
+      menu.addEventListener('click', function(e) { if (e.target.closest('a')) closeMenu(); });
+      document.addEventListener('keydown', function(e) { if (e.key === 'Escape' && menu.classList.contains('open')) { closeMenu(); hamburger.focus(); } });
     })();
 
     // Dropdown
