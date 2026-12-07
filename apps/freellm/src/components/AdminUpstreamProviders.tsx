@@ -100,10 +100,16 @@ export default function AdminUpstreamProviders() {
 
   async function revealKeys(provider: UpstreamProvider) {
     if (!confirm(`Reveal the bearer keys for "${provider.label}"? They will be shown on screen — make sure nobody is watching.`)) return
+    const justification = prompt('Why do you need to reveal these keys? (At least 10 characters)')?.trim()
+    if (!justification) return
+    if (justification.length < 10) {
+      setActionError('Reveal failed: Justification must be at least 10 characters.')
+      return
+    }
     setBusyKey(`reveal:${provider.id}`)
     setActionError('')
     try {
-      const data = await api.post<{ keys: UpstreamKey[] }>(`/admin/upstream-providers/${provider.id}/reveal`)
+      const data = await api.post<{ keys: UpstreamKey[] }>(`/admin/upstream-providers/${provider.id}/reveal`, { justification })
       setRevealed({ id: provider.id, keys: data.keys })
       try {
         // Copy the first key to clipboard
