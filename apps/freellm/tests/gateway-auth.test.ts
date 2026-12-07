@@ -50,6 +50,7 @@ before(async () => {
   ])
   env = {
     DB: db,
+    RATE_LIMITER: {} as never,
     freellm_sessions: {
       get: async () => null,
       put: async () => undefined,
