@@ -16,11 +16,19 @@ document.addEventListener('DOMContentLoaded', function() {
     document.querySelectorAll('.copy-trigger').forEach(trigger => {
         trigger.addEventListener('click', function(e) {
             e.preventDefault();
-            const textToCopy = this.getAttribute('data-copy');
-            if (textToCopy) {
-                navigator.clipboard.writeText(textToCopy).then(() => {
-                    window.showTrxToast('Copied to clipboard!');
-                }).catch(() => {
+        const textToCopy = this.getAttribute('data-copy');
+        if (textToCopy) {
+                const copied = () => {
+                    window.showTrxToast('Referral link copied.');
+                    const status = document.getElementById('referral-copy-status');
+                    if (status) status.textContent = 'Referral link copied to clipboard.';
+                };
+                const failed = () => {
+                    window.showTrxToast('Could not copy the referral link. Select and copy it manually.');
+                    const status = document.getElementById('referral-copy-status');
+                    if (status) status.textContent = 'Could not copy the referral link. Select and copy it manually.';
+                };
+                if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(textToCopy).then(copied).catch(() => {
                     // Fallback
                     const textarea = document.createElement('textarea');
                     textarea.value = textToCopy;
@@ -28,13 +36,14 @@ document.addEventListener('DOMContentLoaded', function() {
                     document.body.appendChild(textarea);
                     textarea.select();
                     try {
-                        document.execCommand('copy');
-                        window.showTrxToast('Copied to clipboard!');
+                        if (document.execCommand('copy')) copied();
+                        else failed();
                     } catch (err) {
-                        window.showTrxToast('Failed to copy');
+                        failed();
                     }
                     document.body.removeChild(textarea);
                 });
+                else failed();
             }
         });
     });
@@ -53,10 +62,13 @@ document.addEventListener('DOMContentLoaded', function() {
                 const tronRegex = /^T[1-9A-HJ-NP-Za-km-z]{33}$/;
                 if (val === '') {
                     inputEl.style.borderColor = 'var(--border-strong)';
+                    inputEl.removeAttribute('aria-invalid');
                 } else if (tronRegex.test(val)) {
                     inputEl.style.borderColor = 'var(--success)';
+                    inputEl.removeAttribute('aria-invalid');
                 } else {
                     inputEl.style.borderColor = 'var(--danger)';
+                    inputEl.setAttribute('aria-invalid', 'true');
                 }
 
                 // Keep the referral link in sync with the typed address.

@@ -21,6 +21,15 @@ src/                         React SPA
 tests/                       unit + D1-backed integration tests (node --test)
 ```
 
+## Public Validate and operations
+
+- `https://ai.hasit.in/validate` is a public, unmetered OpenAI-compatible endpoint check. It requires no login, Hasit API token, or credits. The API is `POST /api/validate`; credentials are request-memory only, never persisted, and the returned diagnostic omits prompt, completion, endpoint, and credential values.
+- Validation has an 8 KiB streaming request-body cap, a 10/minute per-client Durable Object limit, a 12-second outbound timeout, a 64 KiB response cap, HTTPS-only targets, redirect revalidation, and private-address blocking via the shared `src/lib/outbound.ts` helper. As documented in that helper, DNS rebinding cannot be guaranteed against by this runtime-level hostname check.
+- `validate-llm.hasit.in` remains mounted for existing `/api/*` proxy clients. Browser GET/HEAD page requests redirect to `/validate`; no second validator SPA is built. The legacy proxy API behavior, including its prior supported HTTP methods, is intentionally retained.
+- Provider attempts are stored in `freellm_provider_attempts`, with a 7-day rolling cleanup trigger. Stored fields are random internal row IDs, provider/model/key row IDs, attempt number, outcome, HTTP status, normalized error category, latency, stream/fallback flags, and timestamp; no prompts, completions, provider credentials, headers, email, or caller-provided IDs are recorded. Accepted upstream attempts receive one initial attempt record; post-acceptance stream completion does not add a duplicate success, while client aborts and stream failures add a separate lifecycle failure record. Admin-only `GET /api/admin/provider-monitoring?hours=24` powers the Admin → Monitoring view; `hours` is clamped to 1–720.
+
+The provider-attempt schema is root-owned migration `migrations/017_ai_provider_attempts.sql`. Review/apply it through the normal migration process before deploying code that enables telemetry.
+
 Root-owned runtime code lives in `src/apps/freellm/` and `migrations/` at the repository root. Root `migrations/013_freellm_remove_user_credentials.sql` retires personal vault rows.
 
 ## Local development

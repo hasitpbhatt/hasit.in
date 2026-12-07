@@ -15,7 +15,7 @@ import {
   validateUpstreamModel,
   validateUsername,
 } from '../functions/lib/validate'
-import { validateOpenAiEndpoint } from '../../../src/lib/validator-proxy'
+import { fetchOpenAiModels, validateOpenAiEndpoint } from '../../../src/lib/validator-proxy'
 import { freellmApp } from '../../../src/apps/freellm/index'
 import type { Env } from '../../../src/env.d'
 
@@ -37,6 +37,39 @@ test('anonymous validation returns bounded diagnostics without provider content 
     assert.equal(result.category, 'success')
     assert.equal(JSON.stringify(result).includes('ephemeral-test-key'), false)
     assert.equal(JSON.stringify(result).includes('private completion text'), false)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test('model discovery returns bounded OpenAI and generic model IDs without exposing response bodies', async () => {
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    assert.equal(String(input), 'https://api.example.com/v1/models')
+    assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer ephemeral-test-key')
+    return Response.json({ data: [{ id: 'model-a' }, { id: 'model-b' }, { id: 'model-a' }] })
+  }) as typeof fetch
+  try {
+    const result = await fetchOpenAiModels({ endpoint: 'https://api.example.com/v1', apiKey: 'ephemeral-test-key' })
+    assert.deepEqual(result.models, ['model-a', 'model-b'])
+    assert.equal(result.category, 'success')
+    assert.equal(JSON.stringify(result).includes('ephemeral-test-key'), false)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test('model discovery blocks private targets and HTTP redirects before forwarding credentials', async () => {
+  let calls = 0
+  globalThis.fetch = (async () => {
+    calls += 1
+    return new Response(null, { status: 302, headers: { Location: 'http://api.example.com/models' } })
+  }) as typeof fetch
+  try {
+    const privateResult = await fetchOpenAiModels({ endpoint: 'https://127.0.0.1/v1', apiKey: 'temporary-secret' })
+    const redirectResult = await fetchOpenAiModels({ endpoint: 'https://api.example.com/v1', apiKey: 'temporary-secret' })
+    assert.equal(privateResult.category, 'blocked_target')
+    assert.equal(redirectResult.category, 'blocked_target')
+    assert.equal(calls, 1)
   } finally {
     globalThis.fetch = realFetch
   }
@@ -162,6 +195,21 @@ test('anonymous AI validation API requires neither session, API token, credits, 
     }, validationEnv(true), { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext)
     assert.equal(response.status, 200)
     assert.equal((await response.json() as { ok: boolean }).ok, true)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test('anonymous model discovery API returns model IDs without requiring login or pool DB', async () => {
+  globalThis.fetch = (async () => Response.json({ data: [{ id: 'example-model' }] })) as typeof fetch
+  try {
+    const response = await freellmApp.request('/api/validate/models', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ endpoint: 'https://api.example.com/v1', apiKey: 'secret' }),
+    }, validationEnv(true), { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext)
+    assert.equal(response.status, 200)
+    assert.deepEqual((await response.json() as { models: string[] }).models, ['example-model'])
   } finally {
     globalThis.fetch = realFetch
   }

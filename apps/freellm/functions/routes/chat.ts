@@ -16,6 +16,7 @@ import { estimateReserve, computeSpendable, placeHold, settleRequest, IMAGE_RESE
 import { contentImageCount, contentTextLength, parseOpenAiMessages } from '../lib/openai-messages'
 import { aliasSupportsVision, loadAlias, openCall, recordOutcome, resolveCandidates, type ModelProviderRow, type UpstreamProviderWithModel } from '../lib/providers' // up_labels is unused and can be removed in future
 import { readJsonBody } from '../lib/request-body'
+import { recordProviderStreamLifecycleFailure } from '../lib/telemetry'
 import { tierGatedMessage } from '../lib/tiers'
 import type { Bindings, UpstreamKeyRow, Variables } from '../lib/types'
 
@@ -208,7 +209,12 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
     }
 
     // Use openCall for failover with streaming + non-streaming fallback
-    const opened = await openCall(c.env, alias, messages, { maxTokens, sampling: undefined, requiredCapabilities })
+    const opened = await openCall(c.env, alias, messages, {
+      maxTokens,
+      sampling: undefined,
+      requiredCapabilities,
+      telemetry: { modelId: alias.model.id },
+    })
     if ('error' in opened) {
       await settleRequest(c.env.DB, {
         userId: user.id,
@@ -295,6 +301,18 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
   const settle = async (kind: 'completed' | 'aborted' | 'failed', reason?: string): Promise<Awaited<ReturnType<typeof settleRequest>> | null> => {
     if (settled) return null
     settled = true
+    // openCall already records the accepted upstream attempt as a success.
+    // Only write a separate lifecycle event when the client stream does not
+    // complete; never turn normal completion into a duplicate success row.
+    if (kind !== 'completed' && prov) {
+      recordProviderStreamLifecycleFailure(c.env, {
+        providerId: prov.upstream.id,
+        modelId: settleModel.id,
+        keyId: selectedKey?.id,
+        outcome: kind,
+        latencyMs: Date.now() - streamStart,
+      })
+    }
     // One retry: a D1 hiccup used to be swallowed and the flush event
     // below invented a flat-rate charge that never happened. Now the
     // client is told the truth — credits_charged null, status unknown —
@@ -411,7 +429,25 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
     void settle('aborted', 'client disconnected')
   })
 
-  return new Response(body.pipeThrough(transform), {
+  const upstreamReader = body.getReader()
+  const guardedUpstream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const next = await upstreamReader.read()
+        if (next.done) controller.close()
+        else controller.enqueue(next.value)
+      } catch {
+        void settle('failed', 'upstream stream interrupted')
+        controller.error(new Error('upstream stream interrupted'))
+      }
+    },
+    async cancel() {
+      await upstreamReader.cancel().catch(() => {})
+      void settle('aborted', 'client disconnected')
+    },
+  })
+
+  return new Response(guardedUpstream.pipeThrough(transform), {
     headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' },
   })
 })

@@ -829,3 +829,31 @@ test('consecutive failures back off exponentially up to the cap', async () => {
   assert.ok(after2.cooldown_until >= before2 + FAILED_PROVIDER_COOLDOWN_MS * 2 - 5000)
   assert.ok(after2.cooldown_until <= Date.now() + MAX_PROVIDER_COOLDOWN_MS + 5000)
 })
+
+test('openCall records accepted streaming attempt once, without lifecycle success duplicates', async () => {
+  const key = Buffer.alloc(32).toString('base64')
+  const env = { DB: db, ENCRYPTION_KEY: key } as unknown as Bindings
+  const now = Date.now()
+  await db.prepare(
+    `INSERT OR REPLACE INTO freellm_models (id, slug, label, capabilities, flat_rate_credits, routing, active, sort_order, created_at, updated_at)
+     VALUES ('model_telemetry', 'telemetry-model', 'Telemetry Model', '[]', 2000, 'failover', 1, 0, ?, ?)`,
+  ).bind(now, now).run()
+  const upstream = await createUpstreamProvider('upstream-telemetry', { base_url: 'https://telemetry.example/v1', encryptionKey: key })
+  const config = await createModelProvider('telemetry', 'upstream-telemetry', 0)
+  const realFetch = globalThis.fetch
+  globalThis.fetch = (async () => new Response('data: ok\n\n', { status: 200 })) as typeof fetch
+  try {
+    const opened = await openCall(env, {
+      model: { ...testModel, id: 'model_telemetry', slug: 'telemetry-model', routing: 'failover' },
+      providers: [{ ...config, upstream }],
+    }, [{ role: 'user', content: 'hi' }], { maxTokens: 10, telemetry: { modelId: 'model_telemetry' } })
+    assert.equal('error' in opened, false)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    const rows = await db.prepare(
+      "SELECT outcome, error_category FROM freellm_provider_attempts WHERE provider_id = 'upstream-telemetry'",
+    ).all<{ outcome: string; error_category: string }>()
+    assert.deepEqual(rows.results, [{ outcome: 'success', error_category: 'success' }])
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})

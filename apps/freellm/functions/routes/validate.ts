@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { getClientIP } from '../../../../src/lib/validator.ts'
 import { limitRequest } from '../../../../src/lib/rate-limit.ts'
-import { validateOpenAiEndpoint } from '../../../../src/lib/validator-proxy.ts'
+import { fetchOpenAiModels, validateOpenAiEndpoint } from '../../../../src/lib/validator-proxy.ts'
 import { readJsonBody } from '../lib/request-body'
 import type { Bindings, Variables } from '../lib/types'
 
@@ -83,6 +83,51 @@ app.post('/api/validate', async (c) => {
       category: 'internal_error',
       message: 'Validation could not be completed. Please try again.',
     }, 200, { 'Cache-Control': 'no-store' })
+  }
+})
+
+app.post('/api/validate/models', async (c) => {
+  const limited = await limitRequest(
+    c.env,
+    `rl:ai-validator-models:${getClientIP(c.req.raw)}`,
+    REQUESTS_PER_MINUTE,
+    RATE_WINDOW_MS,
+  )
+  if (!limited.allowed) {
+    return c.json(
+      { error: 'rate_limited', message: 'Model-list limit reached. Try again shortly.' },
+      429,
+      { 'Retry-After': String(limited.retryAfter), 'Cache-Control': 'no-store' },
+    )
+  }
+
+  const parsed = await readJsonBody<{ endpoint?: unknown; apiKey?: unknown }>(c.req.raw, MAX_BODY_BYTES)
+  if (!parsed.ok) return c.json({ error: 'payload_too_large', message: 'Request is too large.' }, 413, {
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  })
+  const input = parsed.value
+  if (!input || typeof input.endpoint !== 'string' || typeof input.apiKey !== 'string' || !input.endpoint.trim() || !input.apiKey) {
+    return c.json({ error: 'invalid_input', message: 'Endpoint and API key are required.' }, 400, {
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    })
+  }
+  if (input.endpoint.length > 2_048 || input.apiKey.length > 4_096) {
+    return c.json({ error: 'invalid_input', message: 'Check the endpoint and API key lengths.' }, 400, {
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    })
+  }
+
+  try {
+    const result = await fetchOpenAiModels({ endpoint: input.endpoint.trim(), apiKey: input.apiKey })
+    return c.json(result, 200, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
+  } catch {
+    return c.json({ models: [], status: null, category: 'internal_error', message: 'Could not fetch models. You can enter a model name manually.' }, 200, {
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    })
   }
 })
 

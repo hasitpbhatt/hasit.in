@@ -15,10 +15,38 @@ export default function Validate() {
   const [endpoint, setEndpoint] = useState('https://api.example.com/v1')
   const [apiKey, setApiKey] = useState('')
   const [model, setModel] = useState('')
+  const [models, setModels] = useState<string[]>([])
+  const [fetchingModels, setFetchingModels] = useState(false)
+  const [modelMessage, setModelMessage] = useState('')
   const [prompt, setPrompt] = useState(DEFAULT_PROMPT)
   const [result, setResult] = useState<ValidationResult | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+
+  async function fetchModels() {
+    setFetchingModels(true)
+    setModelMessage('')
+    try {
+      const response = await fetch('/api/validate/models', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'omit',
+        cache: 'no-store',
+        body: JSON.stringify({ endpoint, apiKey }),
+      })
+      const body = await response.json() as { models?: unknown; message?: unknown }
+      if (!response.ok) throw new Error(typeof body.message === 'string' ? body.message : 'Could not fetch models.')
+      const fetched = Array.isArray(body.models) ? body.models.filter((item): item is string => typeof item === 'string') : []
+      setModels(fetched)
+      setModelMessage(typeof body.message === 'string' ? body.message : fetched.length ? `Loaded ${fetched.length} models.` : 'No models found. You can enter a model name manually.')
+      if (fetched.length) setModel((current) => current && fetched.includes(current) ? current : fetched[0])
+    } catch (cause) {
+      setModels([])
+      setModelMessage(cause instanceof Error ? cause.message : 'Could not fetch models. You can enter a model name manually.')
+    } finally {
+      setFetchingModels(false)
+    }
+  }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
@@ -70,13 +98,19 @@ export default function Validate() {
           </label>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="flex flex-col gap-1.5 text-sm font-medium">
-              Model
-              <Input value={model} onChange={(event) => setModel(event.target.value)} placeholder="provider-model-name" required />
+              Model ID
+              <Input list="validate-model-options" value={model} onChange={(event) => setModel(event.target.value)} placeholder="Fetch models or enter an ID" required />
+              <datalist id="validate-model-options">{models.map((item) => <option key={item} value={item} />)}</datalist>
+              <span className="text-xs font-normal text-muted">Fetch a model list, or enter an ID manually.</span>
             </label>
             <label className="flex flex-col gap-1.5 text-sm font-medium">
               Test prompt
               <Input value={prompt} onChange={(event) => setPrompt(event.target.value)} required />
             </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="button" variant="secondary" onClick={() => void fetchModels()} disabled={fetchingModels || busy || !apiKey || !endpoint.trim()}>{fetchingModels ? 'Fetching models…' : 'Fetch models'}</Button>
+            {modelMessage && <p className="text-xs text-muted" role="status">{modelMessage}</p>}
           </div>
           <p className="text-xs leading-relaxed text-muted">
             Validation sends your temporary key and prompt to the endpoint you provide. The key is cleared after each attempt; it is not retained by Hasit. Never enter credentials for an endpoint you do not trust.

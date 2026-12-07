@@ -25,6 +25,7 @@ import { readJsonBody } from '../lib/request-body'
 import { allowRequest } from '../lib/ratelimit'
 import { EMPTY_COMPLETION_REASON, isBillableCompletion } from '../lib/completion'
 import { tierGatedMessage } from '../lib/tiers'
+import { recordProviderStreamLifecycleFailure } from '../lib/telemetry'
 import {
   reserveResponsesIdempotency,
   responsesBillingRequestId,
@@ -546,6 +547,7 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
     sampling,
     responseFormat: upstreamResponseFormat,
     requiredCapabilities,
+    telemetry: { modelId: alias.model.id },
     ...(stream ? {} : { deadlineMs: V1_NON_STREAM_DEADLINE_MS }),
   })
   if ('error' in opened) {
@@ -565,10 +567,13 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
 
   const { provider, key, response, usage: preUsage, streaming } = opened
   const startedAt = Date.now()
+  let lifecycleSettled = false
   const completionId = `chatcmpl-${requestId.replace(/-/g, '').slice(0, 24)}`
   const created = Math.floor(Date.now() / 1000)
 
   const settle = async (kind: 'completed' | 'aborted' | 'failed', usage?: Usage | null, reason?: string) => {
+    if (lifecycleSettled) return null
+    lifecycleSettled = true
     let result: Awaited<ReturnType<typeof settleRequest>> | null = null
     // One retry before giving up: a D1 hiccup must not turn an
     // already-streamed completion into a silent free one with no usage
@@ -630,6 +635,13 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
           if (typeof choice?.finish_reason === 'string') finishReason = choice.finish_reason
         }
       } catch (err) {
+        if (streaming) recordProviderStreamLifecycleFailure(c.env, {
+          providerId: provider.upstream.id,
+          modelId: alias.model.id,
+          keyId: key.id,
+          outcome: 'failed',
+          latencyMs: Date.now() - startedAt,
+        })
         await settle('failed', null, err instanceof Error ? err.message : 'upstream stream failed')
         return c.json(openAiBody('server_error', 'The upstream stream failed — no charge was made.', 'upstream_failed'), 502)
       }
@@ -644,6 +656,13 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
         // usage is already in preUsage from openCall
         usage = preUsage ?? null
       } catch (err) {
+        if (streaming) recordProviderStreamLifecycleFailure(c.env, {
+          providerId: provider.upstream.id,
+          modelId: alias.model.id,
+          keyId: key.id,
+          outcome: 'failed',
+          latencyMs: Date.now() - startedAt,
+        })
         await settle('failed', null, err instanceof Error ? err.message : 'upstream response failed')
         return c.json(openAiBody('server_error', 'The upstream response failed — no charge was made.', 'upstream_failed'), 502)
       }
@@ -653,6 +672,13 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
     // stops at the caller's token budget before emitting the answer. The caller
     // gets nothing, so it must not be charged for it.
     if (!isBillableCompletion(content)) {
+      if (streaming) recordProviderStreamLifecycleFailure(c.env, {
+        providerId: provider.upstream.id,
+        modelId: alias.model.id,
+        keyId: key.id,
+        outcome: 'failed',
+        latencyMs: Date.now() - startedAt,
+      })
       await settle('failed', null, EMPTY_COMPLETION_REASON)
       return c.json(
         openAiBody(
@@ -686,6 +712,13 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
   // ---- streaming: reshape upstream chunks into OpenAI chunks ----
   const body = response.body
   if (!body) {
+    if (streaming) recordProviderStreamLifecycleFailure(c.env, {
+      providerId: provider.upstream.id,
+      modelId: alias.model.id,
+      keyId: key.id,
+      outcome: 'failed',
+      latencyMs: Date.now() - startedAt,
+    })
     await settle('failed', null, 'upstream returned no body')
     return c.json(openAiBody('server_error', 'Empty upstream response.', 'upstream_failed'), 502)
   }
@@ -698,6 +731,21 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
   let finishReason: string | null = null
   let settled = false
   let sawContent = false
+  let lifecycleTelemetryRecorded = false
+
+  const recordLifecycleFailure = (kind: 'completed' | 'aborted' | 'failed') => {
+    if (kind === 'completed' || lifecycleTelemetryRecorded) return
+    lifecycleTelemetryRecorded = true
+    // openCall records the accepted provider attempt once. This additional row
+    // describes only a later stream interruption/failure, not another success.
+    recordProviderStreamLifecycleFailure(c.env, {
+      providerId: provider.upstream.id,
+      modelId: alias.model.id,
+      keyId: key.id,
+      outcome: kind,
+      latencyMs: Date.now() - startedAt,
+    })
+  }
 
   const flushChunks = (controller: TransformStreamDefaultController<Uint8Array>) => {
     if (!roleSent) {
@@ -766,7 +814,10 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
         // not be billed. The upstream usually ran out of the caller's token
         // budget before it emitted anything.
         if (sawContent) await settle('completed', usage)
-        else await settle('failed', null, EMPTY_COMPLETION_REASON)
+        else {
+          recordLifecycleFailure('failed')
+          await settle('failed', null, EMPTY_COMPLETION_REASON)
+        }
       } catch (err) {
         console.error('[v1] settle failed in flush', completionId, err)
       }
@@ -775,11 +826,32 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
     cancel() {
       if (settled) return
       settled = true
+      recordLifecycleFailure('aborted')
       void settle('aborted', usage, 'client disconnected')
     },
   })
 
-  return new Response(body.pipeThrough(transform), {
+  const upstreamReader = body.getReader()
+  const guardedUpstream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const next = await upstreamReader.read()
+        if (next.done) controller.close()
+        else controller.enqueue(next.value)
+      } catch {
+        recordLifecycleFailure('failed')
+        void settle('failed', null, 'upstream stream interrupted')
+        controller.error(new Error('upstream stream interrupted'))
+      }
+    },
+    async cancel() {
+      await upstreamReader.cancel().catch(() => {})
+      recordLifecycleFailure('aborted')
+      void settle('aborted', usage, 'client disconnected')
+    },
+  })
+
+  return new Response(guardedUpstream.pipeThrough(transform), {
     headers: {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',

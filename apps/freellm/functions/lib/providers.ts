@@ -40,6 +40,7 @@ import type { ChatContentPart } from './openai-messages'
 import { pickProxy, markProxyCooldown } from './proxy'
 import type { Bindings, ModelProviderRow, ModelRow, UpstreamKeyRow, UpstreamProviderRow, UpstreamProviderWithModel } from './types'
 import { assertSafeBaseUrl } from './validate'
+import { normalizeProviderError, recordProviderAttempt } from './telemetry'
 
 /** `capabilities` is a JSON text column; tolerate junk rather than 500. */
 function parseCapabilities(raw: string | null): string[] {
@@ -653,7 +654,12 @@ export async function openStreamingCall(
   env: Bindings,
   alias: AliasWithProviders,
   messages: ChatMessage[],
-  options: { maxTokens: number; sampling?: { temperature?: number; top_p?: number }; requiredCapabilities?: string[] },
+  options: {
+    maxTokens: number
+    sampling?: { temperature?: number; top_p?: number }
+    requiredCapabilities?: string[]
+    telemetry?: { modelId: string }
+  },
 ): Promise<
   | { provider: ModelProviderRow & { upstream: UpstreamProviderWithModel }; key: UpstreamKeyRow; response: Response }
   | { error: string }
@@ -662,6 +668,7 @@ export async function openStreamingCall(
   if (candidates.length === 0) return { error: 'no usable provider configs' }
 
   let lastError = ''
+  let attemptNumber = 0
   for (const candidate of candidates) {
     const triedKeys = new Set<string>()
     // One config may hold several keys. A 429 cools only that key, so try the
@@ -675,13 +682,16 @@ export async function openStreamingCall(
           break
         }
         triedKeys.add(selected.key.id)
+        attemptNumber += 1
         const { response } = await callProvider(
           { id: candidate.id, base_url: candidate.upstream.base_url, upstream_model: candidate.upstream_model },
           selected.apiKey,
           messages,
           { maxTokens: options.maxTokens, stream: true, sampling: options.sampling },
         )
-        if (response.ok && response.body) return { provider: candidate, key: selected.key, response }
+        if (response.ok && response.body) {
+          return { provider: candidate, key: selected.key, response }
+        }
         lastError = `${response.status} ${response.statusText}`
         const detail = (await response.text().catch(() => '')).slice(0, 200)
         await recordOutcome(env, candidate.upstream.id, candidate.id, {
@@ -691,6 +701,20 @@ export async function openStreamingCall(
           keyId: selected.key.id,
           status: response.status,
         })
+        if (options.telemetry) {
+          recordProviderAttempt(env, {
+            ...options.telemetry,
+            providerId: candidate.upstream.id,
+            keyId: selected.key.id,
+            attemptNumber,
+            ok: false,
+            status: response.status,
+            errorCategory: normalizeProviderError(response.status, lastError),
+            latencyMs: Date.now() - startedAt,
+            streaming: true,
+            fallback: attemptNumber > 1,
+          })
+        }
         if (response.status === 429) continue keyAttempt
       } catch (err) {
         lastError = err instanceof Error ? err.message : 'network error'
@@ -706,6 +730,18 @@ export async function openStreamingCall(
           latencyMs: Date.now() - startedAt,
           error: lastError,
         })
+        if (options.telemetry) {
+          recordProviderAttempt(env, {
+            ...options.telemetry,
+            providerId: candidate.upstream.id,
+            attemptNumber,
+            ok: false,
+            errorCategory: normalizeProviderError(undefined, lastError),
+            latencyMs: Date.now() - startedAt,
+            streaming: true,
+            fallback: attemptNumber > 1,
+          })
+        }
       }
       break
     }
@@ -730,6 +766,7 @@ export async function openCall(
     responseFormat?: Record<string, unknown>
     requiredCapabilities?: string[]
     deadlineMs?: number
+    telemetry?: { modelId: string }
   },
 ): Promise<
   | { provider: ModelProviderRow & { upstream: UpstreamProviderWithModel }; key: UpstreamKeyRow; response: Response; usage?: { input: number; output: number; total: number } | null; streaming: boolean }
@@ -744,6 +781,7 @@ export async function openCall(
   const remainingMs = () => (deadlineAt === null ? null : deadlineAt - Date.now())
 
   let lastError = ''
+  let attemptNumber = 0
   for (const candidate of candidates) {
     if (deadlineAt !== null && Date.now() >= deadlineAt) {
       lastError = lastError || 'request deadline exceeded'
@@ -767,6 +805,7 @@ export async function openCall(
           break
         }
         triedKeys.add(selected.key.id)
+        attemptNumber += 1
 
         const supportsStreaming = candidate.upstream.supports_streaming === 1
         let fallThroughToNonStreaming = !supportsStreaming
@@ -785,7 +824,23 @@ export async function openCall(
               timeoutMs: attemptTimeout,
             },
           )
-          if (response.ok && response.body) return { provider: candidate, key: selected.key, response, streaming: true }
+          if (response.ok && response.body) {
+            if (options.telemetry) {
+              recordProviderAttempt(env, {
+                ...options.telemetry,
+                providerId: candidate.upstream.id,
+                keyId: selected.key.id,
+                attemptNumber,
+                ok: true,
+                status: response.status,
+                errorCategory: 'success',
+                latencyMs: Date.now() - startedAt,
+                streaming: true,
+                fallback: attemptNumber > 1,
+              })
+            }
+            return { provider: candidate, key: selected.key, response, streaming: true }
+          }
           lastError = `${response.status} ${response.statusText}`
           const detail = (await response.text().catch(() => '')).slice(0, 200)
           await recordOutcome(env, candidate.upstream.id, candidate.id, {
@@ -795,7 +850,20 @@ export async function openCall(
             keyId: selected.key.id,
             status: response.status,
           })
-
+          if (options.telemetry) {
+            recordProviderAttempt(env, {
+              ...options.telemetry,
+              providerId: candidate.upstream.id,
+              keyId: selected.key.id,
+              attemptNumber,
+              ok: false,
+              status: response.status,
+              errorCategory: normalizeProviderError(response.status, lastError),
+              latencyMs: Date.now() - startedAt,
+              streaming: true,
+              fallback: attemptNumber > 1,
+            })
+          }
           if (response.status === 429) continue keyAttempt
           // Only these statuses mean "this endpoint cannot stream"; anything
           // else is a real failure and should fail over to the next config.
@@ -816,7 +884,23 @@ export async function openCall(
               timeoutMs: attemptTimeout,
             },
           )
-          if (response.ok) return { provider: candidate, key: selected.key, response, usage, streaming: false }
+          if (response.ok) {
+            if (options.telemetry) {
+              recordProviderAttempt(env, {
+                ...options.telemetry,
+                providerId: candidate.upstream.id,
+                keyId: selected.key.id,
+                attemptNumber,
+                ok: true,
+                status: response.status,
+                errorCategory: 'success',
+                latencyMs: Date.now() - startedAt,
+                streaming: false,
+                fallback: attemptNumber > 1,
+              })
+            }
+            return { provider: candidate, key: selected.key, response, usage, streaming: false }
+          }
           lastError = `${response.status} ${response.statusText}`
           const detail = (await response.text().catch(() => '')).slice(0, 200)
           await recordOutcome(env, candidate.upstream.id, candidate.id, {
@@ -826,6 +910,20 @@ export async function openCall(
             keyId: selected.key.id,
             status: response.status,
           })
+          if (options.telemetry) {
+            recordProviderAttempt(env, {
+              ...options.telemetry,
+              providerId: candidate.upstream.id,
+              keyId: selected.key.id,
+              attemptNumber,
+              ok: false,
+              status: response.status,
+              errorCategory: normalizeProviderError(response.status, lastError),
+              latencyMs: Date.now() - startedAt,
+              streaming: false,
+              fallback: attemptNumber > 1,
+            })
+          }
           if (response.status === 429) continue keyAttempt
         }
       } catch (err) {
@@ -842,6 +940,18 @@ export async function openCall(
           latencyMs: Date.now() - startedAt,
           error: lastError,
         })
+        if (options.telemetry) {
+          recordProviderAttempt(env, {
+            ...options.telemetry,
+            providerId: candidate.upstream.id,
+            attemptNumber,
+            ok: false,
+            errorCategory: normalizeProviderError(undefined, lastError),
+            latencyMs: Date.now() - startedAt,
+            streaming: false,
+            fallback: attemptNumber > 1,
+          })
+        }
       }
       break
     }

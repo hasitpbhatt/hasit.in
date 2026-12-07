@@ -14,6 +14,7 @@
   var cardsEl = document.getElementById('game_cards');
   var statusEl = document.getElementById('game_status');
   var submitBtn = document.getElementById('claimbtn');
+  var readinessEl = document.getElementById('claim-readiness');
   var addressInput = document.querySelector('input[name="address"]');
 
   if (!cardsEl || !submitBtn) return;
@@ -58,7 +59,9 @@
       btn.className = 'game-card';
       btn.dataset.emoji = card.emoji;
       btn.dataset.id = card.id;
-      btn.innerHTML =
+       btn.setAttribute('aria-label', 'Card ' + (cardsEl.children.length + 1) + ', face down');
+       btn.setAttribute('aria-pressed', 'false');
+       btn.innerHTML =
         '<span class="card-back">?</span>' +
         '<span class="card-front">' + card.emoji + '</span>';
       btn.addEventListener('click', onCardClick);
@@ -94,11 +97,15 @@
 
   function flipCard(card) {
     card.classList.add('flipped');
+    card.setAttribute('aria-pressed', 'true');
+    card.setAttribute('aria-label', 'Card showing ' + card.dataset.emoji);
   }
 
   function unflipCards() {
     state.flipped.forEach(function (card) {
       card.classList.remove('flipped');
+      card.setAttribute('aria-pressed', 'false');
+      card.setAttribute('aria-label', 'Card face down');
     });
     state.flipped = [];
     state.lockBoard = false;
@@ -119,6 +126,8 @@
     state.flipped.forEach(function (card) {
       card.classList.remove('flipped');
       card.classList.add('matched');
+      card.setAttribute('aria-label', 'Matched card showing ' + card.dataset.emoji);
+      card.setAttribute('aria-pressed', 'true');
       card.removeEventListener('click', onCardClick);
     });
     state.matched += 1;
@@ -126,6 +135,8 @@
     state.lockBoard = false;
 
     updateStatus('Matched ' + state.matched + ' of ' + EMOJI_PAIRS.length + ' pairs', true);
+    var progressEl = document.getElementById('game-progress');
+    if (progressEl) progressEl.textContent = state.matched + ' of ' + EMOJI_PAIRS.length + ' pairs matched';
 
     if (state.matched === EMOJI_PAIRS.length) {
       state.done = true;
@@ -134,7 +145,7 @@
   }
 
   function gameComplete() {
-    updateStatus('All pairs matched! Complete the captcha and claim your TRX.', true);
+    updateStatus('All pairs matched! Complete the security check and claim your TRX.', true);
     if (window.showTrxToast) window.showTrxToast('Game solved! Complete the captcha to claim.');
     checkReadyToClaim();
   }
@@ -146,13 +157,17 @@
 
     if (state.done && hasAddress && hasTurnstile) {
       submitBtn.disabled = false;
-      submitBtn.classList.remove('d-none');
-      submitBtn.style.display = 'block';
       submitBtn.textContent = 'Claim your TRX!';
+      if (readinessEl) readinessEl.textContent = 'Ready to claim. Select the button to submit your request.';
     } else {
       submitBtn.disabled = true;
-      submitBtn.classList.add('d-none');
-      submitBtn.style.display = 'none';
+      if (readinessEl) {
+        var remaining = [];
+        if (!hasAddress) remaining.push('enter your TRON address');
+        if (!hasTurnstile) remaining.push('complete the security check');
+        if (!state.done) remaining.push('match all card pairs');
+        readinessEl.textContent = 'To continue, ' + remaining.join(', then ') + '.';
+      }
     }
   }
 

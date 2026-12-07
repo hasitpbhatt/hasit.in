@@ -10,6 +10,8 @@ test('remote migration job must finish before deploy and deploy verifies Respons
   assert.match(workflow, /npx wrangler d1 execute hasit-in --remote --command[\s\S]*\(SELECT 1 FROM freellm_responses_cache LIMIT 0\)/);
   assert.match(workflow, /migrate:\s*\n\s*if:\s*github\.event_name == 'workflow_dispatch' && inputs\.run_migrations/);
   assert.match(workflow, /npx wrangler d1 execute hasit-in --remote --file=migrations\/014_freellm_responses_cache\.sql[\s\S]*?run_migrations/);
+  assert.match(workflow, /\(SELECT 1 FROM freellm_provider_attempts LIMIT 0\)/);
+  assert.match(workflow, /npx wrangler d1 execute hasit-in --remote --file=migrations\/017_ai_provider_attempts\.sql[\s\S]*?run_migrations/);
   assert.match(workflow, /node scripts\/migrate-fitness-runtime\.js --remote[\s\S]*?run_migrations/);
   assert.doesNotMatch(workflow, /npm run db:migrate:remote/);
   assert.doesNotMatch(workflow, /npm run db:migrate:remote[\s\S]*?if:\s*github\.event_name == 'push'/);

@@ -21,6 +21,79 @@ export type ValidationResult = {
   message: string
 }
 
+export type ModelListResult = {
+  models: string[]
+  status: number | null
+  category: string
+  message: string
+}
+
+/** Discover model IDs from a bounded OpenAI-compatible `/models` response. */
+export async function fetchOpenAiModels(input: {
+  endpoint: string
+  apiKey: string
+  allowedHosts?: readonly string[]
+}): Promise<ModelListResult> {
+  if (input.endpoint.length > 2_048 || input.apiKey.length === 0 || input.apiKey.length > 4_096) {
+    return { models: [], status: null, category: 'invalid_input', message: 'Check the endpoint and API key lengths.' }
+  }
+
+  let endpoint: URL
+  try {
+    endpoint = new URL(input.endpoint)
+  } catch {
+    return { models: [], status: null, category: 'invalid_endpoint', message: 'Enter a valid absolute HTTPS endpoint.' }
+  }
+  if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
+    return { models: [], status: null, category: 'invalid_endpoint', message: 'Use an HTTPS endpoint without embedded credentials, query parameters, or a fragment.' }
+  }
+
+  const basePath = endpoint.pathname.replace(/\/+$/, '')
+  endpoint.pathname = `${basePath}/models`.startsWith('/') ? `${basePath}/models` : `/${basePath}/models`
+  const opened = await forwardValidatorRequest(endpoint.toString(), {
+    method: 'GET',
+    timeoutMs: 8_000,
+    maxRedirects: 2,
+    httpsOnly: true,
+    allowedHosts: input.allowedHosts,
+    headers: {
+      Authorization: `Bearer ${input.apiKey}`,
+      Accept: 'application/json',
+    },
+  })
+  if (!opened.ok) {
+    return { models: [], status: opened.status, category: opened.code, message: opened.message }
+  }
+
+  const status = opened.response.status
+  if (!opened.response.ok) {
+    await opened.response.body?.cancel()
+    const category = status === 401 || status === 403 ? 'authentication_error' : status === 404 ? 'not_found' : 'upstream_error'
+    return { models: [], status, category, message: status === 401 || status === 403 ? 'Authentication failed. Check the API key and endpoint permissions.' : status === 404 ? 'The models endpoint was not found.' : 'The provider could not return its model list.' }
+  }
+
+  const body = await readCapped(opened.response, 256 * 1024)
+  if (!body.ok) return { models: [], status, category: body.code, message: body.message }
+  if (body.truncated) return { models: [], status, category: 'response_too_large', message: 'The model list exceeded the 256 KB limit.' }
+
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(body.text)
+  } catch {
+    return { models: [], status, category: 'invalid_response', message: 'The endpoint did not return valid JSON.' }
+  }
+  const data = parsed && typeof parsed === 'object' ? (parsed as { data?: unknown; models?: unknown }) : null
+  const rows = Array.isArray(data?.data) ? data.data : Array.isArray(data?.models) ? data.models : []
+  const models = [...new Set(rows.map((row) => {
+    if (typeof row === 'string') return row
+    if (!row || typeof row !== 'object') return ''
+    const item = row as { id?: unknown; name?: unknown }
+    return typeof item.id === 'string' ? item.id : typeof item.name === 'string' ? item.name : ''
+  }).filter((model) => model.length > 0 && model.length <= 256))].slice(0, 500)
+  if (!models.length) return { models: [], status, category: 'empty_model_list', message: 'No model IDs were found. You can still enter a model name manually.' }
+  return { models, status, category: 'success', message: `Loaded ${models.length} models.` }
+}
+
 /**
  * Perform one bounded OpenAI-compatible chat completion check. The result is
  * deliberately diagnostic only: response content, headers, endpoint, and the

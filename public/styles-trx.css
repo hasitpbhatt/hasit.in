@@ -155,6 +155,11 @@ a:hover, a:focus { color: var(--accent-hover); }
 .streak-info { color: var(--warning); margin-top: 8px; font-size: 0.95rem; }
 
 /* Form */
+.claim-section { margin: 24px 0; padding: 24px; border: 1px solid var(--border); border-radius: var(--radius-ui); background: var(--bg-elevated); box-shadow: var(--shadow-sm); }
+.section-title { margin: 0 0 8px; color: var(--text-primary); font-size: 1.5rem; }
+.claim-instructions { margin: 0 0 16px; color: var(--text-secondary); }
+.claim-section label, .referral-section label { display: block; margin-bottom: 8px; color: var(--text-primary); font-weight: 600; }
+.claim-readiness { margin: 8px 0 0; color: var(--text-secondary); font-size: .875rem; text-align: center; }
 .form-group { margin-bottom: 20px; }
 .form-control {
     width: 100%;
@@ -272,6 +277,9 @@ a:hover, a:focus { color: var(--accent-hover); }
 
 /* Referral */
 .referral-section { margin: 24px 0; }
+.referral-section .panel-heading { padding: 0 0 12px; background: transparent; border: 0; }
+.referral-section .panel-title { margin: 0; font-size: 1.25rem; color: var(--text-primary); }
+.referral-section .panel-body { padding: 0; }
 .referral-stats { font-size: 1rem; margin-top: 12px; }
 
 /* Quote of the Day */
@@ -300,10 +308,58 @@ a:hover, a:focus { color: var(--accent-hover); }
 .faucet-footer-links a { color: var(--accent); display: inline-block; padding: var(--space-1) 2px; }
 .faucet-footer-links a:hover { text-decoration: underline; }
 
-/* Recent payouts: stack the split address halves (the markup already splits
-   them) and let the table scroll inside its own box on narrow screens
-   instead of widening the whole page. */
-.table-payments .line { display: block; }
+/* Recent payout explorer */
+.payout-explorer {
+    margin: 32px 0 24px;
+    padding: 24px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow-sm);
+}
+.payout-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.payout-heading h2 { margin: 0 0 8px; color: var(--text-primary); font-size: 1.35rem; font-weight: 650; }
+.payout-heading p { margin: 0; color: var(--text-secondary); }
+.payout-count { flex: 0 0 auto; padding: 4px 8px; border-radius: 999px; background: var(--bg-subtle); color: var(--text-secondary); font-size: .8rem; }
+.payout-explorer-layout { display: grid; grid-template-columns: minmax(208px, 280px) minmax(0, 1fr); align-items: center; gap: 24px; }
+.payout-explorer-layout.payout-list-only { grid-template-columns: minmax(0, 1fr); }
+.payout-wheel-wrap { text-align: center; }
+.payout-wheel { display: block; width: min(100%, 260px); margin: 0 auto; overflow: visible; }
+.payout-wheel-segment { cursor: pointer; outline: none; }
+.payout-wheel-segment path { fill: var(--bg-subtle); stroke: var(--bg-elevated); stroke-width: 2; transition: fill .15s ease, stroke .15s ease; }
+.payout-wheel-segment:nth-child(4n + 1) path { fill: var(--accent-subtle); }
+.payout-wheel-segment:nth-child(4n + 2) path { fill: var(--success-subtle); }
+.payout-wheel-segment:nth-child(4n + 3) path { fill: var(--warning-subtle); }
+.payout-wheel-segment text { fill: var(--text-primary); font: 600 13px var(--font-ui); text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
+.payout-wheel-segment:hover path, .payout-wheel-segment:focus path, .payout-wheel-segment.is-selected path { fill: var(--accent); stroke: var(--accent-hover); }
+.payout-wheel-segment:hover text, .payout-wheel-segment:focus text, .payout-wheel-segment.is-selected text { fill: #fff; }
+.payout-wheel-center { fill: var(--bg-elevated); stroke: var(--border); stroke-width: 1.5; }
+.payout-wheel-center-label { fill: var(--text-secondary); font: 600 8px var(--font-ui); letter-spacing: .08em; text-anchor: middle; }
+.payout-wheel-hint { margin: 8px 0 0; color: var(--text-tertiary); font-size: .8rem; }
+.payout-list { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.payout-entry { min-width: 0; margin: 0; }
+.payout-entry-button { display: flex; width: 100%; min-height: 64px; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-ui); background: var(--bg-subtle); color: var(--text-primary); text-align: left; cursor: pointer; }
+.payout-entry-button:hover, .payout-entry-button:focus-visible, .payout-entry.is-selected .payout-entry-button { border-color: var(--accent); background: var(--accent-subtle); }
+.payout-entry-button:focus-visible, .payout-wheel-segment:focus-visible path { outline: 3px solid var(--accent); outline-offset: 3px; }
+.payout-entry-main { display: grid; min-width: 0; gap: 4px; }
+.payout-address { overflow: hidden; color: var(--text-primary); font-family: var(--font-mono); font-size: .9rem; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+.payout-entry time { color: var(--text-tertiary); font-size: .78rem; }
+.payout-reward { flex: 0 0 auto; color: var(--text-primary); font-variant-numeric: tabular-nums; font-weight: 650; text-align: right; }
+.payout-reward small { color: var(--text-secondary); font-size: .75rem; font-weight: 500; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+@media (max-width: 700px) {
+    .payout-explorer { padding: 16px; }
+    .payout-explorer-layout { grid-template-columns: 1fr; gap: 16px; }
+    .payout-wheel { width: min(64vw, 220px); }
+    .payout-wheel-hint { margin-top: 4px; }
+    .payout-list { gap: 8px; }
+    .payout-entry-button { min-height: 56px; padding: 8px; gap: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .payout-wheel-segment path, .payout-entry-button { transition: none; }
+}
 
 /* Ad slots */
 .ad-slot { margin: 20px 0; min-height: 90px; contain: layout style; box-sizing: border-box; }

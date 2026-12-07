@@ -1,17 +1,17 @@
 // HTML templates for TRX faucet pages
 
-import { escapeHtml } from '../../../lib/html';
+import { escapeHtml } from '../../../lib/html.ts';
 import {
   renderAdSlot,
   renderAdsenseLoader,
   renderAnalyticsTags,
   type SiteConfig,
-} from '../../../lib/site-config';
+} from '../../../lib/site-config.ts';
 import { renderNoDataState } from '../../../lib/ui-components.ts';
 import { renderAuthorNav, renderQuoteOfDay } from '../../../lib/quotes.ts';
 import { renderCmcWidget, renderFaucetFooterLinks } from '../../../lib/cmc-widget.ts';
 import { renderAppSwitcher } from '../../../lib/app-nav.ts';
-import { THEME_HEAD, THEME_RUNTIME, renderThemeToggle } from '../../../lib/theme';
+import { THEME_HEAD, THEME_RUNTIME, renderThemeToggle } from '../../../lib/theme.ts';
 
 export interface ClaimPageData {
   page: 'eligible' | 'paid' | 'visit_later' | 'disabled';
@@ -102,8 +102,6 @@ function renderFlash(data: ClaimPageData): string {
 
 function renderHeader(data: ClaimPageData): string {
   return `<div class="container">
-  ${renderAdSlot(data.site, 'ad-header')}
-
   <h1 class="trx-title text-center"><a class="brand-lockup" href="https://hasit.in" aria-label="Hasit home"><img src="/brand/mark.svg" alt="" width="28" height="28"><span class="brand-name">Hasit</span><span class="brand-sep" aria-hidden="true">/</span><span class="brand-app">TRX Faucet</span></a></h1>
   <p class="trx-short">Claim free TRX on our TRON faucet! Instant FaucetPay payouts, no fees.</p>
   <p class="text-center text-muted disclaimer">I run this page just for fun, not a paid/unpaid promotion.</p>
@@ -139,7 +137,10 @@ function renderHeader(data: ClaimPageData): string {
 function renderClaimForm(data: ClaimPageData): string {
   if (data.page !== 'eligible') return '';
 
-  return `<form action="/" method="post" id="claimForm" class="mt-3">
+  return `<section class="claim-section" aria-labelledby="claim-title">
+  <h2 id="claim-title" class="section-title">Claim your TRX</h2>
+  <p class="claim-instructions">Enter your TRON address, complete the security check and card match, then submit your claim.</p>
+  <form action="/" method="post" id="claimForm" class="mt-3">
   <input type="hidden" name="session" value="${escapeHtml(data.sessionToken)}">
   <input type="hidden" name="csrf" value="${escapeHtml(data.csrf)}">
   <input type="hidden" name="ref" value="${escapeHtml(data.ref)}">
@@ -148,7 +149,8 @@ function renderClaimForm(data: ClaimPageData): string {
   <div class="form-group">
     <div class="row">
       <div class="col-lg-4 col form-group mb-2">
-        <input type="text" class="form-control" id="trxAddress" name="address" placeholder="Tron (TRX) address" value="${escapeHtml(data.address)}" required ${!data.enabled ? 'disabled' : ''}>
+        <label for="trxAddress">TRON address</label>
+        <input type="text" class="form-control" id="trxAddress" name="address" placeholder="Enter your TRON address" value="${escapeHtml(data.address)}" required autocomplete="off" ${!data.enabled ? 'disabled' : ''}>
       </div>
       <div class="col form-group mb-2">
         <div class="cf-turnstile" data-sitekey="${escapeHtml(data.turnstileSiteKey)}" data-theme="auto" data-action="claim" data-callback="trxTurnstileSolved" data-expired-callback="trxTurnstileExpired"></div>
@@ -157,17 +159,19 @@ function renderClaimForm(data: ClaimPageData): string {
   </div>
 
   <div id="game_area" data-game="trx">
-    <h3 class="game-title">Match the Card Pairs</h3>
+    <h3 class="game-title">Match the card pairs</h3>
     <div class="game-header">
-      <span class="trx-badge trx-badge-accent">Human Verification</span>
-      <span class="trx-badge trx-badge-warning" id="game-progress">0/6 Pairs</span>
+      <span class="trx-badge trx-badge-accent">Complete the check to unlock your claim</span>
+      <span class="trx-badge trx-badge-warning" id="game-progress" role="status" aria-live="polite" aria-atomic="true">0 of 6 pairs matched</span>
     </div>
     <div id="game_cards" class="game-cards"></div>
-    <div id="game_status" class="game-status">Flip and match all emoji pairs to unlock the faucet claim.</div>
+    <div id="game_status" class="game-status" role="status" aria-live="polite" aria-atomic="true">Match the pairs to unlock the claim button.</div>
   </div>
 
-  <button type="submit" class="btn btn-primary btn-block d-none" id="claimbtn" disabled ${!data.enabled ? 'disabled' : ''}>Claim your TRX!</button>
-</form>`;
+  <button type="submit" class="btn btn-primary btn-block" id="claimbtn" disabled aria-describedby="claim-readiness" ${!data.enabled ? 'disabled' : ''}>Claim your TRX</button>
+  <p id="claim-readiness" class="claim-readiness" role="status" aria-live="polite">Enter your address, complete the security check, and match all card pairs to continue.</p>
+</form>
+</section>`;
 }
 
 function renderVisitLaterPageContent(data: ClaimPageData): string {
@@ -179,55 +183,79 @@ function renderDisabledPageContent(): string {
 }
 
 function renderReferralSection(data: ClaimPageData): string {
-  return `<div class="referral-section panel panel-info">
+  return `<section class="referral-section panel panel-info" aria-labelledby="referral-title">
   <div class="panel-heading">
-    <h3 class="panel-title">Referral Program</h3>
+    <h2 class="panel-title" id="referral-title">Referral program</h2>
   </div>
   <div class="panel-body">
     <p>Share this link with your friends and earn <strong>${escapeHtml(data.referralPct)}% referral commission</strong>.</p>
     <div class="form-group">
-      <label>Your Referral Link:</label>
+       <label for="referral-link">Your referral link</label>
       <div class="input-group">
         <input type="text" class="form-control" id="referral-link" value="${escapeHtml(data.refLink)}" readonly>
         <span class="input-group-btn">
-          <button class="btn btn-default copy-trigger" type="button" id="copy-referral" data-copy="${escapeHtml(data.refLink)}">Copy</button>
+           <button class="btn btn-default copy-trigger" type="button" id="copy-referral" aria-label="Copy referral link" data-copy="${escapeHtml(data.refLink)}">Copy</button>
         </span>
-      </div>
+     </div>
+     <p id="referral-copy-status" class="sr-only" role="status" aria-live="polite"></p>
     </div>
     <p class="referral-stats">📒 Total referred users: <strong id="referral-count">${escapeHtml(data.refUsers)}</strong></p>
     <p class="text-muted small">Referral info appears here when you claim with a referral link (<code>?r=address</code>).</p>
   </div>
-</div>`;
+</section>`;
 }
 
 function renderRecentPayouts(payouts: PayoutRow[]): string {
   if (!payouts.length) {
-    return renderNoDataState('No recent payouts yet', 'Payouts appear here once claims start flowing.');
+    return `<section id="recent-payouts" class="payout-explorer" aria-labelledby="payout-title">
+      <h2 id="payout-title">Recent payouts</h2>
+      ${renderNoDataState('No recent payouts yet', 'Payouts appear here once claims start flowing.')}
+    </section>`;
   }
 
-  return `<div id="recent-payouts">
-    <h3>Recent Payouts</h3>
-    <div class="table-responsive">
-      <table class="table table-striped table-payments">
-        <thead>
-          <tr><th>Date</th><th class="text-center">Address</th><th class="text-right">Reward</th></tr>
-        </thead>
-        <tbody>
-          ${payouts
-            .map((p, i) => {
-              const addr = p.address;
-              const half = Math.ceil(addr.length / 2);
-              return `<tr class="${i % 2 === 0 ? 'even' : 'odd'}">
-              <td>${escapeHtml(new Date(p.time * 1000).toLocaleString())}</td>
-              <td class="text-center"><span class="line">${escapeHtml(addr.slice(0, half))}</span><span class="line">${escapeHtml(addr.slice(half))}</span></td>
-              <td class="text-right">${escapeHtml(p.reward)} satoshi</td>
-            </tr>`;
-            })
-            .join('')}
-        </tbody>
-      </table>
+  const visible = payouts.slice(0, 8);
+  const showWheel = visible.length >= 2;
+  const cx = 120;
+  const cy = 120;
+  const radius = 112;
+  const sectors = visible.map((payout, index) => {
+    const start = (index / visible.length) * Math.PI * 2 - Math.PI / 2;
+    const end = ((index + 1) / visible.length) * Math.PI * 2 - Math.PI / 2;
+    const point = (angle: number) => `${cx + radius * Math.cos(angle)},${cy + radius * Math.sin(angle)}`;
+    const largeArc = end - start > Math.PI ? 1 : 0;
+    const mid = (start + end) / 2;
+    const labelX = cx + 76 * Math.cos(mid);
+    const labelY = cy + 76 * Math.sin(mid);
+    return `<g class="payout-wheel-segment" data-payout-index="${index}" role="button" tabindex="0" aria-label="Select payout ${index + 1}: ${escapeHtml(payout.reward.toLocaleString('en-US'))} satoshi">
+      <path d="M ${cx} ${cy} L ${point(start)} A ${radius} ${radius} 0 ${largeArc} 1 ${point(end)} Z" />
+      <text x="${labelX.toFixed(1)}" y="${labelY.toFixed(1)}" aria-hidden="true">${index + 1}</text>
+    </g>`;
+  }).join('');
+  const entries = payouts.map((payout, index) => {
+    const validTime = Number.isFinite(payout.time) && payout.time > 0;
+    const isoTime = validTime ? new Date(payout.time * 1000).toISOString() : '';
+    const dateLabel = validTime ? new Date(payout.time * 1000).toLocaleString() : 'Date unavailable';
+    const address = payout.address || 'Address unavailable';
+    const shortened = address.length > 18 ? `${address.slice(0, 8)}…${address.slice(-6)}` : address;
+    return `<li class="payout-entry${index === 0 ? ' is-selected' : ''}" data-payout-entry="${index}">
+      <button class="payout-entry-button" type="button" data-payout-index="${index}" aria-pressed="${index === 0 ? 'true' : 'false'}">
+        <span class="payout-entry-main"><span class="payout-address" title="${escapeHtml(address)}">${escapeHtml(shortened)}</span><time${isoTime ? ` datetime="${isoTime}"` : ''}>${escapeHtml(dateLabel)}</time></span>
+        <span class="payout-reward">${escapeHtml(Number.isFinite(payout.reward) ? payout.reward.toLocaleString('en-US') : '0')} <small>satoshi</small></span>
+      </button>
+    </li>`;
+  }).join('');
+
+  return `<section id="recent-payouts" class="payout-explorer" aria-labelledby="payout-title">
+    <header class="payout-heading"><div><h2 id="payout-title">Recent payouts</h2><p>Real claims, recorded recently. Select a segment or payout to explore.</p></div><span class="payout-count">${visible.length} on wheel</span></header>
+    <div class="payout-explorer-layout${showWheel ? '' : ' payout-list-only'}">
+      ${showWheel ? `<div class="payout-wheel-wrap">
+        <svg class="payout-wheel" viewBox="0 0 240 240" role="group" aria-label="Explore the latest ${visible.length} payouts">${sectors}<circle class="payout-wheel-center" cx="120" cy="120" r="38" aria-hidden="true"/><text class="payout-wheel-center-label" x="120" y="116" aria-hidden="true">RECENT</text><text class="payout-wheel-center-label" x="120" y="132" aria-hidden="true">PAYOUTS</text></svg>
+        <p class="payout-wheel-hint">Choose a numbered segment</p>
+      </div>` : ''}
+      <ol class="payout-list" aria-label="Recent payout records">${entries}</ol>
     </div>
-  </div>`;
+    <p class="sr-only" id="payout-selection-status" aria-live="polite">Payout 1 selected.</p>
+  </section>`;
 }
 
 function renderFooter(data: ClaimPageData): string {
@@ -242,7 +270,7 @@ export function renderClaimPage(data: ClaimPageData): string {
       ? renderVisitLaterPageContent(data)
       : data.page === 'disabled'
         ? renderDisabledPageContent()
-        : renderClaimForm(data) + renderReferralSection(data) + renderRecentPayouts(data.recentPayouts);
+        : renderClaimForm(data) + renderAdSlot(data.site, 'ad-post-game') + renderReferralSection(data) + renderRecentPayouts(data.recentPayouts);
 
   return `${renderHead(data)}
 <body>
@@ -268,6 +296,7 @@ ${renderFooter(data)}
 <script src="//cdn.jsdelivr.net/jquery/2.1.4/jquery.min.js"></script>
 <script src="//cdn.jsdelivr.net/bootstrap/3.3.4/js/bootstrap.min.js"></script>
 <script src="/interactions.js" defer></script>
+<script src="/payout-explorer.js" defer></script>
 ${THEME_RUNTIME}
 </body>
 </html>`;

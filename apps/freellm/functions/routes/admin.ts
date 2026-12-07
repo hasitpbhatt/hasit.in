@@ -29,6 +29,7 @@ import {
 import type { Bindings, ModelProviderRow, ModelRow, UpstreamKeyRow, UpstreamProviderRow, Variables } from '../lib/types'
 import { createProxy, deleteProxy, listProxies, pickProxy, revealProxyPassword, testProxy, updateProxy } from '../lib/proxy'
 import { readModelMetrics } from '../lib/metering'
+import { readProviderMonitoring } from '../lib/telemetry'
 
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
 
@@ -417,6 +418,18 @@ app.get('/api/admin/models/:slug/metrics/daily', async (c) => {
     slug,
     daily: rows.results.map((r) => ({ day: r.day, value: r.credits })),
   })
+})
+
+// GET /api/admin/provider-monitoring?hours=24 — bounded, privacy-safe pool telemetry.
+app.get('/api/admin/provider-monitoring', async (c) => {
+  const queryHours = c.req.query('hours')
+  const rawHours = queryHours === undefined ? 24 : Number(queryHours)
+  try {
+    const monitoring = await readProviderMonitoring(c.env, Number.isFinite(rawHours) ? rawHours : 24)
+    return c.json(monitoring)
+  } catch {
+    return c.json({ error: 'monitoring_unavailable', message: 'Provider monitoring is temporarily unavailable.' }, 503)
+  }
 })
 
 // ------------------------------------------------ delete alias

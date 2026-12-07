@@ -37,7 +37,7 @@ test("mobile bottom nav: hidden for signed-out visitors", () => {
 })
 
 test("mobile drawer: secondary destinations and account controls", () => {
-  for (const to of ["/developers", "/usage", "/admin"]) {
+  for (const to of ["/validate", "/developers", "/usage", "/admin"]) {
     assert.ok(mobileMenu.includes(to), "drawer links to " + to)
   }
   assert.ok(mobileMenu.includes("help@hasit.in"), "drawer surfaces support email")
@@ -57,6 +57,11 @@ test("mobile drawer: touch targets meet the 44px minimum", () => {
   assert.ok(mobileMenu.includes("min-h-[56px]"), "drawer rows are >=56px")
   assert.ok(mobileMenu.includes("min-h-[44px]"), "drawer buttons are >=44px")
   assert.ok(mobileMenu.includes("min-w-[44px]"), "close button is >=44px wide")
+})
+
+test("signed-out mobile drawer still exposes the public Validate page", () => {
+  assert.ok(mobileMenu.includes("if (!mounted) return null"))
+  assert.ok(mobileMenu.includes("!user && <NavLink to=\"/validate\""))
 })
 
 test("app shell: desktop nav and mobile controls are mutually exclusive", () => {

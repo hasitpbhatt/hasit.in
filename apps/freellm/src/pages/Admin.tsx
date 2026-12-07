@@ -7,12 +7,14 @@ import AdminEmailBlocks from '../components/AdminEmailBlocks'
 import AdminUpstreamProviders from '../components/AdminUpstreamProviders'
 import AdminProxies from '../components/AdminProxies'
 import AdminAudit from '../components/AdminAudit'
+import AdminMonitoring from '../components/AdminMonitoring'
 
-type Tab = 'models' | 'providers' | 'proxies' | 'promos' | 'users' | 'blocks' | 'audit'
+type Tab = 'models' | 'providers' | 'monitoring' | 'proxies' | 'promos' | 'users' | 'blocks' | 'audit'
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'models', label: 'Model catalog' },
   { id: 'providers', label: 'Upstream providers' },
+  { id: 'monitoring', label: 'Monitoring' },
   { id: 'proxies', label: 'Proxies' },
   { id: 'promos', label: 'Promo codes' },
   { id: 'users', label: 'Users' },
@@ -25,7 +27,7 @@ export default function Admin() {
   const [searchParams, setSearchParams] = useSearchParams()
   const rawTab = searchParams.get('tab')
   const tab: Tab =
-    rawTab === 'providers' || rawTab === 'proxies' || rawTab === 'promos' || rawTab === 'users' || rawTab === 'blocks' || rawTab === 'audit' ? rawTab : 'models'
+    rawTab === 'providers' || rawTab === 'monitoring' || rawTab === 'proxies' || rawTab === 'promos' || rawTab === 'users' || rawTab === 'blocks' || rawTab === 'audit' ? rawTab : 'models'
 
   if (authLoading) return <p className="py-12 text-center text-sm text-muted" role="status">Checking admin access…</p>
   if (!user) {
@@ -62,6 +64,8 @@ export default function Admin() {
           <AdminModels />
         ) : tab === 'providers' ? (
           <AdminUpstreamProviders />
+        ) : tab === 'monitoring' ? (
+          <AdminMonitoring />
         ) : tab === 'proxies' ? (
           <AdminProxies />
         ) : tab === 'promos' ? (

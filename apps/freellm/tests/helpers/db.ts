@@ -39,7 +39,17 @@ export async function createTestDb(): Promise<{ db: D1Database; dispose: () => P
     const statements = splitStatements(sql).map((chunk) => db.prepare(chunk))
     if (statements.length > 0) await db.batch(statements)
   }
-
+  // The unified Worker owns root migrations; this package's legacy migration
+  // set intentionally does not include root-owned operational telemetry.
+  await db.prepare(`
+    CREATE TABLE IF NOT EXISTS freellm_provider_attempts (
+      id TEXT PRIMARY KEY, provider_id TEXT NOT NULL,
+      model_id TEXT NOT NULL, key_id TEXT, attempt_number INTEGER NOT NULL,
+      outcome TEXT NOT NULL, status_code INTEGER, error_category TEXT NOT NULL,
+      latency_ms INTEGER NOT NULL, streaming INTEGER NOT NULL DEFAULT 0,
+      fallback INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
+    )
+  `).run()
   return {
     db,
     dispose: () => mf.dispose(),

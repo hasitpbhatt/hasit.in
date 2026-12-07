@@ -685,6 +685,7 @@ test('deploy schema gate is valid as one read-only SQLite statement', () => {
       );
       CREATE TABLE freellm_email_blocks (id TEXT);
       CREATE TABLE freellm_responses_cache (id TEXT);
+      CREATE TABLE freellm_provider_attempts (id TEXT);
     `)
     db.exec(`CREATE TABLE fitness_session_fences (
       user_id TEXT PRIMARY KEY, generation TEXT, deleting INTEGER NOT NULL DEFAULT 0,
