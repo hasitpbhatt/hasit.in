@@ -9,12 +9,30 @@ export const MAX_REQUEST_BODY_CHARS = 25_000_000
 
 export type ReadJsonResult<T> = { ok: true; value: T | null } | { ok: false }
 
-export async function readJsonBody<T>(request: Request): Promise<ReadJsonResult<T>> {
+export async function readJsonBody<T>(request: Request, maxBytes = MAX_REQUEST_BODY_CHARS): Promise<ReadJsonResult<T>> {
   const declared = Number(request.headers.get('content-length') ?? '0')
-  if (Number.isFinite(declared) && declared > MAX_REQUEST_BODY_CHARS) return { ok: false }
+  if (Number.isFinite(declared) && declared > maxBytes) return { ok: false }
 
-  const text = await request.text()
-  if (text.length > MAX_REQUEST_BODY_CHARS) return { ok: false }
+  if (!request.body) return { ok: true, value: null }
+  const reader = request.body.getReader()
+  const decoder = new TextDecoder()
+  let text = ''
+  let bytes = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      bytes += value.byteLength
+      if (bytes > maxBytes) {
+        await reader.cancel()
+        return { ok: false }
+      }
+      text += decoder.decode(value, { stream: true })
+    }
+    text += decoder.decode()
+  } finally {
+    reader.releaseLock()
+  }
 
   try {
     return { ok: true, value: JSON.parse(text) as T }

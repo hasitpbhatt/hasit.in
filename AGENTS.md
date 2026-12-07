@@ -9,7 +9,7 @@ hasit.in is a unified Cloudflare Worker that serves multiple subdomain applicati
 - **ai.hasit.in** - Hasit AI (AI chat interface with shared model pool, models, providers; `freellm.hasit.in` is a 308 alias)
 - **fitness.hasit.in** - Fitness tracker mounted directly in the unified Worker
 - **quizify.hasit.in** - Quizify study notebook (SPA + `/api/chat`, `/api/fetch`, `/api/book-summary`; `quiz.hasit.in` is a 308 alias)
-- **validate-llm.hasit.in** - LLM API validator (static shell + `/api` proxy)
+- **validate-llm.hasit.in** - Legacy LLM API validator (`/api` proxy; browser pages redirect to `ai.hasit.in/validate`)
 - **interview.hasit.in** - Interview app (Vite SPA + Worker API)
 - **auth.hasit.in** - Authentication (Google OAuth, session management)
 - **hasit.in** / **www.hasit.in** - Portfolio (main landing page)

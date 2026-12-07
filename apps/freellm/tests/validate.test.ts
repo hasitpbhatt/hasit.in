@@ -15,6 +15,174 @@ import {
   validateUpstreamModel,
   validateUsername,
 } from '../functions/lib/validate'
+import { validateOpenAiEndpoint } from '../../../src/lib/validator-proxy'
+import { freellmApp } from '../../../src/apps/freellm/index'
+import type { Env } from '../../../src/env.d'
+
+const realFetch = globalThis.fetch
+
+test('anonymous validation returns bounded diagnostics without provider content or credentials', async () => {
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer ephemeral-test-key')
+    return Response.json({ choices: [{ message: { content: 'private completion text' } }] })
+  }) as typeof fetch
+  try {
+    const result = await validateOpenAiEndpoint({
+      endpoint: 'https://api.example.com/v1',
+      apiKey: 'ephemeral-test-key',
+      model: 'example-model',
+      prompt: 'private prompt text',
+    })
+    assert.equal(result.ok, true)
+    assert.equal(result.category, 'success')
+    assert.equal(JSON.stringify(result).includes('ephemeral-test-key'), false)
+    assert.equal(JSON.stringify(result).includes('private completion text'), false)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test('anonymous validation blocks HTTP downgrade redirects', async () => {
+  let calls = 0
+  globalThis.fetch = (async () => {
+    calls += 1
+    return new Response(null, { status: 302, headers: { Location: 'http://api.example.com/other' } })
+  }) as typeof fetch
+  try {
+    const result = await validateOpenAiEndpoint({
+      endpoint: 'https://api.example.com/v1',
+      apiKey: 'ephemeral-test-key',
+      model: 'example-model',
+      prompt: 'test',
+    })
+    assert.equal(result.ok, false)
+    assert.equal(result.category, 'blocked_target')
+    assert.equal(calls, 1)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test('anonymous validation rejects metadata/private endpoints and never contacts them', async () => {
+  let calls = 0
+  globalThis.fetch = (async () => {
+    calls += 1
+    return Response.json({ choices: [{ message: { content: 'unexpected' } }] })
+  }) as typeof fetch
+  try {
+    for (const endpoint of ['https://127.0.0.1/v1', 'https://169.254.169.254/latest/meta-data']) {
+      const result = await validateOpenAiEndpoint({ endpoint, apiKey: 'test-key', model: 'm', prompt: 'test' })
+      assert.equal(result.ok, false)
+      assert.equal(result.category, 'blocked_target')
+    }
+    assert.equal(calls, 0)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test('anonymous validation drops key on a cross-host redirect', async () => {
+  let secondAuth: string | null = null
+  let calls = 0
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    calls += 1
+    if (calls === 1) return new Response(null, { status: 307, headers: { Location: 'https://redirect.example.net/v1' } })
+    secondAuth = new Headers(init?.headers).get('authorization')
+    return Response.json({ choices: [{ message: { content: 'OK' } }] })
+  }) as typeof fetch
+  try {
+    const result = await validateOpenAiEndpoint({
+      endpoint: 'https://api.example.com/v1', apiKey: 'temporary-secret', model: 'm', prompt: 'test',
+    })
+    assert.equal(result.ok, true)
+    assert.equal(secondAuth, null)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test('anonymous validation drops key when a redirect changes origin port', async () => {
+  let secondAuth: string | null = null
+  let calls = 0
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    calls += 1
+    if (calls === 1) return new Response(null, { status: 307, headers: { Location: 'https://api.example.com:9443/v1' } })
+    secondAuth = new Headers(init?.headers).get('authorization')
+    return Response.json({ choices: [{ message: { content: 'OK' } }] })
+  }) as typeof fetch
+  try {
+    await validateOpenAiEndpoint({
+      endpoint: 'https://api.example.com/v1', apiKey: 'temporary-secret', model: 'm', prompt: 'test',
+    })
+    assert.equal(secondAuth, null)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test('anonymous validation rejects oversized upstream responses without exposing content', async () => {
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    choices: [{ message: { content: 'private-completion'.repeat(5_000) } }],
+  }))) as typeof fetch
+  try {
+    const result = await validateOpenAiEndpoint({
+      endpoint: 'https://api.example.com/v1', apiKey: 'temporary-secret', model: 'm', prompt: 'test',
+    })
+    assert.equal(result.ok, false)
+    assert.equal(result.category, 'response_too_large')
+    assert.equal(JSON.stringify(result).includes('private-completion'), false)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+function validationEnv(allowed: boolean): Env {
+  const limiter = {
+    fetch: async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request('https://rate-limiter/consume', init)
+      const payload = await request.json() as { key: string; maxRequests: number; windowMs: number }
+      assert.match(payload.key, /^rl:ai-validator:/)
+      assert.equal(payload.maxRequests, 10)
+      return Response.json({ allowed, retryAfter: 30, remaining: allowed ? 9 : 0, reset: 0 })
+    },
+  }
+  return {
+    ENVIRONMENT: 'test',
+    RATE_LIMITER: { idFromName: () => 'global', get: () => limiter },
+  } as unknown as Env
+}
+
+test('anonymous AI validation API requires neither session, API token, credits, nor pool DB', async () => {
+  globalThis.fetch = (async () => Response.json({ choices: [{ message: { content: 'OK' } }] })) as typeof fetch
+  try {
+    const response = await freellmApp.request('/api/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ endpoint: 'https://api.example.com/v1', apiKey: 'secret', model: 'm', prompt: 'test' }),
+    }, validationEnv(true), { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext)
+    assert.equal(response.status, 200)
+    assert.equal((await response.json() as { ok: boolean }).ok, true)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test('anonymous AI validation API rate limits without logging in', async () => {
+  const response = await freellmApp.request('/api/validate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ endpoint: 'https://api.example.com/v1', apiKey: 'secret', model: 'm', prompt: 'test' }),
+  }, validationEnv(false), { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext)
+  assert.equal(response.status, 429)
+  assert.equal(response.headers.get('retry-after'), '30')
+})
+
+test('provider monitoring API remains admin-only', async () => {
+  const response = await freellmApp.request('/api/admin/provider-monitoring', {
+    method: 'GET',
+  }, validationEnv(true), { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext)
+  assert.equal(response.status, 401)
+})
 
 test('validateEmail: shape and disposable-domain gate', () => {
   assert.equal(validateEmail('user@example.com'), null)

@@ -18,6 +18,7 @@ holding all app data behind per-app table prefixes.
 │    trx2.hasit.in           → 308 to trx.hasit.in              │
 │    ai.hasit.in             → Hasit AI (SPA + Worker API)       │
 │    freellm.hasit.in        → 308 to ai.hasit.in               │
+│    validate-llm.hasit.in   → legacy API + redirect to AI     │
 │    interview.hasit.in      → Interview (SPA + Worker API)     │
 │    auth.hasit.in           → shared OAuth / JWT broker (API)  │
 ├──────────────────────────────────────────────────────────────┤
@@ -113,7 +114,7 @@ hasit.in/
 | `fitness.hasit.in` | Fitness | Fitness app mounted directly in the unified Worker |
 | `quiz.hasit.in` | Legacy quiz alias | Worker redirects with `308` to `quizify.hasit.in` |
 | `quizify.hasit.in` | Quizify | Worker (SPA in `public/_spa/quizify/` + `/api` routes) |
-| `validate-llm.hasit.in` | LLM API Validator | Worker (static shell + `/api` proxy) |
+| `validate-llm.hasit.in` | Legacy validator API | Worker (`/api` proxy; pages redirect to `ai.hasit.in/validate`) |
 | `interview.hasit.in` | Interview | Worker (SPA in `public/_spa/interview/` + `/api` routes) |
 | `auth.hasit.in` | Auth broker | Worker, **API only** (no browsable UI) |
 | `blog.hasit.in` | Blog | Separate VPS; intentionally not this Worker |

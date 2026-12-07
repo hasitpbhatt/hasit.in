@@ -15,6 +15,7 @@ import VerifyEmail from './pages/VerifyEmail'
 import ReferralLanding from './pages/ReferralLanding'
 import ApiDocs from './pages/ApiDocs'
 import Providers from './pages/Providers'
+import Validate from './pages/Validate'
 
 export default function App() {
   return (
@@ -24,6 +25,7 @@ export default function App() {
           <Route element={<AppShell />}>
             <Route path='/' element={<Landing />} />
             <Route path='/providers' element={<Providers />} />
+            <Route path='/validate' element={<Validate />} />
             <Route path='/dashboard' element={<Dashboard />} />
             <Route path='/chat' element={<Chat />} />
             <Route path='/earn' element={<Earn />} />

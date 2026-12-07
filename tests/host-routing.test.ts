@@ -6,6 +6,7 @@ import {
   isKnownSubdomain,
   legacyAiHostRedirect,
   legacyQuizHostRedirect,
+  legacyValidatorPageRedirect,
   legacyTrxHostRedirect,
   resolveAppKey,
   resolveSpaAssetPaths,
@@ -70,10 +71,23 @@ test('quizify is served from its own staged shell', () => {
   assert.deepEqual(resolveSpaAssetPaths('quizify', '/assets/app.js'), ['/_spa/quizify/assets/app.js']);
 });
 
-test('validator is served from its own staged shell', () => {
-  assert.equal(getSpaAssetRoot('validator'), '/_spa/validator/');
-  assert.deepEqual(resolveSpaAssetPaths('validator', '/'), ['/_spa/validator/index.html']);
-  assert.deepEqual(resolveSpaAssetPaths('validator', '/assets/app.js'), ['/_spa/validator/assets/app.js']);
+test('validator hostname keeps API routing without a second SPA shell', () => {
+  assert.equal(resolveAppKey('validate-llm.hasit.in'), 'validator');
+  assert.equal(getSpaAssetRoot('validator'), null);
+  assert.deepEqual(resolveSpaAssetPaths('validator', '/'), []);
+});
+
+test('legacy validator pages move to the single public AI Validate page, preserving search', () => {
+  const url = new URL('https://validate-llm.hasit.in/?source=legacy');
+  assert.equal(
+    legacyValidatorPageRedirect(url, 'validate-llm.hasit.in', 'production'),
+    'https://ai.hasit.in/validate?source=legacy',
+  );
+  assert.equal(
+    legacyValidatorPageRedirect(new URL('https://validate-llm.hasit.in/api/models?target=https://example.com'), 'validate-llm.hasit.in', 'production'),
+    null,
+  );
+  assert.equal(legacyValidatorPageRedirect(url, 'validate-llm.hasit.in', 'development'), null);
 });
 
 test('legacy freellm host redirects to canonical AI host in production', () => {

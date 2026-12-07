@@ -41,6 +41,7 @@ export const TRX_CANONICAL_HOST = 'trx.hasit.in';
 export const TRX_LEGACY_HOST = 'trx2.hasit.in';
 export const QUIZ_CANONICAL_HOST = 'quizify.hasit.in';
 export const QUIZ_LEGACY_HOST = 'quiz.hasit.in';
+export const VALIDATOR_HOST = 'validate-llm.hasit.in';
 
 /**
  * Canonicalise the legacy AI host in production. `308` preserves method and
@@ -105,13 +106,32 @@ export function legacyQuizHostRedirect(
   return target.toString();
 }
 
+/**
+ * The validator UI now lives at ai.hasit.in/validate. Keep the old hostname's
+ * API surface alive, but move browser page requests to the single UI.
+ */
+export function legacyValidatorPageRedirect(
+  url: URL,
+  hostname: string,
+  environment: string | undefined,
+): string | null {
+  const h = hostname.toLowerCase().replace(/:\d+$/, '')
+  if (environment === 'development' || h !== VALIDATOR_HOST) return null
+  if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return null
+  if (url.pathname === '/health') return null
+  const target = new URL(url.toString())
+  target.protocol = 'https:'
+  target.host = AI_CANONICAL_HOST
+  target.pathname = '/validate'
+  return target.toString()
+}
+
 // Build output is staged under a private prefix. Clean browser URLs are
 // rewritten to these paths by the Worker so /apps/... is never public.
 const SPA_ASSET_ROOTS: Partial<Record<AppKey, string>> = {
   freellm: '/_spa/freellm/',
   fitness: '/_spa/fitness/',
   quizify: '/_spa/quizify/',
-  validator: '/_spa/validator/',
   interview: '/_spa/interview/',
 };
 

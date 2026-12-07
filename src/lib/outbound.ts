@@ -34,6 +34,8 @@ export interface OpenUrlOptions {
   maxRedirects?: number;
   /** Empty or undefined means "any public host". */
   allowedHosts?: readonly string[];
+  /** Require HTTPS on the initial URL and every redirect hop. */
+  httpsOnly?: boolean;
   signal?: AbortSignal;
 }
 
@@ -198,6 +200,14 @@ export async function openPublicUrl(
         message: blocked,
       };
     }
+    if (options.httpsOnly && current.protocol !== 'https:') {
+      return {
+        ok: false,
+        status: 403,
+        code: 'blocked_target',
+        message: 'HTTPS is required for this target.',
+      };
+    }
 
     const timeout = AbortSignal.timeout(timeoutMs);
     const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
@@ -241,7 +251,7 @@ export async function openPublicUrl(
     await response.body?.cancel();
 
     // A cross-host redirect must never carry the caller's credentials along.
-    if (next.hostname !== current.hostname) {
+    if (next.origin !== current.origin) {
       headers = new Headers(headers);
       for (const name of CREDENTIAL_HEADERS) headers.delete(name);
     }

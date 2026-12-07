@@ -8,6 +8,7 @@ import economyRoutes from '../routes/economy'
 import apiKeyRoutes from '../routes/apikeys'
 import openAiRoutes from '../routes/openai'
 import gamesRoutes from '../routes/games'
+import validateRoutes from '../routes/validate'
 import type { Bindings, Variables } from '../lib/types'
 
 /**
@@ -71,5 +72,6 @@ app.route('/', economyRoutes)
 app.route('/', apiKeyRoutes)
 app.route('/', openAiRoutes)
 app.route('/', gamesRoutes)
+app.route('/', validateRoutes)
 
 export const onRequest = handle(app)

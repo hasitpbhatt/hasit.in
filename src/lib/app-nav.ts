@@ -36,7 +36,7 @@ export function appNavItems(trxHref: string = TRX_PUBLIC_ORIGIN): AppNavItem[] {
     { label: 'Hasit AI', href: 'https://ai.hasit.in', icon: '🤖' },
     { label: 'Fitness', href: 'https://fitness.hasit.in', icon: '💪' },
     { label: 'Quizify', href: 'https://quizify.hasit.in', icon: '⚡' },
-    { label: 'Validate LLM', href: 'https://validate-llm.hasit.in', icon: '✅' },
+    { label: 'Validate LLM', href: 'https://ai.hasit.in/validate', icon: '✅' },
     { label: 'Interview', href: 'https://interview.hasit.in', icon: '🎯' },
     { label: 'TRX Faucet', href: trxHref, icon: '💰' },
   ];

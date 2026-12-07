@@ -12,6 +12,7 @@ const navItems = [
   { to: '/earn', label: 'Earn' },
   { to: '/models', label: 'Models' },
   { to: '/providers', label: 'Providers' },
+  { to: '/validate', label: 'Validate' },
   { to: '/developers', label: 'API' },
 ]
 
@@ -68,6 +69,7 @@ export default function AppShell() {
               <span className="text-sm text-muted" role="status">Checking sign-in…</span>
             ) : user ? (
               <>
+                <Link to="/validate" className="hidden min-h-[44px] items-center text-sm text-muted hover:text-content sm:flex">Validate</Link>
                 <Link
                   to="/earn"
                   title="Credit balance — earn more on the Earn page"
@@ -97,9 +99,10 @@ export default function AppShell() {
                 </button>
               </>
             ) : (
-              <Link to="/login" className="btn-primary">
-                Sign in
-              </Link>
+              <>
+                <Link to="/validate" className="min-h-[44px] flex items-center text-sm text-muted hover:text-content">Validate</Link>
+                <Link to="/login" className="btn-primary">Sign in</Link>
+              </>
             )}
           </div>
         </div>

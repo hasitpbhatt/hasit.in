@@ -42,10 +42,12 @@ test('every switcher entry points at a host the router actually serves', () => {
   }
 });
 
-test('the switcher covers every app exactly once, in order', () => {
-  const keys = appNavItems().map(({ href }) => resolveAppKey(new URL(href).hostname));
-  assert.deepEqual(keys, ['freellm', 'fitness', 'quizify', 'validator', 'interview', 'trx']);
-  assert.equal(new Set(keys).size, keys.length, 'an app is listed twice');
+test('the switcher covers every app and Validate destination in order', () => {
+  const items = appNavItems();
+  const keys = items.map(({ href }) => resolveAppKey(new URL(href).hostname));
+  assert.deepEqual(keys, ['freellm', 'fitness', 'quizify', 'freellm', 'interview', 'trx']);
+  assert.equal(items[3].href, 'https://ai.hasit.in/validate');
+  assert.equal(new Set(items.map(({ href }) => href)).size, items.length, 'a destination is listed twice');
 });
 
 test('labels are unique, short and free of the site-name prefix', () => {

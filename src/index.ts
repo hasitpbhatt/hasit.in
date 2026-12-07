@@ -13,6 +13,7 @@ import { authRoutes } from './lib/auth/routes';
 import {
   isLocalHostname,
   legacyAiHostRedirect,
+  legacyValidatorPageRedirect,
   legacyQuizHostRedirect,
   legacyTrxHostRedirect,
   resolveAppKey,
@@ -69,6 +70,14 @@ app.all('*', async (c) => {
   const aiRedirect = legacyAiHostRedirect(url, effectiveHostname, env.ENVIRONMENT);
   if (aiRedirect) {
     return new Response(null, { status: 308, headers: { Location: aiRedirect } });
+  }
+
+  const validatorRedirect =
+    (request.method === 'GET' || request.method === 'HEAD')
+      ? legacyValidatorPageRedirect(url, effectiveHostname, env.ENVIRONMENT)
+      : null;
+  if (validatorRedirect) {
+    return new Response(null, { status: 308, headers: { Location: validatorRedirect } });
   }
 
   const trxRedirect = legacyTrxHostRedirect(url, effectiveHostname, env.ENVIRONMENT);

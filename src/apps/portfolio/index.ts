@@ -198,7 +198,7 @@ portfolioApp.get('/', (c) => {
           <p class="section-subtitle" style="margin-left: auto; margin-right: auto;">Side projects, experiments, and things that scratch an itch.</p>
         </div>
         <div class="projects-grid">
-          <a href="https://validate-llm.hasit.in" class="project-card">
+          <a href="https://ai.hasit.in/validate" class="project-card">
             <div class="project-icon" aria-hidden="true">🔑</div>
             <h3>Hasit LLM Validator</h3>
             <p>Point it at any LLM API - OpenAI-compatible or Anthropic - and it works out which models your key can actually reach, then lets you send a real chat completion and inspect exactly what came back. Your bearer token never leaves your browser.</p>

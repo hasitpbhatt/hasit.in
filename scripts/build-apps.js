@@ -99,17 +99,6 @@ async function buildInterview() {
   await buildSpa('interview');
 }
 
-/**
- * The validator is one static document plus the Worker's /api proxy. A
- * bundler for a single self-contained HTML file would be ceremony; copy it.
- */
-async function buildValidator() {
-  const appRoot = path.join(appsRoot, 'validator');
-  const output = await resetOutput('validator');
-  await copyFile(path.join(appRoot, 'index.html'), path.join(output, 'index.html'));
-  await copySharedTheme(output);
-}
-
 function generateSitemap() {
   const BASE_URL = 'https://hasit.in';
 
@@ -121,10 +110,9 @@ function generateSitemap() {
   const SUBDOMAINS = [
     { subdomain: '', paths: ['/'], priority: '1.0' },
     { subdomain: 'trx', paths: ['/'] },
-    { subdomain: 'ai', paths: ['/', '/chat', '/models', '/providers', '/developers', '/earn'] },
+    { subdomain: 'ai', paths: ['/', '/chat', '/models', '/providers', '/validate', '/developers', '/earn'] },
     { subdomain: 'fitness', paths: ['/'] },
     { subdomain: 'quizify', paths: ['/'] },
-    { subdomain: 'validate-llm', paths: ['/'] },
     { subdomain: 'interview', paths: ['/'] },
     { subdomain: 'blog', paths: ['/'] },
   ];
@@ -165,7 +153,9 @@ async function buildApps() {
   await buildFitness();
   await buildQuizify();
   await buildInterview();
-  await buildValidator();
+  // The legacy validator hostname keeps its API adapter, but browser visits
+  // redirect to ai.hasit.in/validate. Do not publish a second validator UI.
+  await rm(path.join(outputRoot, 'validator'), { recursive: true, force: true });
 
   // Generate sitemap.xml
   const sitemap = generateSitemap();

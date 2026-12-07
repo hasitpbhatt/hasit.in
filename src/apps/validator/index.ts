@@ -1,7 +1,8 @@
 import { Hono } from 'hono';
 
 import type { Env } from '../../env';
-import { openPublicUrl, parseAllowedHosts } from '../../lib/outbound.ts';
+import { parseAllowedHosts } from '../../lib/outbound.ts';
+import { forwardValidatorRequest } from '../../lib/validator-proxy.ts';
 import { limitRequest } from '../../lib/rate-limit.ts';
 import { getClientIP } from '../../lib/validator.ts';
 
@@ -85,7 +86,7 @@ app.all('/api/*', async (c) => {
   const beta = request.headers.get('anthropic-beta');
   if (beta) headers.set('anthropic-beta', beta);
 
-  const opened = await openPublicUrl(upstreamUrl, {
+  const opened = await forwardValidatorRequest(upstreamUrl, {
     method: request.method,
     headers,
     body: request.method === 'GET' || request.method === 'HEAD' ? null : request.body,

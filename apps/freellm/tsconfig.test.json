@@ -18,6 +18,6 @@
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["functions/lib/**/*.ts", "src/lib/api.ts", "src/lib/chat.ts", "tests/**/*.ts"],
+  "include": ["functions/lib/**/*.ts", "src/lib/api.ts", "src/lib/chat.ts", "../../src/lib/outbound.ts", "../../src/lib/rate-limit.ts", "../../src/lib/validator.ts", "../../src/lib/validator-proxy.ts", "tests/**/*.ts"],
   "exclude": ["functions/lib/middleware.ts", "functions/lib/central-identity.ts"]
 }

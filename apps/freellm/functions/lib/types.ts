@@ -15,6 +15,7 @@ export interface FreellmStateStore {
 export type Bindings = {
   DB: D1Database
   freellm_sessions: FreellmStateStore
+  RATE_LIMITER: DurableObjectNamespace
   ENVIRONMENT: string
   ENCRYPTION_KEY: string
   ADMIN_EMAIL?: string

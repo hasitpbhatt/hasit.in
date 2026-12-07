@@ -6,6 +6,7 @@ import { Credits } from '../ui'
 // Secondary destinations not worth a bottom-tab slot. Grouped so the drawer
 // reads as "everything else", with the account controls pinned at the bottom.
 const secondaryItems = [
+  { to: '/validate', label: 'Validate', desc: 'Test an endpoint without signing in' },
   { to: '/developers', label: 'API', desc: 'OpenAI-compatible endpoint docs' },
   { to: '/usage', label: 'Usage', desc: 'Your request history' },
 ]
@@ -43,7 +44,7 @@ export function MobileMenu({ open, onClose }: MobileMenuProps) {
     return () => document.removeEventListener('keydown', onKey)
   }, [open, onClose])
 
-  if (!mounted || !user) return null
+  if (!mounted) return null
 
   return (
     <div className="md:hidden" role="dialog" aria-modal="true" aria-label="Menu">
@@ -70,6 +71,8 @@ export function MobileMenu({ open, onClose }: MobileMenuProps) {
         </div>
 
         <div className="flex-1 overflow-y-auto p-4">
+          {!user && <NavLink to="/validate" onClick={onClose} className="flex min-h-[48px] items-center rounded-lg px-3 text-sm font-medium text-content hover:bg-surface-2">Validate an endpoint</NavLink>}
+          {user && <>
           <div className="mb-4 flex items-center gap-3 rounded-lg bg-surface-2 p-3">
             <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-accent/20 text-accent font-semibold">
               {user.username.slice(0, 1).toUpperCase()}
@@ -139,9 +142,10 @@ export function MobileMenu({ open, onClose }: MobileMenuProps) {
               </NavLink>
             </>
           )}
+          </>}
         </div>
 
-        <div className="border-t border-line p-4">
+        {user && <div className="border-t border-line p-4">
           <a
             href="mailto:help@hasit.in"
             className="flex min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted hover:bg-surface-2 hover:text-content"
@@ -155,7 +159,7 @@ export function MobileMenu({ open, onClose }: MobileMenuProps) {
           >
             <span aria-hidden="true">⏻</span> Sign out
           </button>
-        </div>
+        </div>}
       </div>
     </div>
   )

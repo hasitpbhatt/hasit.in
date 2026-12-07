@@ -331,7 +331,7 @@ A deploy must never be able to mutate the D1 schema, so a normal push to `main` 
 | `blog.hasit.in` | `{ "name": "Blog", "status": "coming soon" }` |
 | `quiz.hasit.in` | 308 redirect to `quizify.hasit.in` |
 | `quizify.hasit.in` | Quizify SPA + Worker `/api` routes |
-| `validate-llm.hasit.in` | Validator shell + Worker `/api` proxy |
+| `validate-llm.hasit.in` | Legacy `/api` proxy; browser pages redirect to `ai.hasit.in/validate` |
 | `interview.hasit.in` | Interview SPA + Worker `/api` routes |
 | `auth.hasit.in/health` | `{ "status": "ok", "service": "auth" }` |
 
