@@ -7,7 +7,7 @@ import {
   isValidTRXAddress,
   verifyTurnstile,
   parseRewards,
-  pickReward,
+  pickRewardSelection,
   formatRewardsDisplay,
   formatTRX,
   getClientIP,
@@ -19,6 +19,7 @@ import {
   setClaimSessionCookie,
   clearClaimSession,
   createFlashCookie,
+  createClaimResultToken,
   clearFlashCookie,
   readFlashCookie,
   validateCSRF,
@@ -113,7 +114,7 @@ claimRoutes.get('/', async (c) => {
   const streakRow = address ? await trx.streaks.get(c.env.DB, address) : null;
   const streak = computeStreak(streakRow);
 
-  const flash = readFlashCookie(c.req.header('Cookie') ?? null);
+  const flash = await readFlashCookie(c.env, c.req.header('Cookie') ?? null);
 
   const html = renderClaimPage({
     page,
@@ -223,10 +224,10 @@ claimRoutes.post(
 
     try {
       const rewards = parseRewards(rewardsStr);
-      const baseReward = pickReward(rewards);
+      const selection = pickRewardSelection(rewards);
       const streakRow = await trx.streaks.get(c.env.DB, address);
       const streak = computeStreak(streakRow);
-      const reward = Math.max(1, Math.floor(baseReward * streak.multiplier));
+      const reward = Math.max(1, Math.floor(selection.amount * streak.multiplier));
 
       const result = await faucetpay.sendCoins(c.env, address, reward, ip);
 
@@ -273,15 +274,27 @@ claimRoutes.post(
 
       const headers = new Headers({ Location: '/' });
       headers.append('Set-Cookie', clearClaimSession(c.env));
-      headers.append(
-        'Set-Cookie',
-        createFlashCookie(
-          `Successfully claimed ${formatTRX(reward)}!` +
-            (streak.streak > 1 ? ` (${streak.streak}-day streak, +${Math.round((streak.multiplier - 1) * 100)}%)` : ''),
-          'success',
-          c.env
-        )
-      );
+      let resultToken: string | undefined;
+      try {
+        resultToken = await createClaimResultToken(c.env, {
+          reward,
+          tierMin: selection.range.min,
+          tierMax: selection.range.max,
+          tierProbability: selection.probability,
+          streakMultiplier: streak.multiplier,
+          paymentStatus: 'paid',
+        });
+      } catch (error) {
+        // Payout is already complete. A receipt-signing issue must not turn a
+        // successful payout into an apparent failed claim or a 500 response.
+        console.error('trx claim reveal token could not be signed', { address, reward, error });
+      }
+      headers.append('Set-Cookie', createFlashCookie({
+        message: `Successfully claimed ${formatTRX(reward)}!` +
+          (streak.streak > 1 ? ` (${streak.streak}-day streak, +${Math.round((streak.multiplier - 1) * 100)}%)` : ''),
+        type: 'success',
+        ...(resultToken ? { claimResultToken: resultToken } : {}),
+      }, 'success', c.env));
       return new Response(null, { status: 302, headers });
     } finally {
       await trx.locks.release(c.env.DB, 'ip', ip);

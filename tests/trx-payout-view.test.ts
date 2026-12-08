@@ -47,3 +47,15 @@ test('payout data is escaped and empty history stays informative without a wheel
   assert.match(template, /No recent payouts yet/)
   assert.match(template, /if \(!payouts\.length\)/)
 })
+
+test('claim result reveal is server-selected, skippable, and reports payout separately', () => {
+  assert.match(template, /payment successful/)
+  assert.match(template, /Selected from the \$\{escapeHtml\(tier\)\} tier/)
+  assert.match(template, /The reward was selected by the server before this reveal/)
+  assert.match(template, /id="claim-scan-skip"/)
+  assert.match(template, /prefers-reduced-motion/)
+  assert.match(template, /data\.flash\.claimResult/)
+  assert.match(template, /ad-claim-result/)
+  assert.match(template, /<details class="payout-odds">/)
+  assert.match(template, /chance of selecting each configured tier/)
+})

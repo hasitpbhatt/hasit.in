@@ -24,6 +24,15 @@ export interface ClaimSession {
   csrf: string;
 }
 
+export interface ClaimResultReceipt {
+  reward: number;
+  tierMin: number;
+  tierMax: number;
+  tierProbability: number;
+  streakMultiplier: number;
+  paymentStatus: 'paid';
+}
+
 /**
  * A claim session is minted when the claim page is rendered and carries the
  * CSRF token that the POST must echo back.
@@ -66,6 +75,34 @@ export async function readClaimSession(
     address: typeof claims.address === 'string' ? claims.address : '',
     createdAt: typeof claims.iat === 'number' ? claims.iat * 1000 : Date.now(),
     csrf: typeof claims.csrf === 'string' ? claims.csrf : '',
+  };
+}
+
+/** Sign the post-payout reveal so a visitor cannot forge a paid receipt cookie. */
+export async function createClaimResultToken(env: Env, result: ClaimResultReceipt): Promise<string> {
+  return signJWT({
+    sub: 'claim_result', email: '', name: '', picture: '', app: 'trx', scope: 'claim_result',
+    email_verified: false, ...result,
+  }, env, '2m');
+}
+
+export async function readClaimResultToken(env: Env, token: unknown): Promise<ClaimResultReceipt | null> {
+  if (typeof token !== 'string') return null;
+  const payload = await verifyJWT(token, env);
+  if (!payload || payload.sub !== 'claim_result' || payload.app !== 'trx' || payload.scope !== 'claim_result') return null;
+  const result = payload as typeof payload & Record<string, unknown>;
+  const fields = [result.reward, result.tierMin, result.tierMax, result.tierProbability, result.streakMultiplier];
+  if (!fields.every(value => typeof value === 'number' && Number.isFinite(value))) return null;
+  if (Number(result.reward) <= 0 || Number(result.tierMin) <= 0 || Number(result.tierMax) < Number(result.tierMin)) return null;
+  if (Number(result.tierProbability) <= 0 || Number(result.tierProbability) > 1 || Number(result.streakMultiplier) < 1) return null;
+  if (result.paymentStatus !== 'paid') return null;
+  return {
+    reward: Number(result.reward),
+    tierMin: Number(result.tierMin),
+    tierMax: Number(result.tierMax),
+    tierProbability: Number(result.tierProbability),
+    streakMultiplier: Number(result.streakMultiplier),
+    paymentStatus: 'paid',
   };
 }
 
@@ -148,20 +185,29 @@ const FLASH_COOKIE_NAME = 'flash';
  * U+00FF — see the note there.
  */
 export function createFlashCookie(
-  message: string,
+  message: string | { message: string; type?: 'success' | 'error' | 'info'; claimResultToken?: string },
   type: 'success' | 'error' | 'info' = 'info',
   env?: Env
 ): string {
-  const data = encodeFlash(JSON.stringify({ message, type }));
+  const payload = typeof message === 'string' ? { message, type } : message;
+  const data = encodeFlash(JSON.stringify(payload));
   return `${FLASH_COOKIE_NAME}=${data}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${FLASH_TTL}${cookieDomain(env)}`;
 }
 
-export function readFlashCookie(cookieHeader: string | null): { message: string; type: string } | null {
+export async function readFlashCookie(env: Env, cookieHeader: string | null): Promise<{ message: string; type: string; claimResult?: ClaimResultReceipt } | null> {
   if (!cookieHeader) return null;
   const match = cookieHeader.match(new RegExp(`${FLASH_COOKIE_NAME}=([^;]+)`));
   if (!match) return null;
   try {
-    return JSON.parse(decodeFlash(match[1]));
+    const raw = JSON.parse(decodeFlash(match[1])) as Record<string, unknown>;
+    const payload = raw as { message?: unknown; type?: unknown };
+    if (typeof payload.message !== 'string' || typeof payload.type !== 'string') return null;
+    const claimResult = await readClaimResultToken(env, raw.claimResultToken);
+    return {
+      message: payload.message,
+      type: payload.type,
+      ...(claimResult ? { claimResult } : {}),
+    };
   } catch {
     return null;
   }

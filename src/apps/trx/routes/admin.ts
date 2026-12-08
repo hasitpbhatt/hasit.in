@@ -121,7 +121,7 @@ adminRoutes.get('/', async (c) => {
   const totalUsers = await c.env.DB.prepare('SELECT COUNT(DISTINCT address) as count FROM trx_claimlog WHERE address != \'\'').first();
   const totalPaid = await c.env.DB.prepare('SELECT SUM(reward) as total FROM trx_claimlog WHERE address != \'\'').first();
 
-  const flash = readFlashCookie(c.req.header('Cookie') ?? null);
+  const flash = await readFlashCookie(c.env, c.req.header('Cookie') ?? null);
 
   const html = renderAdminDashboard({
     balance,

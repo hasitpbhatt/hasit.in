@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { parseRewards, pickReward, formatRewardsDisplay } from '../src/lib/validator.ts';
+import { parseRewards, pickReward, pickRewardSelection, formatRewardsDisplay } from '../src/lib/validator.ts';
 
 test('parseRewards reads Faucet-in-a-BOX range*weight format', () => {
   const r = parseRewards('12000-16000*90, 26000-34000*9.5, 120000*0.5');
@@ -38,4 +38,18 @@ test('pickReward always returns a value inside a picked range', () => {
     const inSecond = v >= 1000 && v <= 2000;
     assert.ok(inFirst || inSecond, `reward ${v} outside all ranges`);
   }
+});
+
+test('pickRewardSelection reports the server-selected tier and its normalized chance', () => {
+  const ranges = parseRewards('100-200*90, 1000-2000*10');
+  const rolls = [0.95, 0.5];
+  const selection = pickRewardSelection(ranges, () => rolls.shift() ?? 0);
+
+  assert.equal(selection.range, ranges[1]);
+  assert.equal(selection.amount, 1500);
+  assert.equal(selection.probability, 0.1);
+});
+
+test('pickRewardSelection rejects an empty reward configuration', () => {
+  assert.throws(() => pickRewardSelection([]), /positively weighted reward tier/);
 });

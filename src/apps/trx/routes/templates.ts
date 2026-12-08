@@ -12,6 +12,7 @@ import { renderAuthorNav, renderQuoteOfDay } from '../../../lib/quotes.ts';
 import { renderCmcWidget, renderFaucetFooterLinks } from '../../../lib/cmc-widget.ts';
 import { renderAppSwitcher } from '../../../lib/app-nav.ts';
 import { THEME_HEAD, THEME_RUNTIME, renderThemeToggle } from '../../../lib/theme.ts';
+import { formatTRX } from '../../../lib/validator.ts';
 
 export interface ClaimPageData {
   page: 'eligible' | 'paid' | 'visit_later' | 'disabled';
@@ -34,7 +35,20 @@ export interface ClaimPageData {
   streak: number;
   streakMultiplier: number;
   site: SiteConfig;
-  flash: { message: string; type: string } | null;
+  flash: ClaimFlash | null;
+}
+
+export interface ClaimFlash {
+  message: string;
+  type: string;
+  claimResult?: {
+    reward: number;
+    tierMin: number;
+    tierMax: number;
+    tierProbability: number;
+    streakMultiplier: number;
+    paymentStatus: 'paid';
+  };
 }
 
 export interface PayoutRow {
@@ -97,7 +111,49 @@ function renderHead(data: ClaimPageData): string {
 function renderFlash(data: ClaimPageData): string {
   if (!data.flash) return '';
   const type = data.flash.type === 'error' ? 'danger' : data.flash.type === 'success' ? 'success' : 'info';
-  return `<div class="alert alert-${type} text-center" role="alert">${escapeHtml(data.flash.message)}</div>`;
+  const result = data.flash.claimResult;
+  if (!result || data.flash.type !== 'success') {
+    return `<div class="alert alert-${type} text-center" role="alert">${escapeHtml(data.flash.message)}</div>`;
+  }
+
+  const tier = result.tierMin === result.tierMax
+    ? `${result.tierMin.toLocaleString('en-US')} sun`
+    : `${result.tierMin.toLocaleString('en-US')}–${result.tierMax.toLocaleString('en-US')} sun`;
+  const streakNote = result.streakMultiplier > 1
+    ? `<p class="claim-reveal-note">Includes your ${Math.round((result.streakMultiplier - 1) * 100)}% streak bonus.</p>`
+    : '';
+
+  return `<section class="claim-reveal" aria-labelledby="claim-result-title">
+    <div class="claim-scan" aria-hidden="true"><span></span></div>
+    <div class="claim-reveal-copy">
+      <p class="claim-reveal-kicker">Reward revealed · payment successful</p>
+      <h2 id="claim-result-title">You received ${escapeHtml(formatTRX(result.reward))}</h2>
+      <p>${escapeHtml(data.flash.message)}</p>
+      <p class="claim-reveal-note">Selected from the ${escapeHtml(tier)} tier (${(result.tierProbability * 100).toFixed(2)}% tier chance). The reward was selected by the server before this reveal.</p>
+      ${streakNote}
+      <p class="claim-reveal-note">The scan is only a visual reveal; it does not affect your reward or payment.</p>
+      <button type="button" class="claim-scan-skip" id="claim-scan-skip">Skip animation</button>
+    </div>
+  </section>${renderAdSlot(data.site, 'ad-claim-result')}
+  <script>
+    (() => {
+      const scan = document.querySelector('.claim-scan');
+      const skip = document.getElementById('claim-scan-skip');
+      if (!scan || !skip || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        scan?.classList.add('is-complete');
+        if (skip) skip.hidden = true;
+        return;
+      }
+      scan.classList.add('is-scanning');
+      const finish = () => {
+        scan.classList.remove('is-scanning');
+        scan.classList.add('is-complete');
+        skip.hidden = true;
+      };
+      skip.addEventListener('click', finish, { once: true });
+      scan.addEventListener('animationend', finish, { once: true });
+    })();
+  </script>`;
 }
 
 function renderHeader(data: ClaimPageData): string {
@@ -122,13 +178,17 @@ function renderHeader(data: ClaimPageData): string {
     </div>
   </div>
 
-  <ul class="list-inline lead text-center payout-tiers">
-    ${data.rewards
-      .split(', ')
-      .filter(Boolean)
-      .map((r) => `<li><span class="frame box">• ${escapeHtml(r)}</span></li>`)
-      .join('')}
-  </ul>
+  <details class="payout-odds">
+    <summary>Reward ranges and chances</summary>
+    <ul class="list-inline lead text-center payout-tiers">
+      ${data.rewards
+        .split(', ')
+        .filter(Boolean)
+        .map((r) => `<li><span class="frame box">• ${escapeHtml(r)}</span></li>`)
+        .join('')}
+    </ul>
+    <p class="claim-reveal-note">Percentages are the chance of selecting each configured tier. The amount within a range varies, and a streak bonus may increase the final amount.</p>
+  </details>
 
   <p class="text-center claims-left"><strong>${data.claimsLeft === null ? '—' : data.claimsLeft >= 0 ? data.claimsLeft : '∞'}</strong> ${data.claimsLeft === null ? 'daily claims left after entering your address.' : 'daily claims left.'}</p>
   ${data.streak > 1 ? `<p class="text-center streak-info">🔥 ${data.streak}-day streak — <strong>+${Math.round((data.streakMultiplier - 1) * 100)}%</strong> bonus on every claim</p>` : ''}`;
@@ -265,12 +325,13 @@ ${renderAdSlot(data.site, 'ad-bottom')}`;
 }
 
 export function renderClaimPage(data: ClaimPageData): string {
+  const hasClaimResult = Boolean(data.flash?.claimResult && data.flash.type === 'success');
   const content =
     data.page === 'visit_later'
       ? renderVisitLaterPageContent(data)
       : data.page === 'disabled'
         ? renderDisabledPageContent()
-        : renderClaimForm(data) + renderAdSlot(data.site, 'ad-post-game') + renderReferralSection(data) + renderRecentPayouts(data.recentPayouts);
+        : renderClaimForm(data) + (hasClaimResult ? '' : renderAdSlot(data.site, 'ad-post-game')) + renderReferralSection(data) + renderRecentPayouts(data.recentPayouts);
 
   return `${renderHead(data)}
 <body>

@@ -145,19 +145,40 @@ export function parseRewards(rewardsStr: string): RewardRange[] {
 }
 
 export function pickReward(ranges: RewardRange[]): number {
+  return pickRewardSelection(ranges).amount;
+}
+
+export interface RewardSelection {
+  range: RewardRange;
+  amount: number;
+  probability: number;
+}
+
+/** Pick one configured tier and an amount within it, retaining the tier metadata. */
+export function pickRewardSelection(ranges: RewardRange[], random = Math.random): RewardSelection {
   const totalWeight = ranges.reduce((sum, r) => sum + r.weight, 0);
-  const random = Math.random() * totalWeight;
+  if (!ranges.length || totalWeight <= 0) {
+    throw new Error('At least one positively weighted reward tier is required');
+  }
+  const tierRoll = random() * totalWeight;
   
   let cumulative = 0;
   for (const range of ranges) {
     cumulative += range.weight;
-    if (random <= cumulative) {
-      if (range.min === range.max) return range.min;
-      return Math.floor(Math.random() * (range.max - range.min + 1)) + range.min;
+    if (tierRoll < cumulative) {
+      const amount = range.min === range.max
+        ? range.min
+        : Math.floor(random() * (range.max - range.min + 1)) + range.min;
+      return { range, amount, probability: range.weight / totalWeight };
     }
   }
-  
-  return ranges[0]?.min ?? 0;
+
+  // Floating point rounding can put a roll exactly at the upper bound.
+  const range = ranges[ranges.length - 1];
+  const amount = range.min === range.max
+    ? range.min
+    : Math.floor(random() * (range.max - range.min + 1)) + range.min;
+  return { range, amount, probability: range.weight / totalWeight };
 }
 
 // Format rewards for display
