@@ -113,7 +113,7 @@ export default function Validate() {
             {modelMessage && <p className="text-xs text-muted" role="status">{modelMessage}</p>}
           </div>
           <p className="text-xs leading-relaxed text-muted">
-            Validation sends your temporary key and prompt to the endpoint you provide. The key is cleared after each attempt; it is not retained by Hasit. Never enter credentials for an endpoint you do not trust.
+          <strong>Before you continue:</strong> Fetch models sends your temporary key through Hasit to the endpoint above. Test connection sends the key and test prompt the same way. Hasit does not retain the key; the field is cleared after a test attempt (model discovery does not clear it). Only enter a key for an endpoint you trust.
           </p>
           {error && <p className="text-sm text-loss" role="alert">{error}</p>}
           <div className="flex flex-wrap items-center gap-3">

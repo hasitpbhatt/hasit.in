@@ -2,6 +2,7 @@ import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { validatorApp } from '../src/apps/validator/index.ts'
+import { formatSatoshi, formatTRX } from '../src/lib/validator.ts'
 import type { Env } from '../src/env.ts'
 
 const realFetch = globalThis.fetch
@@ -32,6 +33,20 @@ function proxy(query: string, method = 'GET', headers: Record<string, string> = 
 
 afterEach(() => {
   globalThis.fetch = realFetch
+})
+
+for (const { amount, expected } of [
+  { amount: 1_000, expected: '0.001000 TRX (1,000 sun)' },
+  { amount: 2_000_000, expected: '2 TRX' },
+]) {
+  test(`formats ${amount} sun as ${expected}`, () => {
+    assert.equal(formatTRX(amount), expected)
+    assert.equal(formatSatoshi(amount), expected)
+  })
+}
+
+test('TRX formatter labels unavailable balances safely', () => {
+  assert.equal(formatTRX(Number.NaN), 'Unavailable')
 })
 
 test('validator requires a target', async () => {

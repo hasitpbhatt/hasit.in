@@ -16,6 +16,7 @@ import { setNewPass, verifyPass, safeEqual } from '../../../lib/auth/db';
 import { escapeHtml } from '../../../lib/html';
 import { THEME_HEAD, THEME_RUNTIME, renderThemeToggle } from '../../../lib/theme';
 import { strictRateLimitMiddleware } from '../../../middleware/rate-limit';
+import { formatTRX } from '../../../lib/validator';
 import type { Env } from '../../../env';
 
 export const adminRoutes = new Hono<{ Bindings: Env }>();
@@ -324,7 +325,7 @@ function renderAdminDashboard(data: AdminDashboardData): string {
     <div class="row">
       <div class="col-md-3"><div class="card stat-card"><div class="stat-value">${escapeHtml(data.totalClaims.toLocaleString())}</div><div class="stat-label">Total Claims</div></div></div>
       <div class="col-md-3"><div class="card stat-card"><div class="stat-value">${escapeHtml(data.totalUsers.toLocaleString())}</div><div class="stat-label">Unique Users</div></div></div>
-      <div class="col-md-3"><div class="card stat-card"><div class="stat-value">${escapeHtml((data.totalPaid / 1_000_000).toFixed(2))} TRX</div><div class="stat-label">Total Paid</div></div></div>
+      <div class="col-md-3"><div class="card stat-card"><div class="stat-value">${escapeHtml(formatTRX(data.totalPaid))}</div><div class="stat-label">Total Paid</div></div></div>
       <div class="col-md-3"><div class="card stat-card"><div class="stat-value">${escapeHtml(data.balance)}</div><div class="stat-label">Faucet Balance</div></div></div>
     </div>
 
@@ -340,7 +341,7 @@ function renderAdminDashboard(data: AdminDashboardData): string {
               <tr>
                 <td>${escapeHtml(new Date(claim.time * 1000).toLocaleString())}</td>
                 <td>${escapeHtml(claim.address.slice(0, 8))}...${escapeHtml(claim.address.slice(-6))}</td>
-                <td class="text-right">${escapeHtml(claim.reward.toLocaleString())} satoshi</td>
+                <td class="text-right">${escapeHtml(formatTRX(claim.reward))}</td>
                 <td>${escapeHtml(claim.ip)}</td>
               </tr>`
               )

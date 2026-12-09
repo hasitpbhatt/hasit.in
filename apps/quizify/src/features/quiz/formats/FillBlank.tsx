@@ -5,10 +5,13 @@ interface Props {
   blankedSentence: string;
   disabled: boolean;
   onSubmit: (answer: string) => void;
+  value?: string;
+  onChange?: (answer: string) => void;
 }
 
-export function FillBlank({ blankedSentence, disabled, onSubmit }: Props) {
+export function FillBlank({ blankedSentence, disabled, onSubmit, value: controlledValue, onChange }: Props) {
   const [value, setValue] = useState('');
+  const current = controlledValue === undefined ? value : controlledValue;
   const parts = blankedSentence.split('___');
   const inputId = useId();
 
@@ -22,16 +25,16 @@ export function FillBlank({ blankedSentence, disabled, onSubmit }: Props) {
         <input
           id={inputId}
           className={styles.blankInput}
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
+          value={current}
+          onChange={(e) => { if (controlledValue === undefined) setValue(e.target.value); onChange?.(e.target.value); }}
           disabled={disabled}
         />
         {parts[1] || ''}
       </div>
       <button
         className={styles.submitBtn}
-        onClick={() => value.trim() && onSubmit(value.trim())}
-        disabled={!value.trim() || disabled}
+        onClick={() => current.trim() && onSubmit(current.trim())}
+        disabled={!current.trim() || disabled}
       >
         Submit
       </button>

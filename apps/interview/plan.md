@@ -63,6 +63,7 @@ Private Candidate OS with Google-only sign-in — `Text + JD Link + Browser STT/
 - Dev-first only. No commits/PRs without explicit ask.
 
 ## 10. Change Log
+- 2026-12-09 (approved interaction preservation): Active interview answers now autosave to browser localStorage and are restored with elapsed answer time after reload; question transitions persist an unsaved answer before moving on. Answer timing continues during TTS/STT and stops only when the interview is paused or finishing. Voice remains additive and transcript text remains editable. No server-side storage added.
 - 2026-12-05 (Google-only, approved): Password sign-in removed. `/api/auth/login`, PBKDF2 helpers, `interview_users` runtime usage, the password UI and `seed-users.mjs` are gone. Google is the only path; any verified account is accepted. Interview also adopts the shared brand mark, font stack and theme toggle.
 - 2026-12-04 (Worker migration, approved): Interview moved off Pages into the
   unified Worker. Vite + react-router SPA in `apps/interview/`, API in

@@ -51,6 +51,7 @@ const CHAT_STORAGE_KEY = 'freellm:chat:v1'
 const MAX_ATTACHMENTS = 4
 
 type ChatPersisted = { selectedModel?: string }
+const FAILED_DRAFT_KEY = 'freellm:chat:failed-draft:v1'
 
 function loadChatPersisted(): ChatPersisted {
   try {
@@ -87,6 +88,7 @@ export default function Chat() {
   const visionRef = useRef(false)
   const lastInputRef = useRef('')
   const [retryAvailable, setRetryAvailable] = useState(false)
+  const [failedDraft, setFailedDraft] = useState('')
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const pendingRef = useRef('')
   const rafRef = useRef<number | null>(null)
@@ -135,6 +137,14 @@ export default function Chat() {
   useEffect(() => {
     saveChatPersisted({ ...loadChatPersisted(), selectedModel: selected })
   }, [selected])
+
+  useEffect(() => {
+    try {
+      setFailedDraft(localStorage.getItem(FAILED_DRAFT_KEY) ?? '')
+    } catch {
+      // The editable composer remains available if storage is blocked.
+    }
+  }, [])
 
   const messageCount = messages.length
   useEffect(() => {
@@ -234,18 +244,26 @@ export default function Chat() {
     const content = (overrideContent ?? input).trim()
     const images = overrideContent === undefined ? attachments : []
     if ((!content && images.length === 0) || busy) return
-    if (!model) return
+    if (!model) {
+      setBanner({ kind: 'err', text: 'Choose a model before sending. Your draft is still in the composer.' })
+      return
+    }
     if (modelLocked) {
-      setBanner({ kind: 'warn', text: `${model.label} requires ${model.access_tier} tier — upgrade not available yet.` })
+      setBanner({ kind: 'warn', text: `${model.label} requires ${model.access_tier} tier — upgrade not available yet. Your draft is still in the composer.` })
       return
     }
     if (model.status === 'down') {
-      setBanner({ kind: 'warn', text: `${model.label} is down right now — pick another model. Failed requests are never charged.` })
+      setBanner({ kind: 'warn', text: `${model.label} is down right now — pick another model. Your draft is still in the composer.` })
       return
     }
     const hadImages = images.length > 0
+    const previousFailedDraft = failedDraft
     lastInputRef.current = content
     setRetryAvailable(false)
+    if (content) {
+      setFailedDraft(content)
+      try { localStorage.setItem(FAILED_DRAFT_KEY, content) } catch { /* best effort */ }
+    }
 
     abortRef.current?.abort()
     if (rafRef.current !== null) {
@@ -367,6 +385,14 @@ export default function Chat() {
     setBusy(false)
     flushPending(assistantId)
     if (result.completed) {
+      if (content) {
+        try {
+          if (localStorage.getItem(FAILED_DRAFT_KEY) === content) {
+            setFailedDraft('')
+            localStorage.removeItem(FAILED_DRAFT_KEY)
+          }
+        } catch { /* best effort */ }
+      }
       setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, streaming: false } : m)))
     } else {
       setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, streaming: false } : m)))
@@ -374,6 +400,10 @@ export default function Chat() {
     await refresh()
 
     if (!result.completed && result.error && result.error !== 'aborted') {
+      if (!content && previousFailedDraft) {
+        setFailedDraft(previousFailedDraft)
+        try { localStorage.setItem(FAILED_DRAFT_KEY, previousFailedDraft) } catch { /* best effort */ }
+      }
       const failedAssistantId = assistantId
       setMessages((prev) =>
         prev.map((m) =>
@@ -408,6 +438,13 @@ export default function Chat() {
   function stop() {
     abortRef.current?.abort()
     setBusy(false)
+  }
+
+  function restoreFailedDraft() {
+    if (!failedDraft) return
+    setInput(failedDraft)
+    setAttachments([])
+    setRetryAvailable(false)
   }
 
   useEffect(() => {
@@ -653,8 +690,8 @@ export default function Chat() {
               <Link to={banner.action.to} className="text-accent hover:underline">{banner.action.label}</Link>
             )}
             {!busy && retryAvailable && (
-              <button onClick={() => void send(undefined, lastInputRef.current)} className="text-accent hover:underline text-sm">
-                Retry
+              <button onClick={restoreFailedDraft} className="text-accent hover:underline text-sm">
+                Restore failed prompt
               </button>
             )}
             <button onClick={() => setBanner(null)} className="min-h-[44px] px-2 text-muted hover:text-content" aria-label="Dismiss message">
@@ -721,6 +758,11 @@ export default function Chat() {
               }
               style={{ height: 'auto' }}
             />
+            {failedDraft && !retryAvailable && (
+              <button type="button" onClick={restoreFailedDraft} disabled={busy} className="text-accent hover:underline text-sm">
+                Restore draft
+              </button>
+            )}
             {modelHasVision && (
               <>
                 <input

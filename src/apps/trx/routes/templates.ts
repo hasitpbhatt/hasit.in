@@ -117,8 +117,8 @@ function renderFlash(data: ClaimPageData): string {
   }
 
   const tier = result.tierMin === result.tierMax
-    ? `${result.tierMin.toLocaleString('en-US')} sun`
-    : `${result.tierMin.toLocaleString('en-US')}–${result.tierMax.toLocaleString('en-US')} sun`;
+    ? formatTRX(result.tierMin)
+    : `${formatTRX(result.tierMin)}–${formatTRX(result.tierMax)}`;
   const streakNote = result.streakMultiplier > 1
     ? `<p class="claim-reveal-note">Includes your ${Math.round((result.streakMultiplier - 1) * 100)}% streak bonus.</p>`
     : '';
@@ -165,7 +165,7 @@ function renderHeader(data: ClaimPageData): string {
   <div class="row">
     <div class="col-md-6">
       <div class="balance-panel">
-        <strong>[TRX] Balance:</strong> <span id="trx-balance">${escapeHtml(data.balance)}</span> satoshi
+        <strong>TRX balance:</strong> <span id="trx-balance">${escapeHtml(data.balance === 'N/A' ? 'Unavailable' : formatTRX(Number(data.balance)))}</span>
       </div>
     </div>
     <div class="col-md-6">
@@ -286,7 +286,7 @@ function renderRecentPayouts(payouts: PayoutRow[]): string {
     const mid = (start + end) / 2;
     const labelX = cx + 76 * Math.cos(mid);
     const labelY = cy + 76 * Math.sin(mid);
-    return `<g class="payout-wheel-segment" data-payout-index="${index}" role="button" tabindex="0" aria-label="Select payout ${index + 1}: ${escapeHtml(payout.reward.toLocaleString('en-US'))} satoshi">
+    return `<g class="payout-wheel-segment" data-payout-index="${index}" role="button" tabindex="0" aria-label="Select payout ${index + 1}: ${escapeHtml(formatTRX(payout.reward))}">
       <path d="M ${cx} ${cy} L ${point(start)} A ${radius} ${radius} 0 ${largeArc} 1 ${point(end)} Z" />
       <text x="${labelX.toFixed(1)}" y="${labelY.toFixed(1)}" aria-hidden="true">${index + 1}</text>
     </g>`;
@@ -300,7 +300,7 @@ function renderRecentPayouts(payouts: PayoutRow[]): string {
     return `<li class="payout-entry${index === 0 ? ' is-selected' : ''}" data-payout-entry="${index}">
       <button class="payout-entry-button" type="button" data-payout-index="${index}" aria-pressed="${index === 0 ? 'true' : 'false'}">
         <span class="payout-entry-main"><span class="payout-address" title="${escapeHtml(address)}">${escapeHtml(shortened)}</span><time${isoTime ? ` datetime="${isoTime}"` : ''}>${escapeHtml(dateLabel)}</time></span>
-        <span class="payout-reward">${escapeHtml(Number.isFinite(payout.reward) ? payout.reward.toLocaleString('en-US') : '0')} <small>satoshi</small></span>
+        <span class="payout-reward">${escapeHtml(formatTRX(Number.isFinite(payout.reward) ? payout.reward : 0))}</span>
       </button>
     </li>`;
   }).join('');

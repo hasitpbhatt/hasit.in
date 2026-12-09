@@ -58,6 +58,7 @@ export default function PrepDetail() {
   const [currentText, setCurrentText] = useState('')
   const [currentId, setCurrentId] = useState('')
   const [currentLink, setCurrentLink] = useState<string | undefined>()
+  const [draftReady, setDraftReady] = useState(false)
   const [questionNum, setQuestionNum] = useState(0)
   const [roundQCount, setRoundQCount] = useState(0)
 
@@ -81,6 +82,7 @@ export default function PrepDetail() {
   // Refs
   const roundsRef = useRef<Round[]>([])
   const sessionRef = useRef<SessionData | null>(null)
+  const lastSavedQuestionRef = useRef('')
   const recRef = useRef<any>(null)
   const audio = useAudioAnalyser()
   const analyserNodeRef = useRef<AnalyserNode | null>(null)
@@ -103,10 +105,38 @@ export default function PrepDetail() {
   useEffect(() => {
     const raw = localStorage.getItem('session:' + id)
     if (raw) { const data = JSON.parse(raw) as SessionData; setSession(data); sessionRef.current = data; roundsRef.current = organizeFallback(data.selectedRounds, undefined) }
+    try {
+      const draft = localStorage.getItem(`session:${id}:active-answer`)
+      if (draft) {
+        const saved = JSON.parse(draft) as { qid?: string; question?: string; answer?: string; seconds?: number }
+        if (saved.qid) {
+          const existing = ((raw ? JSON.parse(raw) : {}) as SessionData).answers?.find((item) => item.qid === saved.qid)
+          // A transition may persist the preceding answer before React commits the
+          // next question. In that case the active draft belongs to the old qid.
+          if (existing) localStorage.removeItem(`session:${id}:active-answer`)
+          else {
+            setAnswer(saved.answer ?? '')
+            setAnswerSeconds(saved.seconds ?? 0)
+            setCurrentId(saved.qid)
+            lastSavedQuestionRef.current = saved.qid
+            if (saved.question) setCurrentText(saved.question)
+          }
+        } else {
+          setAnswer(saved.answer ?? '')
+          setAnswerSeconds(saved.seconds ?? 0)
+        }
+      }
+    } catch { /* Ignore malformed draft; the saved session remains usable. */ }
+    setDraftReady(true)
     setMuted(localStorage.getItem('voiceMuted') === '1')
     return () => { stopSpeaking(); stopSTT(); audio.stop() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
+
+  useEffect(() => {
+    if (!currentId || !draftReady) return
+    localStorage.setItem(`session:${id}:active-answer`, JSON.stringify({ qid: currentId, question: currentText, answer, seconds: answerSeconds }))
+  }, [id, currentId, currentText, answer, answerSeconds, draftReady])
 
   // Timers
   useEffect(() => {
@@ -118,12 +148,12 @@ export default function PrepDetail() {
     return () => clearInterval(t)
   }, [started, paused, finishing])
 
-  // Answer timer (increments while actively answering)
+  // Track elapsed time for this question, including speaking and listening time.
   useEffect(() => {
-    if (!started || paused || finishing || speaking) return
+    if (!started || paused || finishing || !currentId) return
     const t = setInterval(() => setAnswerSeconds((s) => s + 1), 1000)
     return () => clearInterval(t)
-  }, [started, paused, finishing, speaking, currentId])
+  }, [started, paused, finishing, currentId])
 
   // Auto-advance round when time runs out
   useEffect(() => {
@@ -175,7 +205,11 @@ export default function PrepDetail() {
 
   function askQuestion() {
     if (!currentText) return
-    setAnswer(''); setAnswerSeconds(0); setMicBlocked(false); setSpeaking(false); setListening(false)
+    if (currentId !== lastSavedQuestionRef.current) {
+      setAnswer('')
+      setAnswerSeconds(0)
+    }
+    setMicBlocked(false); setSpeaking(false); setListening(false)
     if (muted || !ttsSupported()) { setTimeout(() => startSTT(), 300); return }
     let ttsStarted = false
     const watchdog = setTimeout(() => { if (!ttsStarted) { setSpeaking(false); startSTT() } }, 1600)
@@ -188,20 +222,43 @@ export default function PrepDetail() {
   }
 
   function setQuestion(text: string, id: string, link?: string) {
+    const previousQuestionId = currentId
+    if (currentId && currentText && currentId !== lastSavedQuestionRef.current) {
+      const cur = sessionRef.current
+      if (cur) {
+        const record = { qid: currentId, question: currentText, answer, seconds: answerSeconds, roundId: round?.id, roundName: round?.name }
+        const updated = { ...cur, answers: [...(cur.answers ?? []).filter((item) => item.qid !== currentId), record] }
+        sessionRef.current = updated
+        setSession(updated)
+        localStorage.setItem('session:' + updated.id, JSON.stringify(updated))
+        localStorage.removeItem(`session:${updated.id}:active-answer`)
+        lastSavedQuestionRef.current = currentId
+      }
+    }
+    if (previousQuestionId !== id) {
+      setAnswer('')
+      setAnswerSeconds(0)
+      // Clear only the draft we just persisted. The next question's draft may
+      // be a restored answer for a follow-up that the user has seen before.
+      if (previousQuestionId) localStorage.removeItem(`session:${sessionRef.current?.id ?? id}:active-answer`)
+    }
     setCurrentText(text); setCurrentId(id); setCurrentLink(link)
     setRoundQCount((c) => c + 1)
     setQuestionNum((n) => n + 1)
   }
 
   async function saveAnswerAndFollowUp(skip = false) {
+    if (!sessionRef.current) return
     stopSpeaking(); stopSTT(); audio.stop(); analyserNodeRef.current = null
 
     // Save this answer
-    const cur = sessionRef.current!
+    const cur = sessionRef.current
     const record = { qid: currentId, question: currentText, answer: skip ? '' : answer, seconds: answerSeconds, roundId: round?.id, roundName: round?.name }
     const updated: SessionData = { ...cur, answers: [...(cur.answers ?? []).filter((a) => a.qid !== record.qid), record] }
     sessionRef.current = updated; setSession(updated)
     localStorage.setItem('session:' + updated.id, JSON.stringify(updated))
+    localStorage.removeItem(`session:${updated.id}:active-answer`)
+    lastSavedQuestionRef.current = currentId
 
     // Generate follow-up
     if (!generatingFollowUp.current) {
@@ -272,9 +329,18 @@ export default function PrepDetail() {
   }
 
   async function saveAndFinish() {
+    if (!sessionRef.current) return
     stopSpeaking(); stopSTT(); audio.stop(); analyserNodeRef.current = null
     setFinishing(true)
-    const cur = sessionRef.current!
+    const cur = sessionRef.current
+    if (currentId && currentText && currentId !== lastSavedQuestionRef.current) {
+      const record = { qid: currentId, question: currentText, answer, seconds: answerSeconds, roundId: round?.id, roundName: round?.name }
+      cur.answers = [...(cur.answers ?? []).filter((item) => item.qid !== currentId), record]
+      sessionRef.current = cur
+      lastSavedQuestionRef.current = currentId
+    }
+    localStorage.removeItem(`session:${id}:active-answer`)
+    localStorage.setItem('session:' + cur.id, JSON.stringify(cur))
     const llm = await fetchLlmCheatsheet(cur.jd || '', cur.role || '', cur.answers.map((a) => ({ round: a.roundName, question: a.question, answer: a.answer })))
     localStorage.setItem('session:' + cur.id, JSON.stringify(llm ? { ...cur, llm } : cur))
     window.location.href = `/cheatsheet/${cur.id}`
@@ -282,6 +348,13 @@ export default function PrepDetail() {
 
   function toggleMute() { const next = !muted; setMuted(next); localStorage.setItem('voiceMuted', next ? '1' : '0'); if (next) stopSpeaking() }
   function replayQuestion() { if (currentText) { stopSTT(); askQuestion() } }
+  function toggleListening() {
+    if (listening) {
+      stopSTT()
+      return
+    }
+    void startSTT()
+  }
   function togglePause() { if (paused) { setPaused(false); if (!listening && !speaking) startSTT() } else { setPaused(true); stopSpeaking(); stopSTT() } }
 
   const words = answer.trim() ? answer.trim().split(/\s+/).length : 0
@@ -326,7 +399,7 @@ export default function PrepDetail() {
           <button onClick={replayQuestion} disabled={!started || !currentText} className="btn-icon" aria-label="Replay question" title="Replay question — hear it again"><IconReplay /></button>
           <button onClick={toggleMute} className="btn-icon" aria-label={muted ? 'Unmute voice' : 'Mute voice'} title={muted ? 'Voice muted — click to unmute' : 'Mute voice — text stays visible'}>{muted ? <IconSpeakerOff /> : <IconSpeakerOn />}</button>
           <button onClick={togglePause} disabled={!started || !currentText} className={`btn-icon ${paused ? 'is-on' : ''}`} aria-label={paused ? 'Resume' : 'Pause interview'} title={paused ? 'Resume — timers and mic restart' : 'Pause — saves timers, stops mic'}>{paused ? <IconPlay /> : <IconPause />}</button>
-          <button onClick={() => (listening ? stopSTT() : startSTT())} disabled={!started || !currentText} className={`btn-icon${listening ? ' is-on' : ''}`} aria-label={listening ? 'Stop listening' : 'Start listening'} title={listening ? 'Listening — speak, transcript edits live' : 'Start mic — or just type'}><IconMic /></button>
+          <button onClick={toggleListening} disabled={!started || !currentText || paused} className={`btn-icon${listening ? ' is-on' : ''}`} aria-label={listening ? 'Stop listening' : 'Start listening'} title={listening ? 'Listening — speak, transcript edits live' : 'Start mic — or just type'}><IconMic /></button>
         </div>
         {(speaking || listening || paused) && started && (
           <div className="max-w-[1200px] mx-auto mt-2 flex items-center gap-2 text-[12px]" style={{ color: 'var(--muted)' }}>

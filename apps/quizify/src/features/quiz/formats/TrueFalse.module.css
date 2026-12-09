@@ -30,3 +30,19 @@
   color: #fff;
   border-color: var(--accent);
 }
+
+.submitBtn {
+  width: 100%;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font: 600 14px var(--font-ui);
+  cursor: pointer;
+}
+
+.submitBtn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

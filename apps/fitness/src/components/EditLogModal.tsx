@@ -283,7 +283,7 @@ export function EditLogModal({ log, today, onClose, onSaved }: Props) {
           </div>
         </div>
 
-        {error && <p className="mt-3 text-[12px] text-loss">{error}</p>}
+        {error && <p className="mt-3 text-[12px] text-loss" role="alert">{error}</p>}
 
         <div className="mt-5 flex flex-wrap justify-between gap-2">
           <Button variant="ghost" onClick={() => void remove()} disabled={busy} className="text-loss">
@@ -293,7 +293,7 @@ export function EditLogModal({ log, today, onClose, onSaved }: Props) {
             <Button variant="secondary" onClick={onClose} disabled={busy}>
               {t('common.cancel')}
             </Button>
-            <Button onClick={() => void save()} loading={busy}>
+            <Button onClick={() => void save()} loading={busy} disabled={busy}>
               {t('common.save')}
             </Button>
           </div>

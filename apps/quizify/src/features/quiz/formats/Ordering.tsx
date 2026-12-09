@@ -5,13 +5,17 @@ interface Props {
   items: string[];
   disabled: boolean;
   onSubmit: (answer: string[]) => void;
+  value?: string[];
+  onChange?: (answer: string[]) => void;
 }
 
-export function Ordering({ items, disabled, onSubmit }: Props) {
-  const [order, setOrder] = useState(() => [...items].sort(() => Math.random() - 0.5));
+export function Ordering({ items, disabled, onSubmit, value, onChange }: Props) {
+  const [localOrder, setLocalOrder] = useState(() => [...items].sort(() => Math.random() - 0.5));
+  const order = value ?? localOrder;
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [focusIndex, setFocusIndex] = useState(0);
   const [announcement, setAnnouncement] = useState('');
+  const dragFromRef = useRef<number | null>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const announce = useCallback((msg: string) => {
@@ -26,32 +30,39 @@ export function Ordering({ items, disabled, onSubmit }: Props) {
       const next = [...order];
       const [moved] = next.splice(from, 1);
       next.splice(to, 0, moved);
-      setOrder(next);
+      if (value === undefined) setLocalOrder(next);
+      onChange?.(next);
       setFocusIndex(to);
       announce('Moved "' + moved + '" to position ' + (to + 1));
     },
-    [order, disabled, announce],
+    [order, disabled, announce, value, onChange],
   );
 
   const handleDragStart = (e: React.DragEvent, index: number) => {
     if (disabled) return;
     setDraggedIndex(index);
+    dragFromRef.current = index;
     e.dataTransfer.effectAllowed = 'move';
   };
 
   const handleDragOver = (e: React.DragEvent, index: number) => {
     e.preventDefault();
-    if (draggedIndex === null || draggedIndex === index || disabled) return;
+    const from = dragFromRef.current;
+    if (from === null || from === index || disabled) return;
     const next = [...order];
-    const draggedItem = next[draggedIndex];
-    next.splice(draggedIndex, 1);
-    next.splice(index, 0, draggedItem);
-    setDraggedIndex(index);
-    setOrder(next);
+    const draggedItem = next[from];
+    next.splice(from, 1);
+    const targetIndex = from < index ? index - 1 : index;
+    next.splice(targetIndex, 0, draggedItem);
+    setDraggedIndex(targetIndex);
+    dragFromRef.current = targetIndex;
+    if (value === undefined) setLocalOrder(next);
+    onChange?.(next);
   };
 
   const handleDragEnd = () => {
     setDraggedIndex(null);
+    dragFromRef.current = null;
   };
 
   const handleKeyDown = (e: React.KeyboardEvent, index: number) => {

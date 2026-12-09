@@ -48,6 +48,14 @@ describe('MultipleChoice', () => {
     fireEvent.click(screen.getByText('Submit'));
     expect(onSubmit).toHaveBeenCalledWith('C');
   });
+
+  it('reports selection changes to a controlled draft owner', () => {
+    const onChange = vi.fn();
+    render(<MultipleChoice options={options} disabled={false} value="A" onChange={onChange} onSubmit={vi.fn()} />);
+    fireEvent.click(screen.getByLabelText('B'));
+    expect(onChange).toHaveBeenCalledWith('B');
+    expect(screen.getByLabelText('B')).toBeChecked();
+  });
 });
 
 describe('TrueFalse', () => {
@@ -57,24 +65,27 @@ describe('TrueFalse', () => {
     expect(screen.getByText('False')).toBeInTheDocument();
   });
 
-  it('calls onSubmit with "true" when True is clicked', () => {
+  it('lets the learner change an answer before submitting', () => {
     const onSubmit = vi.fn();
     render(<TrueFalse disabled={false} onSubmit={onSubmit} />);
     fireEvent.click(screen.getByText('True'));
-    expect(onSubmit).toHaveBeenCalledWith('true');
+    fireEvent.click(screen.getByText('False'));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByRole('radio', { name: 'False' })).toBeChecked();
   });
 
-  it('calls onSubmit with "false" when False is clicked', () => {
+  it('submits the selected answer explicitly', () => {
     const onSubmit = vi.fn();
     render(<TrueFalse disabled={false} onSubmit={onSubmit} />);
     fireEvent.click(screen.getByText('False'));
+    fireEvent.click(screen.getByText('Submit'));
     expect(onSubmit).toHaveBeenCalledWith('false');
   });
 
   it('both buttons are disabled when disabled prop is true', () => {
     render(<TrueFalse disabled={true} onSubmit={vi.fn()} />);
-    expect(screen.getByText('True')).toBeDisabled();
-    expect(screen.getByText('False')).toBeDisabled();
+    expect(screen.getByRole('radio', { name: 'True' })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: 'False' })).toBeDisabled();
   });
 
   it('does not call onSubmit when disabled', () => {
@@ -99,6 +110,11 @@ describe('ShortAnswer', () => {
     fireEvent.change(input, { target: { value: '  hello  ' } });
     fireEvent.click(screen.getByText('Submit'));
     expect(onSubmit).toHaveBeenCalledWith('hello');
+  });
+
+  it('renders a controlled answer draft', () => {
+    render(<ShortAnswer disabled={false} value="saved response" onChange={vi.fn()} onSubmit={vi.fn()} />);
+    expect(screen.getByLabelText('Your answer')).toHaveValue('saved response');
   });
 
   it('calls onSubmit on Enter key press', () => {

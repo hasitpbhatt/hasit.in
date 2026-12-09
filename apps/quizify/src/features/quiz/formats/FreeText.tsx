@@ -4,10 +4,13 @@ import styles from './FreeText.module.css';
 interface Props {
   disabled: boolean;
   onSubmit: (answer: string) => void;
+  value?: string;
+  onChange?: (answer: string) => void;
 }
 
-export function FreeText({ disabled, onSubmit }: Props) {
+export function FreeText({ disabled, onSubmit, value: controlledValue, onChange }: Props) {
   const [value, setValue] = useState('');
+  const current = controlledValue === undefined ? value : controlledValue;
   const textareaId = useId();
 
   return (
@@ -18,16 +21,16 @@ export function FreeText({ disabled, onSubmit }: Props) {
       <textarea
         id={textareaId}
         className={styles.textarea}
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
+        value={current}
+        onChange={(e) => { if (controlledValue === undefined) setValue(e.target.value); onChange?.(e.target.value); }}
         disabled={disabled}
         placeholder="Write your answer in detail…"
         rows={4}
       />
       <button
         className={styles.submitBtn}
-        onClick={() => value.trim() && onSubmit(value.trim())}
-        disabled={!value.trim() || disabled}
+        onClick={() => current.trim() && onSubmit(current.trim())}
+        disabled={!current.trim() || disabled}
       >
         Submit
       </button>

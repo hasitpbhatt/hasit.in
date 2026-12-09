@@ -30,7 +30,7 @@ test('payout view offers a selectable real-record wheel and complete accessible 
   assert.match(template, /data-payout-index="\$\{index\}"/)
   assert.match(template, /<ol class="payout-list" aria-label="Recent payout records">\$\{entries\}<\/ol>/)
   assert.match(template, /aria-live="polite"/)
-  assert.match(template, /payout\.reward\.toLocaleString\('en-US'\)/)
+  assert.match(template, /formatTRX\(payout\.reward\)/)
   assert.match(template, /\/payout-explorer\.js/)
   assert.match(template, /const showWheel = visible\.length >= 2/)
   assert.match(template, /<time\$\{isoTime \? ` datetime=/)
@@ -43,7 +43,7 @@ test('payout view offers a selectable real-record wheel and complete accessible 
 test('payout data is escaped and empty history stays informative without a wheel', () => {
   assert.match(template, /escapeHtml\(address\)/)
   assert.match(template, /escapeHtml\(dateLabel\)/)
-  assert.match(template, /Number\.isFinite\(payout\.reward\) \? payout\.reward\.toLocaleString\('en-US'\) : '0'/)
+  assert.match(template, /formatTRX\(Number\.isFinite\(payout\.reward\) \? payout\.reward : 0\)/)
   assert.match(template, /No recent payouts yet/)
   assert.match(template, /if \(!payouts\.length\)/)
 })

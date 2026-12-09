@@ -23,16 +23,16 @@ vi.mock('@/features/quiz/useQuizAnswer', () => ({
 
 // Mock all format components
 vi.mock('@/features/quiz/formats/MultipleChoice', () => ({
-  MultipleChoice: ({ onSubmit, disabled }: { onSubmit: (val: string) => void; disabled: boolean }) => (
-    <button data-testid="mc-submit" disabled={disabled} onClick={() => onSubmit('A')}>
+  MultipleChoice: ({ onSubmit, disabled, value, onChange }: { onSubmit: (val: string) => void; disabled: boolean; value?: string; onChange?: (val: string) => void }) => (
+    <div><input aria-label="Multiple choice answer" value={value ?? ''} onChange={(event) => onChange?.(event.target.value)} /><button data-testid="mc-submit" disabled={disabled} onClick={() => onSubmit(value ?? 'A')}>
       MC Submit
-    </button>
+    </button></div>
   ),
 }));
 
 vi.mock('@/features/quiz/formats/TrueFalse', () => ({
-  TrueFalse: ({ onSubmit, disabled }: { onSubmit: (val: string) => void; disabled: boolean }) => (
-    <button data-testid="tf-submit" disabled={disabled} onClick={() => onSubmit('True')}>
+  TrueFalse: ({ onSubmit, disabled, onChange }: { onSubmit: (val: string) => void; disabled: boolean; onChange?: (val: string) => void }) => (
+    <button data-testid="tf-submit" disabled={disabled} onClick={() => { onChange?.('True'); onSubmit('True') }}>
       TF Submit
     </button>
   ),
@@ -195,6 +195,24 @@ describe('QuizInteraction', () => {
     });
   });
 
+  it('keeps the answer interaction available when grading fails', async () => {
+    mockSubmit.mockRejectedValueOnce(new Error('Network unavailable'));
+    renderQuiz();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('mc-submit'));
+    });
+    expect(screen.getByTestId('mc-submit')).toBeInTheDocument();
+    expect(screen.getByTestId('grading-error')).toHaveTextContent('Network unavailable');
+  });
+
+  it('keeps a typed answer editable after grading fails', async () => {
+    mockSubmit.mockRejectedValueOnce(new Error('Network unavailable'));
+    renderQuiz();
+    fireEvent.change(screen.getByLabelText('Multiple choice answer'), { target: { value: 'B' } });
+    await act(async () => { fireEvent.click(screen.getByTestId('mc-submit')); });
+    expect(screen.getByLabelText('Multiple choice answer')).toHaveValue('B');
+  });
+
   it('shows retry info when submitting and retryInfo is set', () => {
     mockUseQuizAnswer.mockReturnValue({
       submit: mockSubmit,
@@ -233,9 +251,7 @@ describe('QuizInteraction', () => {
     });
 
     renderQuiz();
-    const alerts = screen.getAllByRole('alert');
-    const errorAlert = alerts.find((a) => a.className.includes('error'));
-    expect(errorAlert).toHaveTextContent('API error occurred');
+    expect(screen.getByTestId('grading-error')).toHaveTextContent('API error occurred');
   });
 
   it('shows attempts list', () => {

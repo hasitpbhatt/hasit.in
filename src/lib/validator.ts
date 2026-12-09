@@ -96,16 +96,14 @@ export function sanitizeInput(input: string, maxLength = 255): string {
 
 // Format TRX amounts
 export function formatTRX(satoshi: number): string {
+  if (!Number.isFinite(satoshi)) return 'Unavailable';
   const trx = satoshi / 1_000_000;
-  if (trx >= 1) return `${trx.toFixed(6)} TRX`;
-  return `${satoshi} sun`;
+  if (trx >= 1) return `${trx.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')} TRX`;
+  return `${trx.toFixed(6)} TRX (${satoshi.toLocaleString('en-US')} sun)`;
 }
 
 export function formatSatoshi(satoshi: number): string {
-  if (satoshi >= 1_000_000) {
-    return `${(satoshi / 1_000_000).toFixed(6)} TRX`;
-  }
-  return `${satoshi.toLocaleString()} sun`;
+  return formatTRX(satoshi);
 }
 
 // Parse reward ranges

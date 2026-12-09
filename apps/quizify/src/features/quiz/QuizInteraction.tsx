@@ -89,8 +89,11 @@ function useFocusTrap(
 
 export function QuizInteraction({ quiz, quizId, conceptTitle, onClose, notebookMode }: Props) {
   const { submit, submitting, error, attempts, retryInfo } = useQuizAnswer(quiz, quizId);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [result, setResult] = useState<SubmitResult | null>(null);
+  const [draftAnswer, setDraftAnswer] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, string | string[]>>({});
   const [showRemediation, setShowRemediation] = useState(false);
   const overlayRef = useRef<HTMLDivElement>(null);
   const promptId = 'quiz-prompt-' + quizId;
@@ -99,14 +102,20 @@ export function QuizInteraction({ quiz, quizId, conceptTitle, onClose, notebookM
 
   const handleSubmit = useCallback(
     async (answer: string | string[]) => {
-      const res = await submit(answer);
-      setResult(res);
-      setSubmitted(true);
-      if (res.grade === 'incorrect' || res.grade === 'partial') {
-        setShowRemediation(true);
+      try {
+        setSubmitError(null);
+        const res = await submit(answer);
+        setResult(res);
+        setSubmitted(true);
+        if (res.grade === 'incorrect' || res.grade === 'partial') {
+          setShowRemediation(true);
+        }
+      } catch (err) {
+        // Keep the answer editor open so the learner can edit and retry.
+        setSubmitError(error ?? (err instanceof Error ? err.message : 'Grading failed. Please try again.'));
       }
     },
-    [submit],
+    [submit, error],
   );
 
   const handleTryOnceMore = useCallback(() => {
@@ -114,6 +123,16 @@ export function QuizInteraction({ quiz, quizId, conceptTitle, onClose, notebookM
     setSubmitted(false);
     setResult(null);
   }, []);
+
+  const saveDraft = (answer: string | string[]) => {
+    setDrafts((previous) => ({ ...previous, [quiz.format]: answer }));
+    if (quiz.format === 'trueFalse' && typeof answer === 'string') setDraftAnswer(answer);
+  };
+
+  const submitAnswer = (answer: string | string[]) => {
+    saveDraft(answer);
+    void handleSubmit(answer);
+  };
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -183,31 +202,31 @@ export function QuizInteraction({ quiz, quizId, conceptTitle, onClose, notebookM
               <MultipleChoice
                 options={quiz.options ?? []}
                 disabled={submitting}
-                onSubmit={handleSubmit}
+                value={typeof drafts.multipleChoice === 'string' ? drafts.multipleChoice : undefined}
+                onChange={(answer) => saveDraft(answer)}
+                onSubmit={submitAnswer}
               />
             )}
             {quiz.format === 'trueFalse' && (
-              <TrueFalse disabled={submitting} onSubmit={handleSubmit} />
-            )}
-            {(quiz.format === 'shortAnswer' || quiz.format === 'freeText') && (
-              <div style={{ marginBottom: 12 }}>
-              </div>
+              <TrueFalse disabled={submitting} value={draftAnswer} onChange={(answer) => { setDraftAnswer(answer); saveDraft(answer); }} onSubmit={submitAnswer} />
             )}
             {quiz.format === 'shortAnswer' && (
-              <ShortAnswer disabled={submitting} onSubmit={handleSubmit} />
+              <ShortAnswer disabled={submitting} value={typeof drafts.shortAnswer === 'string' ? drafts.shortAnswer : undefined} onChange={saveDraft} onSubmit={submitAnswer} />
             )}
             {quiz.format === 'freeText' && (
-              <FreeText disabled={submitting} onSubmit={handleSubmit} />
+              <FreeText disabled={submitting} value={typeof drafts.freeText === 'string' ? drafts.freeText : undefined} onChange={saveDraft} onSubmit={submitAnswer} />
             )}
             {quiz.format === 'fillBlank' && (
               <FillBlank
                 blankedSentence={quiz.blankedSentence ?? ''}
                 disabled={submitting}
-                onSubmit={handleSubmit}
+                value={typeof drafts.fillBlank === 'string' ? drafts.fillBlank : undefined}
+                onChange={saveDraft}
+                onSubmit={submitAnswer}
               />
             )}
             {quiz.format === 'ordering' && (
-              <Ordering items={quiz.items ?? []} disabled={submitting} onSubmit={handleSubmit} />
+              <Ordering items={quiz.items ?? []} disabled={submitting} value={Array.isArray(drafts.ordering) ? drafts.ordering : undefined} onChange={saveDraft} onSubmit={submitAnswer} />
             )}
             {submitting && <div className={styles.grading}>{gradingMessage}</div>}
           </div>
@@ -248,10 +267,10 @@ export function QuizInteraction({ quiz, quizId, conceptTitle, onClose, notebookM
           </div>
         ) : null}
 
-        {error && (
-          <div className={styles.error} role="alert" aria-live="polite">
+        {(submitError || error) && (
+          <div className={styles.error} data-testid="grading-error">
             <strong>Grading failed.</strong>
-            <div>{error}</div>
+            <div>{submitError || error}</div>
             <div>Adjust the answer and submit again.</div>
           </div>
         )}
