@@ -50,7 +50,6 @@ const HOST_APPS = {
   'quizify.hasit.in': 'quizify',
   'validate-llm.hasit.in': 'validator',
   'interview.hasit.in': 'interview',
-  'blog.hasit.in': 'blog',
   'auth.hasit.in': 'auth',
 };
 
@@ -135,7 +134,6 @@ const SUBDOMAINS = [
   ['trx.hasit.in', 'trx-faucet'],
   ['trx2.hasit.in', 'trx-faucet'],
   ['ai.hasit.in', 'freellm'],
-  ['blog.hasit.in', 'blog'],
 ];
 
 for (const [host, app] of SUBDOMAINS) {

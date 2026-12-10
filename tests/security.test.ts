@@ -45,7 +45,7 @@ test('all first-party sites permit AdSense embeds without cross-origin isolation
   app.use('*', securityHeadersMiddleware());
   app.get('/', (c) => c.text('ok'));
 
-  for (const host of ['hasit.in', 'trx.hasit.in', 'ai.hasit.in', 'blog.hasit.in']) {
+  for (const host of ['hasit.in', 'trx.hasit.in', 'ai.hasit.in']) {
     const response = await app.request(`https://${host}/`);
     const csp = response.headers.get('Content-Security-Policy') ?? '';
 

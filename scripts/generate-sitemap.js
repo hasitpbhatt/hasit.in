@@ -19,7 +19,6 @@ const SUBDOMAINS = [
   { subdomain: 'quizify', name: 'Quizify', paths: ['/'] },
   { subdomain: 'validate-llm', name: 'LLM API Validator', paths: ['/'] },
   { subdomain: 'interview', name: 'Interview', paths: ['/'] },
-  { subdomain: 'blog', name: 'Blog', paths: ['/'] },
 ];
 
 function generateSitemap() {

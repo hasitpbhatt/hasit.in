@@ -13,7 +13,6 @@ export type AppKey =
   | 'quizify'
   | 'validator'
   | 'interview'
-  | 'blog'
   | 'auth';
 
 /** Subdomains that map to an app key. Everything else falls back to portfolio. */
@@ -27,7 +26,6 @@ const SUBDOMAIN_APPS: Record<string, AppKey> = {
   quizify: 'quizify',
   'validate-llm': 'validator',
   interview: 'interview',
-  blog: 'blog',
   auth: 'auth',
 };
 

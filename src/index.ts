@@ -8,7 +8,6 @@ import { fitnessApp } from './apps/fitness';
 import { quizifyApp } from './apps/quizify';
 import { validatorApp } from './apps/validator';
 import { interviewApp } from './apps/interview';
-import { blogApp } from './apps/blog';
 import { authRoutes } from './lib/auth/routes';
 import {
   isLocalHostname,
@@ -33,7 +32,6 @@ const APP_ROUTES: Record<string, Hono<AppEnv>> = {
   quizify: quizifyApp,
   validator: validatorApp,
   interview: interviewApp,
-  blog: blogApp,
   auth: authRoutes,
   '': portfolioApp,
 };

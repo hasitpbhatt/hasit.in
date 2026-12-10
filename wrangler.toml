@@ -19,7 +19,7 @@ routes = [
   { pattern = "validate-llm.hasit.in", custom_domain = true },
   { pattern = "interview.hasit.in", custom_domain = true },
   { pattern = "auth.hasit.in", custom_domain = true },
-  # blog.hasit.in remains on its independent VPS.
+  # blog.hasit.in is served by the separate Pages project in apps/blog; do not add it here.
 ]
 
 # Static assets are served by Cloudflare directly, without invoking the Worker.

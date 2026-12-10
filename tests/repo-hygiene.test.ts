@@ -34,8 +34,8 @@ test('no scratch test scripts remain in freellm', () => {
 });
 
 test('every app directory is mounted by the router', () => {
-  // A directory under apps/ that no route imports is dead weight that still
-  // gets typechecked and linted.
+  // Worker app directories must be mounted. The static blog is the intentional
+  // exception: it is built and deployed separately as Cloudflare Pages.
   const mounted = new Set(
     [...read('src/index.ts').matchAll(/from '\.\/apps\/([a-z]+)'/g)].map((m) => m[1]),
   );
@@ -43,7 +43,7 @@ test('every app directory is mounted by the router', () => {
     .filter((d) => d.isDirectory())
     .map((d) => d.name);
 
-  const orphans = dirs.filter((d) => !mounted.has(d));
+  const orphans = dirs.filter((d) => d !== 'blog' && !mounted.has(d));
   assert.deepEqual(orphans, [], 'apps/ contains a directory no route mounts');
 });
 

@@ -1,14 +1,14 @@
 # hasit.in Monorepo - Implementation Plan
 
-> **Status**: The Worker serves every first-party app directly; no `*.hasit.in` host is backed by Cloudflare Pages. Production D1 changes, deployment, and DNS cutover remain gated.
-> **Target**: Serve the available package applications through one Worker and Assets pipeline, sharing one AI client, auth layer, rate limiter, and build path.
+> **Status**: The Worker serves the portfolio and application subdomains; `blog.hasit.in` is a separate Cloudflare Pages deployment whose source lives in this repository under `apps/blog`. The Worker and Pages project deploy independently. Production D1 changes and any pending DNS cutover remain gated.
+> **Target**: Serve Worker-backed package applications through one Worker and Assets pipeline, sharing one AI client, auth layer, rate limiter, and build path; keep the static blog on its separately deployed Pages project.
 > Interview now lives in `apps/interview/` (Vite SPA) with its API in `src/apps/interview/`, using Google-only sign-in, ES256 JWT sessions, and the shared browser storage for prep data. Hasit AI source is imported under `apps/freellm` (legacy internal directory) with its AGPL-3.0 license; its schema history still conflicts with the root migration history and is gated.
 
 ---
 
 ## 🎯 Goal
 
-Consolidate retained first-party applications behind one Cloudflare Worker and Assets binding, with one D1 database using app prefixes. Every app, including Interview, runs from this Worker.
+Consolidate Worker-backed first-party applications behind one Cloudflare Worker and Assets binding, with one D1 database using app prefixes. Interview runs from this Worker; the static blog is the explicit exception and deploys separately to Cloudflare Pages from this repository.
 
 ---
 
@@ -17,7 +17,8 @@ Consolidate retained first-party applications behind one Cloudflare Worker and A
 ```
 hasit.in/
 ├── apps/                               # Imported application sources
-│   └── freellm/                        # Hasit AI source (legacy internal name), AGPL-3.0 provenance
+│   ├── freellm/                        # Hasit AI source (legacy internal name), AGPL-3.0 provenance
+│   └── blog/                           # Static blog source and separate Pages config
 ├── .github/workflows/deploy.yml        # Worker CI/CD and opt-in migration job
 ├── .nvmrc                              # Node 22
 ├── package.json                        # Root package and scripts
@@ -57,7 +58,6 @@ hasit.in/
 │   │   ├── portfolio/                  # Portfolio - complete
 │   │   ├── freellm/                    # Hasit AI API mount and D1-backed state adapter (legacy name)
 │   │   ├── fitness/                    # Fitness tracker (SPA + Worker API)
-│   │   └── blog/                       # Stub
 │   ├── lib/
 │   │   ├── auth/                       # JWT, Google OAuth, sessions, auth DO
 │   │   ├── db/trx-queries.ts           # TRX queries
@@ -147,7 +147,7 @@ The Worker configuration includes:
 - The `AUTH_STATE` Durable Object binding and its `[[migrations]]` block
 - The `RATE_LIMITER` Durable Object binding
 - An `[assets]` block with `directory = "./public"` and `binding = "ASSETS"`
-- `routes` entries for the `hasit.in` hostnames using `custom_domain = true`, except `blog.hasit.in`. Detach existing Pages/Worker ownership before binding each host to this Worker.
+- `routes` entries for Worker-owned `hasit.in` hostnames using `custom_domain = true`; `blog.hasit.in` is intentionally excluded because it belongs to the separate Pages project. Do not detach the blog from Pages when deploying the Worker.
 - A `[vars]` block for public environment configuration
 - No request-path KV binding: the CoinGecko price cache uses the Cache API and isolate-level request coalescing.
 
@@ -155,8 +155,9 @@ The Worker configuration includes:
 
 The Worker serves the portfolio, TRX, Hasit AI, Fitness, Quizify, validator, Interview, and
 the auth broker directly. Airgap, Finance, and Games are retired and no longer bound to this
-Worker.
-`blog.hasit.in` remains hosted independently and is not included in the Worker routes.
+Worker. The static blog source and Pages config are in `apps/blog/`; its Pages project is
+independent of the Worker deployment, and `blog.hasit.in` must not be included in Worker routes.
+See `apps/blog/README.md` for Pages build, DNS, and deploy status/instructions.
 
 ### Environment-Driven Identifiers
 
@@ -298,8 +299,8 @@ A deploy must never be able to mutate the D1 schema, so a normal push to `main` 
 
 ### Manual Pre-Deployment Checks
 
-- [ ] Detach every non-blog custom domain from its previous Pages/Worker owner before deployment
-- [ ] Keep `blog.hasit.in` on its current independent host
+- [ ] Verify Worker custom domains are detached from previous owners before deployment; do not transfer `blog.hasit.in` from Pages
+- [x] Keep `blog.hasit.in` attached to the separate `blog-hasit-in` Pages project; live hostname verified
 - [ ] All required Worker secrets are set
 - [ ] JWT keys are generated and set
 - [ ] Google OAuth is configured (redirect URI: `https://auth.hasit.in/callback`)
@@ -328,7 +329,7 @@ A deploy must never be able to mutate the D1 schema, so a normal push to `main` 
 | `trx.hasit.in` | HTML faucet page |
 | `trx2.hasit.in` | 308 redirect to `trx.hasit.in` |
 | `ai.hasit.in` | Hasit AI SPA; `/api/*` and `/v1/*` use mounted Worker handlers (`freellm.hasit.in` is a 308 alias) |
-| `blog.hasit.in` | `{ "name": "Blog", "status": "coming soon" }` |
+| `blog.hasit.in` | Static blog served by the separate Cloudflare Pages project (`apps/blog`) |
 | `quiz.hasit.in` | 308 redirect to `quizify.hasit.in` |
 | `quizify.hasit.in` | Quizify SPA + Worker `/api` routes |
 | `validate-llm.hasit.in` | Legacy `/api` proxy; browser pages redirect to `ai.hasit.in/validate` |
@@ -352,7 +353,7 @@ A deploy must never be able to mutate the D1 schema, so a normal push to `main` 
 
 ## 📝 Remaining Manual Steps
 
-1. Detach `trx.hasit.in` from the legacy Pages project and verify `blog.hasit.in` route ownership.
+1. Verify Worker custom domains exclude `blog.hasit.in`; verify the Pages project owns the blog custom domain and its DNS CNAME is active.
 2. Reconcile the legacy root FreeLLM schema with the imported upstream migration chain; inspect the actual D1 schema read-only and prepare a data-preserving migration plan before any D1 changes.
 3. Configure the required Worker secrets, including Hasit AI's `ENCRYPTION_KEY`, `ADMIN_PASSWORD` on a fresh database, and `FREELLM_API_KEY` (legacy variable name).
 4. Review and apply production D1 migrations only after an explicit production change window.

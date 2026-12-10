@@ -4,7 +4,8 @@ This document provides guidance for AI agents working on the hasit.in codebase.
 
 ## Project Overview
 
-hasit.in is a unified Cloudflare Worker that serves multiple subdomain applications:
+hasit.in uses a unified Cloudflare Worker for application subdomains, with the static blog
+maintained in this repository and deployed separately to Cloudflare Pages:
 - **trx.hasit.in** / **trx2.hasit.in** - TRX Faucet (crypto faucet with claims, admin, user pages)
 - **ai.hasit.in** - Hasit AI (AI chat interface with shared model pool, models, providers; `freellm.hasit.in` is a 308 alias)
 - **fitness.hasit.in** - Fitness tracker mounted directly in the unified Worker
@@ -12,11 +13,12 @@ hasit.in is a unified Cloudflare Worker that serves multiple subdomain applicati
 - **validate-llm.hasit.in** - Legacy LLM API validator (`/api` proxy; browser pages redirect to `ai.hasit.in/validate`)
 - **interview.hasit.in** - Interview app (Vite SPA + Worker API)
 - **auth.hasit.in** - Authentication (Google OAuth, session management)
+- **blog.hasit.in** - Static blog (`apps/blog/`), separate Cloudflare Pages deployment
 - **hasit.in** / **www.hasit.in** - Portfolio (main landing page)
 
 ## Architecture
 
-- **Single Worker**: All subdomains served by one Cloudflare Worker (`src/index.ts`)
+- **Worker + Pages**: Worker-backed apps are served by one Worker (`src/index.ts`); the blog is a separate Pages deployment from the same repository
 - **Hono Framework**: Each app is a Hono router mounted by hostname
 - **Static Assets**: Served via Cloudflare Assets binding from `public/` and `public/_spa/`
 - **D1 Database**: SQLite database for persistent data (users, claims, keys, etc.)
@@ -35,7 +37,7 @@ hasit.in is a unified Cloudflare Worker that serves multiple subdomain applicati
 - `fitness/` - Fitness tracker (SPA + Worker API)
 - `quizify/` - Quizify (SPA + chat/fetch/book-summary API)
 - `validator/` - LLM API validator
-- `blog/` - Blog stub (hosted on its own VPS)
+- `apps/blog/` - Static blog source/export and Pages config (not mounted in the Worker)
 - `portfolio/` - Main landing page
 
 ### Middleware (src/middleware/)

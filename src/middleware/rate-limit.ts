@@ -13,7 +13,6 @@ interface RateLimitConfig {
 const RATE_LIMITS: Record<string, RateLimitConfig> = {
   trx: { windowMs: 60_000, maxRequests: 10, keyPrefix: 'rl:trx' },        // 10/min for faucet claims
   freellm: { windowMs: 60_000, maxRequests: 30, keyPrefix: 'rl:freellm' }, // 30/min for validations
-  blog: { windowMs: 60_000, maxRequests: 60, keyPrefix: 'rl:blog' },
   default: { windowMs: 60_000, maxRequests: 60, keyPrefix: 'rl:default' },
 };
 

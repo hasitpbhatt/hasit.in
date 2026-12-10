@@ -24,7 +24,8 @@ test('known subdomains map to their app', () => {
   assert.equal(resolveAppKey('quizify.hasit.in'), 'quizify');
   assert.equal(resolveAppKey('validate-llm.hasit.in'), 'validator');
   assert.equal(resolveAppKey('interview.hasit.in'), 'interview');
-  assert.equal(resolveAppKey('blog.hasit.in'), 'blog');
+  // Blog is served by the separate Pages project, not routed by this Worker.
+  assert.equal(resolveAppKey('blog.hasit.in'), '');
   assert.equal(resolveAppKey('auth.hasit.in'), 'auth');
 });
 

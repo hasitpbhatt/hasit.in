@@ -1,15 +1,18 @@
 # hasit.in — Unified Monorepo
 
-One Cloudflare Worker serves every subdomain of `hasit.in`. The Worker handles hostname
-routing, API endpoints, and server-rendered pages; static assets for the SPAs are served from
-the same deployment through the `ASSETS` binding. There is a single D1 database (`hasit-in`)
-holding all app data behind per-app table prefixes.
+One Cloudflare Worker serves the portfolio and application subdomains of `hasit.in`. The
+Worker handles hostname routing, API endpoints, and server-rendered pages; static assets for
+the SPAs are served from the same deployment through the `ASSETS` binding. The blog source
+also lives in this repository at `apps/blog`, but `blog.hasit.in` is built and deployed
+separately as a Cloudflare Pages project. The Worker and Pages site share a code repository,
+not a deployment. The Worker uses a single D1 database (`hasit-in`) for app data behind
+per-app table prefixes.
 
 ## Architecture
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│                     hasit-in (single Worker)                  │
+│                     hasit-in (Worker)                          │
 ├──────────────────────────────────────────────────────────────┤
 │  Host router (src/lib/host-routing.ts) resolves the app from  │
 │  the request hostname:                                        │
@@ -29,15 +32,18 @@ holding all app data behind per-app table prefixes.
 ├──────────────────────────────────────────────────────────────┤
 │  Durable Objects: AuthState (sessions), RateLimiter           │
 └──────────────────────────────────────────────────────────────┘
+blog.hasit.in → separate Cloudflare Pages project (source: apps/blog/)
 ```
 
-This is a Worker deployment, not a Pages project. It is configured in `wrangler.toml` and
-released with `wrangler deploy`. Every first-party app is served by this Worker; no
-`*.hasit.in` host is backed by Cloudflare Pages. `blog.hasit.in` remains on its independent VPS.
+The application deployment is a Worker, configured in root `wrangler.toml` and released with
+`wrangler deploy`. The blog is the exception: its Pages project uses `apps/blog/wrangler.toml`
+and `apps/blog` as its build root. Deploying the Worker does not deploy the blog, and deploying
+the blog does not deploy the Worker.
 
 > **Deploy hazard.** `wrangler deploy` reconciles Worker custom domains and route patterns from
-> the `routes` array. Before transferring a hostname, detach it from its current Pages/Worker
-> owner; after deployment, verify every configured host is bound. `blog.hasit.in` is excluded.
+> the root `routes` array. `blog.hasit.in` must remain attached to the separate Pages project
+> and must not be added to the Worker routes. After a Worker deployment, verify configured
+> Worker hosts; after a Pages deployment, verify the Pages custom domain and DNS.
 
 ## Quick Start
 
@@ -67,7 +73,6 @@ hasit.in/
 │   │   ├── quizify/             # Quizify (SPA + chat/fetch/book-summary API)
 │   │   ├── validator/           # LLM API validator (static shell + /api proxy)
 │   │   ├── interview/           # Interview auth, JD import, LLM tasks
-│   │   └── blog/                # Blog stub (JSON only)
 │   ├── lib/
 │   │   ├── auth/                # JWT, Google OAuth, sessions, auth broker routes
 │   │   ├── db/                  # queries.ts (non-TRX), trx-queries.ts
@@ -99,6 +104,7 @@ hasit.in/
 │   ├── migrate.js               # Migration runner (--local / --remote)
 │   └── smoke.js                 # Endpoint matrix against a running dev server
 ├── tests/                       # node --test suites
+├── apps/blog/                   # Static blog source and Pages deployment config
 └── wrangler.toml
 ```
 
@@ -117,10 +123,11 @@ hasit.in/
 | `validate-llm.hasit.in` | Legacy validator API | Worker (`/api` proxy; pages redirect to `ai.hasit.in/validate`) |
 | `interview.hasit.in` | Interview | Worker (SPA in `public/_spa/interview/` + `/api` routes) |
 | `auth.hasit.in` | Auth broker | Worker, **API only** (no browsable UI) |
-| `blog.hasit.in` | Blog | Separate VPS; intentionally not this Worker |
+| `blog.hasit.in` | Static blog | Separate Cloudflare Pages project built from `apps/blog` |
 
-Detach every listed host from its existing Pages/Worker owner before adding Worker bindings.
-The blog host stays outside this Worker.
+The blog hostname is intentionally not in the root Worker's `routes` array. Keep its custom
+domain attached to the `blog-hasit-in` Pages project. See [`apps/blog/README.md`](apps/blog/README.md)
+for build, DNS, preview, and deployment instructions.
 
 ## Hostname-resolution rule
 

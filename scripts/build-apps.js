@@ -114,7 +114,6 @@ function generateSitemap() {
     { subdomain: 'fitness', paths: ['/'] },
     { subdomain: 'quizify', paths: ['/'] },
     { subdomain: 'interview', paths: ['/'] },
-    { subdomain: 'blog', paths: ['/'] },
   ];
 
   const urls = [];
