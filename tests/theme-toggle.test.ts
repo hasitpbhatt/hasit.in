@@ -90,6 +90,7 @@ test('server-rendered pages use renderThemeToggle, not hand-written markup', () 
     'src/apps/trx/routes/templates.ts',
     'src/apps/trx/routes/admin.ts',
     'src/apps/trx/routes/user-page.ts',
+    'apps/blog/build.js',
   ];
   for (const rel of pages) {
     const src = read(rel);
