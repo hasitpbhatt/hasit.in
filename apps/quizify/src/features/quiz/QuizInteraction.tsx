@@ -112,10 +112,10 @@ export function QuizInteraction({ quiz, quizId, conceptTitle, onClose, notebookM
         }
       } catch (err) {
         // Keep the answer editor open so the learner can edit and retry.
-        setSubmitError(error ?? (err instanceof Error ? err.message : 'Grading failed. Please try again.'));
+        setSubmitError(err instanceof Error ? err.message : 'Grading failed. Please try again.');
       }
     },
-    [submit, error],
+    [submit],
   );
 
   const handleTryOnceMore = useCallback(() => {
@@ -198,6 +198,9 @@ export function QuizInteraction({ quiz, quizId, conceptTitle, onClose, notebookM
 
         {!submitted ? (
           <div>
+            {(quiz.format === 'shortAnswer' || quiz.format === 'freeText') && (
+              <p>Grading this answer uses your Hasit AI credits.</p>
+            )}
             {quiz.format === 'multipleChoice' && (
               <MultipleChoice
                 options={quiz.options ?? []}
@@ -271,7 +274,7 @@ export function QuizInteraction({ quiz, quizId, conceptTitle, onClose, notebookM
           <div className={styles.error} data-testid="grading-error">
             <strong>Grading failed.</strong>
             <div>{submitError || error}</div>
-            <div>Adjust the answer and submit again.</div>
+            <div>Your answer is still here. You can submit it again.</div>
           </div>
         )}
 

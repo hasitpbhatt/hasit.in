@@ -7,6 +7,8 @@ import { Toolbar } from '@/features/toolbar/Toolbar';
 import { CanvasPage } from '@/features/canvas/CanvasPage';
 
 import { ProgressScreen } from './ProgressScreen';
+import { LearnerSignIn } from './LearnerSignIn';
+import { learnerToken } from '@/lib/learnerSession';
 import { Toaster } from './Toaster';
 import { fetchSourceContent } from '@/lib/fetchSourceContent';
 import { executePromptTask } from '@/lib/llm/promptTask';
@@ -173,22 +175,23 @@ export function App() {
 
   const handleGenerate = useCallback(async (url: string) => {
     const { persona } = useSettingsStore.getState();
-    if (!persona) return;
-
-    trackEvent('generation_started', { source: url });
+    if (!persona || abortRef.current) return;
 
     const abortController = new AbortController();
     abortRef.current = abortController;
     reachedCanvasRef.current = false;
-    setIsGenerating(true);
     setError(null);
-    setPage('progress');
 
     const latency = useLatencyStore.getState();
     latency.reset();
     latency.setVisible(isDebugMode());
 
     try {
+      await learnerToken();
+      abortController.signal.throwIfAborted();
+      trackEvent('generation_started', { source: url });
+      setIsGenerating(true);
+      setPage('progress');
       // Stage 1 — fetch the source
       latency.startStage('fetch', 'Reading the source\u2026');
       setProgress({ stage: 'fetch', label: 'Reading the source\u2026' });
@@ -422,6 +425,7 @@ export function App() {
       )}
     >
       {main}
+      <LearnerSignIn />
       {showGoalModal && (
         <GoalSetupModal
           onComplete={() => {

@@ -29,7 +29,6 @@ export interface Env {
   /** Pool alias every first-party app uses through src/lib/ai/client.ts. */
   AI_APP_MODEL?: string;
   /** Per-app `fl_…` gateway tokens (wrangler secret put). Never sent to clients. */
-  AI_KEY_QUIZIFY?: string;
   AI_KEY_INTERVIEW?: string;
   /** Validator proxy: comma-separated host allowlist. Empty = any public host. */
   ALLOWED_TARGETS?: string;

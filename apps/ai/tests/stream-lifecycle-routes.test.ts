@@ -2,11 +2,13 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { D1Database } from '@cloudflare/workers-types'
 import { signJWT } from '../../../src/lib/auth/jwt'
+import { quizifyApp } from '../../../src/apps/quizify/index'
+import type { Env } from '../../../src/env'
 import chatRoutes from '../functions/routes/chat'
 import openAiRoutes from '../functions/routes/openai'
 import { encryptSecret, sha256Hex } from '../functions/lib/crypto'
 import type { Bindings } from '../functions/lib/types'
-import { createTestDb, seedUser } from './helpers/db'
+import { createTestDb, readBalances, seedUser } from './helpers/db'
 
 let db: D1Database
 let dispose: () => Promise<void>
@@ -161,4 +163,38 @@ test('both chat routes record one lifecycle failure after accepted stream aborts
       await exerciseRoute(route, mode, `provider_${route}_${mode}`)
     }
   }
+})
+
+test('Quizify charges the learner for both chat modes and stops at their balance', async (t) => {
+  await addProvider('quizify-billing')
+  await db.prepare('CREATE TABLE IF NOT EXISTS freellm_runtime_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, expires_at_ms INTEGER)').run()
+  const now = Date.now()
+  await db.prepare(`INSERT INTO freellm_users
+    (id, email, username, referral_code, role, email_verified, balance_credits, created_at, updated_at)
+    VALUES ('learner', 'learner@example.test', 'learner', 'quiztest', 'user', 1, 10000, ?, ?)`)
+    .bind(now, now).run()
+  const workerEnv = { ...env, AI_APP_MODEL: 'test-model', AI_KEY_QUIZIFY: API_TOKEN } as unknown as Env
+  const jwt = await signJWT({ sub: 'quizify-google-subject', email: 'learner@example.test', app: 'quizify' }, workerEnv)
+  const provider = t.mock.method(globalThis, 'fetch', async () => new Response([
+    'data: {"choices":[{"delta":{"content":"hello"}}]}',
+    'data: {"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5},"choices":[]}',
+    'data: [DONE]', '',
+  ].join('\n\n'), { headers: { 'Content-Type': 'text/event-stream' } }))
+  const ownerBalance = await readBalances(db, userId)
+  const post = (stream: boolean) => quizifyApp.request('/api/chat', {
+    method: 'POST', headers: { Authorization: `Bearer ${jwt}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ stream, max_tokens: 64, messages: [{ role: 'user', content: 'hi' }] }),
+  }, workerEnv, { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext)
+  for (const stream of [false, true]) {
+    const before = await readBalances(db, 'learner')
+    const response = await post(stream)
+    const body = await response.text()
+    assert.equal(response.status, 200, body)
+    assert.match(body, /hello/)
+    assert.ok((await readBalances(db, 'learner')).global < before.global)
+    assert.deepEqual(await readBalances(db, userId), ownerBalance)
+  }
+  await db.prepare("UPDATE freellm_users SET balance_credits = 0 WHERE id = 'learner'").run()
+  assert.equal((await post(false)).status, 402)
+  assert.equal(provider.mock.callCount(), 2)
 })

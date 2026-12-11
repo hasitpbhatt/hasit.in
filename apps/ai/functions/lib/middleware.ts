@@ -101,11 +101,9 @@ const SIGN_IN = { error: 'unauthorized', message: 'Sign in to continue.' } as co
  *
  * Two credentials are accepted, and both resolve to the same `freellm_users`
  * row, so metering, rate limits and the tier gate cannot tell them apart:
- *   - `Authorization: Bearer fl_…` — a first-party API token. Every app that
- *     calls the gateway (Fitness, Quizify, Interview) holds its own, so spend
- *     is attributed per app instead of pooling on a shared service account.
+ *   - `Authorization: Bearer fl_…` — an API token billed to its owner.
  *   - `Authorization: Bearer <Hasit JWT>` — a short-lived token scoped to a
- *     gateway app (`freellm` or `study`), minted by auth.hasit.in.
+ *     gateway app (`freellm`, `study` or `quizify`), minted by auth.hasit.in.
  *
  * `fl_` tokens were dropped here when the gateway moved to central JWTs, which
  * silently broke every BYOK caller (Fitness provisions `fl_` tokens and sends

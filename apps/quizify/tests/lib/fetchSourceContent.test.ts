@@ -2,6 +2,8 @@ import { fetchSourceContent, isLikelyUrl } from '@/lib/fetchSourceContent';
 import { setCachedSource, getCachedSource } from '@/lib/db/sourceCache';
 import { getDb, STORES } from '@/lib/db/db';
 
+vi.mock('@/lib/learnerSession', () => ({ learnerToken: async () => 'learner-access-token' }));
+
 const mockFetch = vi.fn();
 vi.stubGlobal('fetch', mockFetch);
 

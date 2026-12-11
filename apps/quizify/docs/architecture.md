@@ -77,7 +77,7 @@ Generated fallback content must be labeled and confirmed before continuing.
 
 | Endpoint | Role | Known gap |
 |----------|------|-----------|
-| `src/apps/quizify/index.ts` `POST /api/chat` | Proxies chat to the AI gateway with `AI_KEY_QUIZIFY`; ignores the client model | Account-scoped quotas |
+| `src/apps/quizify/index.ts` `POST /api/chat` | Requires a Google session scoped to Quizify and forwards its bearer token to the AI gateway; ignores the client model | Learner's Hasit AI balance and quotas |
 | `GET /api/fetch` | Server-side URL fetch through the shared SSRF guard | Account-scoped quotas |
 | `GET /api/book-summary` | Blinkist/Wikipedia fetch with an Exa fallback | Account-scoped quotas |
 

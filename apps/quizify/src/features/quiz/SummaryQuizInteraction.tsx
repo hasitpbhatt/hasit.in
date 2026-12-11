@@ -263,6 +263,8 @@ export function SummaryQuizInteraction({
       const correct = result.grade === 'correct';
       handleAnswer(correct);
       setAnnouncement(correct ? 'Answer correct.' : 'Answer not correct.');
+    } catch (error) {
+      setAnnouncement(error instanceof Error ? error.message : 'Could not grade this answer. Please try again.');
     } finally {
       setGrading(false);
     }
@@ -285,6 +287,9 @@ export function SummaryQuizInteraction({
           {announcement}
         </div>
         <div className={styles.prompt}>{current.prompt}</div>
+        {(current.format === 'shortAnswer' || current.format === 'freeText') && (
+          <p>Grading this answer uses your Hasit AI credits.</p>
+        )}
 
         {review && (
           <div className={styles.recoveryPanel} role="status" aria-live="polite">

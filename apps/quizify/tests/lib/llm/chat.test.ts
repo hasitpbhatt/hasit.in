@@ -1,6 +1,12 @@
 import { chat } from '@/lib/llm/chat';
 import { AuthError, RateLimitError, NetworkError } from '@/lib/llm/errors';
 
+vi.mock('@/lib/learnerSession', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/learnerSession')>(),
+  learnerToken: vi.fn().mockResolvedValue('learner-access-token'),
+  forgetToken: vi.fn(),
+}));
+
 vi.mock('@/lib/llm/sleep', () => ({
   sleep: vi.fn().mockResolvedValue(undefined),
 }));
@@ -128,12 +134,12 @@ describe('chat', () => {
       expect(body.temperature).toBe(0.7);
     });
 
-    it('does not send Authorization header', async () => {
+    it('sends the learner session to the Quizify worker', async () => {
       mockFetch.mockResolvedValue(okResponse());
       await chat(messages, {});
       const [, opts] = mockFetch.mock.calls[0] as [string, RequestInit];
       const headers = opts.headers as Record<string, string>;
-      expect(headers.Authorization).toBeUndefined();
+      expect(headers.Authorization).toBe('Bearer learner-access-token');
     });
   });
 

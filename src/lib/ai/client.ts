@@ -4,7 +4,7 @@
  * Every call lands on the gateway's own `/v1` router in-process, so the
  * request runs the real auth, rate limit, tier gate and metering code instead
  * of a parallel "internal" path. No provider keys live in app code: callers
- * hold an `fl_…` token scoped to their app, exactly like external clients.
+ * pass a gateway API token or the learner's scoped Hasit access token.
  *
  * The alternative — each app calling a provider endpoint with its own key — is
  * how this repo ended up with three LLM clients, three retry stories and three
@@ -72,7 +72,7 @@ export interface AiReply {
 }
 
 export interface AiChatOptions {
-  /** The app's `fl_…` token. Never a provider key, never a browser value. */
+  /** Gateway credential: an `fl_…` token or a scoped learner JWT. */
   key: string | undefined;
   messages: AiMessage[];
   model?: string;
@@ -134,7 +134,10 @@ async function readDetail(response: Response): Promise<string> {
 }
 
 function mapFailure(status: number, detail: string, retryAfter: number | undefined): AiFailure {
-  if (status === 401 || status === 403) {
+  if (status === 403) {
+    return failure(403, 'unauthorized', detail || 'This account cannot use the selected model.');
+  }
+  if (status === 401) {
     return failure(401, 'unauthorized', 'The AI token for this app is not valid.');
   }
   if (status === 402) {

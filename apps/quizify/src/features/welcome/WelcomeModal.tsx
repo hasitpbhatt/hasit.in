@@ -423,6 +423,7 @@ export function WelcomeModal({
               <ArrowRight size={16} />
             </button>
           </div>
+          <p>Generating a lesson uses credits from your signed-in Hasit AI account.</p>
           {showStorageNotice && (
             <div className={styles.storageNotice}>
               <p role="note">

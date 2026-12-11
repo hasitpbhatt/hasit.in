@@ -1,5 +1,6 @@
 import { debugLog } from '@/lib/debug';
 import { executePromptTask } from '@/lib/llm/promptTask';
+import { AuthError, CreditError } from '@/lib/llm/errors';
 import { gradeTask } from '@/lib/tasks/gradeTask';
 import type { QuizData } from '@/shared/types';
 
@@ -114,7 +115,8 @@ export async function gradeQuizAnswer(
     );
     debugLog('log', 'grade', 'LLM grade result grade=%s quiz_id=%s', result.grade, quizId);
     return { ...result, gradingModel: 'llm' };
-  } catch {
+  } catch (error) {
+    if (error instanceof AuthError || error instanceof CreditError) throw error;
     debugLog('warn', 'grade', 'LLM grade FAIL fallback_to_fuzzy quiz_id=%s', quizId);
     const givenStr = normalize(typeof given === 'string' ? given : given.join(' '));
     const ideal = normalize(quiz.correctAnswer);

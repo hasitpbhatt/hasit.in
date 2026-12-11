@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import type { Env } from '../../env.ts';
 import type { AiMessage } from '../../lib/ai/client.ts';
 import { aiChat, aiChatStream, resolveAiModel } from '../../lib/ai/client.ts';
+import { authMiddleware } from '../../lib/auth/middleware.ts';
 import { openPublicUrl, readCapped } from '../../lib/outbound.ts';
 import { limitRequest } from '../../lib/rate-limit.ts';
 import { getClientIP } from '../../lib/validator.ts';
@@ -81,7 +82,11 @@ function parseMessages(raw: unknown): AiMessage[] | null {
   return messages;
 }
 
-app.post('/api/chat', async (c) => {
+app.post('/api/chat', authMiddleware<Env>('quizify'), async (c) => {
+  // Refresh tokens also carry an app claim, but cannot identify a learner to the gateway.
+  const learner = c.get('user');
+  if (!learner?.sub || !learner.email) return jsonError('A learner access token is required.', 401);
+  const learnerToken = c.req.header('Authorization')!.slice('Bearer '.length);
   const limit = await allow(c, 'chat', CHAT_PER_MINUTE);
   if (!limit.allowed) {
     return jsonError('Rate limit exceeded. Try again shortly.', 429, {
@@ -117,7 +122,7 @@ app.post('/api/chat', async (c) => {
 
   if (body?.stream === true) {
     const reply = await aiChatStream(c.env, c.executionCtx, {
-      key: c.env.AI_KEY_QUIZIFY,
+      key: learnerToken,
       model: resolveAiModel(c.env),
       messages,
       maxTokens,
@@ -135,7 +140,7 @@ app.post('/api/chat', async (c) => {
   }
 
   const reply = await aiChat(c.env, c.executionCtx, {
-    key: c.env.AI_KEY_QUIZIFY,
+    key: learnerToken,
     model: resolveAiModel(c.env),
     messages,
     maxTokens,

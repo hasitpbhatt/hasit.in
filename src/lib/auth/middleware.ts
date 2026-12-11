@@ -1,6 +1,6 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import type { Env } from '../../env';
-import { verifyJWT, type HasitJWTPayload } from './jwt';
+import { verifyJWT, type HasitJWTPayload } from './jwt.ts';
 
 // Define minimal bindings required for auth - just needs JWT keys
 type AuthBindings = Pick<Env, 'JWT_PRIVATE_KEY' | 'JWT_PUBLIC_KEY'>;

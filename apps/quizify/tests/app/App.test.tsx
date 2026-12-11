@@ -2,6 +2,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { App } from '@/app/App';
 import { useSettingsStore } from '@/shared/stores/settingsStore';
+vi.mock('@/lib/learnerSession', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/learnerSession')>(),
+  learnerToken: vi.fn().mockResolvedValue('learner-access-token'),
+}));
 
 const mockFetchSourceContent = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/fetchSourceContent', () => ({

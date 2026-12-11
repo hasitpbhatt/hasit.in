@@ -101,4 +101,4 @@ id = "7c8d3674dcd64c1c8a9e2b136527b4eb"
 # ENCRYPTION_KEY (Hasit AI key-vault encryption)
 # RESEND_API_KEY (Hasit AI email verification)
 # ADMIN_EMAIL, MAIL_FROM (optional Hasit AI runtime settings)
-# AI_KEY_QUIZIFY, AI_KEY_INTERVIEW (fl_… gateway tokens, one per app)
+# AI_KEY_INTERVIEW (fl_… gateway token); Quizify uses the learner's scoped JWT.

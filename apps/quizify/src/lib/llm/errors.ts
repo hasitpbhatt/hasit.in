@@ -5,6 +5,13 @@ export class AuthError extends Error {
   }
 }
 
+export class CreditError extends Error {
+  constructor() {
+    super('You need more Hasit AI credits for this action. Check your balance at ai.hasit.in.');
+    this.name = 'CreditError';
+  }
+}
+
 export class RateLimitError extends Error {
   constructor(msg = 'Rate limited — try again in a moment') {
     super(msg);

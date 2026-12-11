@@ -1,6 +1,7 @@
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { localGrade, computeState } from '@/features/quiz/useQuizAnswer';
 import { gradeQuizAnswer } from '@/features/quiz/quizGrading';
+import { AuthError, CreditError } from '@/lib/llm/errors';
 import type { QuizData, Attempt } from '@/shared/types';
 
 const mockExecutePromptTask = vi.hoisted(() => vi.fn());
@@ -120,6 +121,12 @@ describe('localGrade (unknown format)', () => {
 });
 
 describe('gradeQuizAnswer (semantic formats)', () => {
+  beforeEach(() => mockExecutePromptTask.mockReset());
+  it.each([new AuthError(), new CreditError()])('keeps the answer ungraded on %s', async (error) => {
+    mockExecutePromptTask.mockRejectedValueOnce(error);
+    const quiz = makeQuiz({ format: 'shortAnswer', correctAnswer: 'Paris' });
+    await expect(gradeQuizAnswer(quiz, 'Paris')).rejects.toBe(error);
+  });
   it('uses the existing grade prompt task for short answers', async () => {
     mockExecutePromptTask.mockResolvedValueOnce({
       grade: 'partial',

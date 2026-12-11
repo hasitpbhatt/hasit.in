@@ -6,7 +6,8 @@ import { isGatewayApp } from '../apps/ai/functions/lib/gateway-auth.ts';
 import { aiGatewayCors } from '../src/apps/ai/cors.ts';
 import { GATEWAY_CORS_OPTIONS, gatewayCorsOrigin } from '../apps/ai/functions/lib/gateway-cors.ts';
 
-test('the shared AI gateway accepts only Hasit AI and Study app identities', () => {
+test('the shared AI gateway accepts Hasit AI, Study and Quizify app identities', () => {
+  assert.equal(isGatewayApp('quizify'), true);
   assert.equal(isGatewayApp('freellm'), true);
   assert.equal(isGatewayApp('study'), true);
   assert.equal(isGatewayApp('trx'), false);

@@ -1,4 +1,5 @@
-import { AuthError, RateLimitError, NetworkError } from './errors';
+import { AuthError, CreditError, RateLimitError, NetworkError } from './errors';
+import { learnerToken, forgetToken, signInRequired } from '../learnerSession';
 import { getDefaultModel, getFallbackModel, getApiBase } from './providers';
 import { sleep } from './sleep';
 import { countCall } from '@/lib/perf';
@@ -98,6 +99,8 @@ async function tryEndpoint(
 
     let attempt = 0;
     while (attempt <= maxRetries) {
+      userSignal?.throwIfAborted();
+      const token = await learnerToken();
       const elapsed = Date.now() - startTime;
       const remaining = MAX_CALL_DEADLINE_MS - elapsed;
       if (remaining <= 0) throw new NetworkError(`Total deadline exceeded for ${label}`);
@@ -109,6 +112,7 @@ async function tryEndpoint(
 
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
         };
 
         if (onToken) {
@@ -134,7 +138,15 @@ async function tryEndpoint(
           signal,
         });
 
-        if (res.status === 401 || res.status === 403) throw new AuthError();
+        if (res.status === 401) {
+          forgetToken(token);
+          throw signInRequired();
+        }
+        if (res.status === 403) {
+          const detail = await extractErrorBody(res);
+          throw new AuthError(`Access denied${detail || ' for this model.'}`);
+        }
+        if (res.status === 402) throw new CreditError();
 
         if (res.status === 429 || res.status >= 500) {
           if (attempt >= maxRetries) {
@@ -215,8 +227,8 @@ async function tryEndpoint(
             : undefined,
         };
       } catch (err) {
-        if (err instanceof AuthError) {
-          debugLog('error', 'llm', 'chat error AuthError model=%s', model);
+        if (err instanceof AuthError || err instanceof CreditError) {
+          debugLog('error', 'llm', 'chat error %s model=%s', err.name, model);
           throw err;
         }
         if (err instanceof NetworkError) {
