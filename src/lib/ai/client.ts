@@ -81,7 +81,21 @@ export interface AiChatOptions {
   /** Ask the gateway for a JSON object (`response_format`). */
   json?: boolean;
   timeoutMs?: number;
+  /**
+   * Hint for the gateway's total failover-walk deadline (ms). The gateway
+   * clamps it to its own maximum; omit for the gateway default. First-party
+   * callers with long generations (Quizify) pass a larger value so slow-but-
+   * healthy configs finish instead of dying at the default cap.
+   */
+  deadlineMs?: number;
   signal?: AbortSignal;
+}
+
+/** Internal deadline hint header read by the gateway's /v1 handler. */
+function deadlineHeaders(options: AiChatOptions): Record<string, string> {
+  return options.deadlineMs === undefined
+    ? {}
+    : { 'x-freellm-deadline-ms': String(Math.max(0, Math.trunc(options.deadlineMs))) };
 }
 
 /** Minimal ExecutionContext shape shared by Workers and Hono's request context. */
@@ -245,6 +259,7 @@ export async function aiChat(
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${options.key}`,
+        ...deadlineHeaders(options),
       },
       body: JSON.stringify({
         model,
@@ -293,6 +308,7 @@ export async function aiChatStream(
         'Content-Type': 'application/json',
         Accept: 'text/event-stream',
         Authorization: `Bearer ${options.key}`,
+        ...deadlineHeaders(options),
       },
       body: JSON.stringify({
         model,
@@ -353,6 +369,7 @@ export async function aiChatJSON<T>(
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${options.key}`,
+          ...deadlineHeaders(options),
         },
         body: JSON.stringify({
           model,

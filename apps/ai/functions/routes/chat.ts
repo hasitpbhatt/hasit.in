@@ -521,7 +521,7 @@ app.get('/api/models', async (c) => {
   const now = Date.now()
   const bySlug = new Map<
     string,
-    PublicModel & { statuses: string[]; up_labels: string[]; visionServable: boolean }
+    PublicModel & { statuses: string[]; up_labels: string[]; visionServable: boolean; serves: boolean }
   >()
   for (const row of rows.results) {
     let entry = bySlug.get(row.slug)
@@ -542,6 +542,7 @@ app.get('/api/models', async (c) => {
         statuses: [],
         up_labels: [],
         visionServable: false,
+        serves: false,
       }
       bySlug.set(row.slug, entry)
     }
@@ -551,6 +552,7 @@ app.get('/api/models', async (c) => {
       (row.provider_cooldown_until == null || row.provider_cooldown_until <= now) &&
       (row.usable_keys ?? 0) > 0
     if (configServes) {
+      entry.serves = true
       for (const capability of parseCapabilities(row.um_capabilities)) {
         if (capability === 'vision') entry.visionServable = true
         if (!entry.capabilities.includes(capability)) entry.capabilities.push(capability)
@@ -562,7 +564,7 @@ app.get('/api/models', async (c) => {
     }
   }
 
-  const models = Array.from(bySlug.values()).map(({ statuses, up_labels: _up_labels, visionServable, ...model }) => ({
+  const models = Array.from(bySlug.values()).map(({ statuses, up_labels: _up_labels, visionServable, serves, ...model }) => ({
     ...model,
     // Alias metadata can describe intent, but `vision` is only advertised when a
     // config can currently accept an image.
@@ -570,12 +572,16 @@ app.get('/api/models', async (c) => {
       .filter((capability) => capability !== 'vision' || visionServable)
       .sort(),
     provider_count: statuses.length,
-    status: statuses.includes('live')
-      ? ('live' as const)
-      : statuses.includes('slow')
-        ? ('slow' as const)
-        : statuses.length > 0 && statuses.every((s) => s === 'down')
-          ? ('down' as const)
+    // A provider row can say "live" while every key is cooled down; only
+    // report live/slow when at least one config can actually serve traffic.
+    status: !serves
+      ? statuses.length > 0
+        ? ('down' as const)
+        : ('unknown' as const)
+      : statuses.includes('live')
+        ? ('live' as const)
+        : statuses.includes('slow')
+          ? ('slow' as const)
           : ('unknown' as const),
   }))
 

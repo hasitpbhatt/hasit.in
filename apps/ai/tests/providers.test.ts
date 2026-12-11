@@ -594,12 +594,12 @@ test('latency_weighted explore rotates round-robin over rested pool only', async
   assert.deepEqual(second.map((c) => c.id), ['a', 'b'])
 })
 
-test('cooldownForAttempt: default base reproduces the 30m ladder to the 4h cap', () => {
-  assert.equal(cooldownForAttempt(FAILED_PROVIDER_COOLDOWN_MS, 1), 30 * 60 * 1000)
-  assert.equal(cooldownForAttempt(FAILED_PROVIDER_COOLDOWN_MS, 2), 60 * 60 * 1000)
-  assert.equal(cooldownForAttempt(FAILED_PROVIDER_COOLDOWN_MS, 3), 2 * 60 * 60 * 1000)
-  assert.equal(cooldownForAttempt(FAILED_PROVIDER_COOLDOWN_MS, 4), MAX_PROVIDER_COOLDOWN_MS)
-  assert.equal(cooldownForAttempt(FAILED_PROVIDER_COOLDOWN_MS, 10), MAX_PROVIDER_COOLDOWN_MS)
+test('cooldownForAttempt: default base reproduces the 10m ladder capped at 8x', () => {
+  assert.equal(cooldownForAttempt(FAILED_PROVIDER_COOLDOWN_MS, 1), 10 * 60 * 1000)
+  assert.equal(cooldownForAttempt(FAILED_PROVIDER_COOLDOWN_MS, 2), 20 * 60 * 1000)
+  assert.equal(cooldownForAttempt(FAILED_PROVIDER_COOLDOWN_MS, 3), 40 * 60 * 1000)
+  assert.equal(cooldownForAttempt(FAILED_PROVIDER_COOLDOWN_MS, 4), 80 * 60 * 1000)
+  assert.equal(cooldownForAttempt(FAILED_PROVIDER_COOLDOWN_MS, 10), 80 * 60 * 1000)
 })
 
 test('cooldownForAttempt: daily-quota base (llm7.io style) ladders 1d, 2d, capped', () => {

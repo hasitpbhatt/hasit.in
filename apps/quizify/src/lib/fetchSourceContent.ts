@@ -121,7 +121,7 @@ async function raceProxies(
 
 async function callLlm(prompt: string, signal?: AbortSignal): Promise<string> {
   const response = await chat([{ role: 'user', content: prompt }], {
-    maxTokens: 4000,
+    maxTokens: 2500,
     temperature: 0.3,
     signal,
   });

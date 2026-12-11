@@ -55,7 +55,10 @@ const V1_RATE_WINDOW_SECONDS = 60
 
 // Fitness aborts a scan at 60s. Leave headroom for response parsing and
 // settlement by capping the whole upstream failover walk for non-stream calls.
+// First-party in-process callers (Quizify) may raise it per request via the
+// x-freellm-deadline-ms header, clamped to V1_MAX_DEADLINE_MS.
 const V1_NON_STREAM_DEADLINE_MS = 50_000
+const V1_MAX_DEADLINE_MS = 115_000
 
 /** OpenAI's error envelope, so SDKs surface a useful message instead of "undefined". */
 const openAiBody = (type: string, message: string, code: string | null = null) => ({ error: { message, type, code } })
@@ -446,6 +449,14 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
     return c.json(openAiBody('invalid_request_error', 'A single message is too long.'), 400)
   }
 
+  // Optional per-request failover-walk deadline (first-party callers only in
+  // practice; clamped so public clients cannot pin workers indefinitely).
+  const requestedDeadlineRaw = Number(c.req.header('x-freellm-deadline-ms') ?? '')
+  const requestedDeadlineMs =
+    Number.isFinite(requestedDeadlineRaw) && requestedDeadlineRaw > 0
+      ? Math.min(Math.max(Math.trunc(requestedDeadlineRaw), 5_000), V1_MAX_DEADLINE_MS)
+      : undefined
+
   const stream = payload?.stream === true
   if (stream && responseFormat) {
     return c.json(openAiBody('invalid_request_error', 'Structured output is currently supported only for non-streaming requests.', 'unsupported_option'), 400)
@@ -548,7 +559,7 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
     responseFormat: upstreamResponseFormat,
     requiredCapabilities,
     telemetry: { modelId: alias.model.id },
-    ...(stream ? {} : { deadlineMs: V1_NON_STREAM_DEADLINE_MS }),
+    deadlineMs: requestedDeadlineMs ?? (stream ? undefined : V1_NON_STREAM_DEADLINE_MS),
   })
   if ('error' in opened) {
     await settleRequest(c.env.DB, {

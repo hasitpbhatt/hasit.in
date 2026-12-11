@@ -128,6 +128,7 @@ app.post('/api/chat', authMiddleware<Env>('quizify'), async (c) => {
       maxTokens,
       temperature,
       timeoutMs: 120_000,
+      deadlineMs: 110_000,
     });
     if (!reply.ok) return aiError(reply);
     return new Response(reply.response.body, {
@@ -148,6 +149,7 @@ app.post('/api/chat', authMiddleware<Env>('quizify'), async (c) => {
     temperature,
     json: wantsJson,
     timeoutMs: 120_000,
+    deadlineMs: 110_000,
   });
   if (!reply.ok) return aiError(reply);
 

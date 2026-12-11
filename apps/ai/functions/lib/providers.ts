@@ -65,7 +65,7 @@ export const EWMA_BETA = ROLLING_AVG_BETA
 export const SLOW_THRESHOLD_MS = 8000
 
 /** Default base cooldown after a failure; grows exponentially with consecutive failures. */
-export const FAILED_PROVIDER_COOLDOWN_MS = 30 * 60 * 1000
+export const FAILED_PROVIDER_COOLDOWN_MS = 10 * 60 * 1000
 
 /** Upper bound for exponential backoff. */
 export const MAX_PROVIDER_COOLDOWN_MS = 4 * 60 * 60 * 1000
@@ -75,8 +75,9 @@ export const MAX_CONFIGURED_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000
 
 /**
  * Cooldown after a failure: per-provider base doubled per consecutive
- * failure (30m,1h,2h shape), capped at 8x base and the 7-day ceiling.
- * With the default 30m base this reproduces the historic 30m→4h ladder.
+ * failure, capped at 8x base and the 7-day ceiling. With the default 10m
+ * base the ladder is 10m→20m→40m→80m, so a transient burst does not sideline
+ * a config for hours.
  * Base 0 disables the cooldown (immediate retry).
  */
 export function cooldownForAttempt(baseMs: number, failures: number): number {
@@ -89,7 +90,7 @@ export function cooldownForAttempt(baseMs: number, failures: number): number {
 }
 
 /** Per-attempt upstream timeout so a hung provider fails over instead of blocking. */
-export const UPSTREAM_TIMEOUT_MS = 30_000
+export const UPSTREAM_TIMEOUT_MS = 60_000
 
 /**
  * Exploration probability for latency_weighted routing. With this
