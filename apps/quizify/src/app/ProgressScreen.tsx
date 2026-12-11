@@ -58,7 +58,18 @@ export function ProgressScreen({ progress, error, onCancel, previewData }: Progr
   const activeIndex = progress.stage === 'error' ? 0 : stageIndex(progress.stage);
   const [mounted, setMounted] = useState(false);
   const [showGame, setShowGame] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
   const cardRef = useRef<HTMLDivElement>(null);
+
+  // Show how long this stage has been running so a slow model call reads as
+  // progress, not a hang. Resets whenever a new generation starts (remount).
+  useEffect(() => {
+    const startedAt = Date.now();
+    const id = setInterval(() => {
+      setElapsed(Math.floor((Date.now() - startedAt) / 1000));
+    }, 1000);
+    return () => clearInterval(id);
+  }, []);
 
   useEffect(() => {
     const id = requestAnimationFrame(() => setMounted(true));
@@ -176,6 +187,10 @@ export function ProgressScreen({ progress, error, onCancel, previewData }: Progr
           </h1>
           <p className={styles.subtitle} aria-live="polite">
             {progress.label}
+            {!error && progress.stage !== 'done' && elapsed >= 3 ? ` · ${elapsed}s` : ''}
+            {!error && progress.stage !== 'done' && elapsed >= 45
+              ? ' — the model is busy; this can take a minute'
+              : ''}
           </p>
         </div>
 

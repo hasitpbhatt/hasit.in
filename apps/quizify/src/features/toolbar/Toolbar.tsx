@@ -3,6 +3,7 @@ import { useSessionStore } from '@/shared/stores/sessionStore';
 import { AccessibleDialog } from '@/lib/components/AccessibleDialog';
 import { ChevronDown, X } from 'lucide-react';
 import { ThemeToggle } from './ThemeToggle';
+import { AccountChip } from '@/app/AccountChip';
 import styles from './Toolbar.module.css';
 
 interface ToolbarProps {
@@ -124,6 +125,7 @@ export function Toolbar({ isGenerating = false, onCancelGeneration }: ToolbarPro
 
       <div className={styles.spacer} />
 
+      <AccountChip />
       <ThemeToggle />
 
       {isGenerating && onCancelGeneration && (

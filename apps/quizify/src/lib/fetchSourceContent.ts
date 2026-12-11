@@ -123,6 +123,7 @@ async function callLlm(prompt: string, signal?: AbortSignal): Promise<string> {
   const response = await chat([{ role: 'user', content: prompt }], {
     maxTokens: 2500,
     temperature: 0.3,
+    timeoutMs: 45_000,
     signal,
   });
   return response.content;

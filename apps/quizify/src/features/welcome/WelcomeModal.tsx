@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { PersonaCard } from './PersonaCard';
+import { AccountChip } from '@/app/AccountChip';
 import { useWelcomeState, EXAMPLE_CHIPS } from './useWelcomeState';
 import { useSessionStore } from '@/shared/stores/sessionStore';
 import { AccessibleDialog } from '@/lib/components/AccessibleDialog';
@@ -370,6 +371,7 @@ export function WelcomeModal({
             <span className="brand-sep" aria-hidden="true">/</span>
             <span className="brand-app">Quizify</span>
           </a>
+          <AccountChip />
           <div className={styles.eyebrow}>
             <Sparkles size={14} />
             <span>Quizify · Knowledge that sticks</span>
