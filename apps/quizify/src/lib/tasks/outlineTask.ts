@@ -9,7 +9,7 @@ export const outlineTask: PromptTask<OutlineData> = {
   buildUser: (input) => buildOutlineUserMessage(input as string),
   parse: parseOutline,
   responseFormat: 'json',
-  maxTokens: 2048,
+  maxTokens: 4096,
   temperature: 0.2,
-  timeoutMs: 45_000,
+  timeoutMs: 90_000,
 };

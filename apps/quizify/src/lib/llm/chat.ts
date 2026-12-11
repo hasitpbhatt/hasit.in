@@ -50,7 +50,7 @@ export interface ChatResponse {
 const DEFAULT_MAX_RETRIES = 3;
 const BASE_DELAY = 1500;
 const TIMEOUT_MS = 60_000;
-const MAX_CALL_DEADLINE_MS = 90_000;
+const MAX_CALL_DEADLINE_MS = 180_000;
 
 async function tryEndpoint(
   messages: ChatMessage[],
