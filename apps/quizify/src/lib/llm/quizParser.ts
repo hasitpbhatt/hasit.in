@@ -90,30 +90,35 @@ export function parseQuizResponse(raw: string): QuizItem[] {
   }
 
   // json_object response mode forces a top-level object, so a model that
-  // follows the "return an array" prompt may wrap the array under one key.
+  // follows the "return an array" prompt may wrap the array under one or more
+  // keys ({"questions":[...]}, {"type":"json_object","content":[...]}) or
+  // return a single quiz object. Search a few levels for a quiz-like array.
   if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-    const record = parsed as Record<string, unknown>;
-    const preferred = ['quizzes', 'questions', 'quiz', 'items', 'results'];
-    for (const key of preferred) {
-      if (Array.isArray(record[key])) {
-        parsed = record[key];
-        break;
+    const isQuizLike = (v: unknown): boolean =>
+      !!v &&
+      typeof v === 'object' &&
+      ('format' in (v as Record<string, unknown>) || 'prompt' in (v as Record<string, unknown>));
+    const findQuizArray = (v: unknown, depth: number): unknown[] | null => {
+      if (Array.isArray(v)) {
+        return v.length > 0 && isQuizLike(v[0]) ? v : null;
       }
-    }
-    if (!Array.isArray(parsed)) {
+      if (!v || typeof v !== 'object' || depth <= 0) return null;
+      const record = v as Record<string, unknown>;
+      const preferred = ['quizzes', 'questions', 'quiz', 'items', 'results', 'content'];
+      for (const key of preferred) {
+        const found = findQuizArray(record[key], depth - 1);
+        if (found) return found;
+      }
       for (const value of Object.values(record)) {
-        if (
-          Array.isArray(value) &&
-          value.length > 0 &&
-          value[0] &&
-          typeof value[0] === 'object' &&
-          ('format' in (value[0] as Record<string, unknown>) ||
-            'prompt' in (value[0] as Record<string, unknown>))
-        ) {
-          parsed = value;
-          break;
-        }
+        const found = findQuizArray(value, depth - 1);
+        if (found) return found;
       }
+      return null;
+    };
+    if (isQuizLike(parsed)) {
+      parsed = [parsed];
+    } else {
+      parsed = findQuizArray(parsed, 3) ?? parsed;
     }
   }
 

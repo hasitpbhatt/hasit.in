@@ -11,7 +11,7 @@ export const summaryTask: PromptTask<SummaryResponse> = {
     ),
   parse: parseSummaryResponse,
   responseFormat: 'json',
-  maxTokens: 900,
+  maxTokens: 1600,
   temperature: 0.4,
-  timeoutMs: 30_000,
+  timeoutMs: 60_000,
 };

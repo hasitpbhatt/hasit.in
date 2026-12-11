@@ -31,6 +31,23 @@ describe('parseQuizResponse', () => {
       expect(result[0].format).toBe('multipleChoice');
     });
 
+    it('unwraps type/content wrappers from json_object mode', () => {
+      const wrapped = parseQuizResponse(
+        JSON.stringify({ type: 'json_object', content: validQuizzes }),
+      );
+      expect(wrapped).toHaveLength(2);
+      const nested = parseQuizResponse(
+        JSON.stringify({ type: 'json_object', content: { questions: validQuizzes } }),
+      );
+      expect(nested).toHaveLength(2);
+    });
+
+    it('wraps a single quiz object returned instead of an array', () => {
+      const result = parseQuizResponse(JSON.stringify(validQuizzes[0]));
+      expect(result).toHaveLength(1);
+      expect(result[0].format).toBe('multipleChoice');
+    });
+
     it('falls back to extractBalanced with array', () => {
       const input = 'text\n' + JSON.stringify(validQuizzes) + '\nmore text';
       const result = parseQuizResponse(input);

@@ -9,7 +9,7 @@ export const contentTask: PromptTask<ContentResponse> = {
     buildContentUserMessage(input as { id: string; title: string; explanation: string }),
   parse: parseContentResponse,
   responseFormat: 'json',
-  maxTokens: 800,
+  maxTokens: 1600,
   temperature: 0.4,
-  timeoutMs: 30_000,
+  timeoutMs: 60_000,
 };

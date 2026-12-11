@@ -14,5 +14,5 @@ export const quizTask: PromptTask<QuizItem[]> = {
   responseFormat: 'json',
   maxTokens: 2048,
   temperature: 0.4,
-  timeoutMs: 30_000,
+  timeoutMs: 60_000,
 };
