@@ -47,7 +47,7 @@ test('no stylesheet re-declares the font stack by hand', () => {
 });
 
 test('the apps consume the tokens instead of their own stacks', () => {
-  for (const rel of ['apps/freellm/tailwind.config.js', 'apps/fitness/tailwind.config.js']) {
+  for (const rel of ['apps/ai/tailwind.config.js', 'apps/fitness/tailwind.config.js']) {
     const src = read(rel);
     const family = src.slice(src.indexOf('fontFamily:'), src.indexOf('fontSize:') === -1 ? undefined : src.indexOf('fontSize:'));
     assert.match(family, /sans:\s*\['var\(--font-ui\)'\]/, `${rel}: sans is not the token`);

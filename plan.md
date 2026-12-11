@@ -2,7 +2,7 @@
 
 > **Status**: The Worker serves the portfolio and application subdomains; `blog.hasit.in` is a separate Cloudflare Pages deployment whose source lives in this repository under `apps/blog`. The Worker and Pages project deploy independently. Production D1 changes and any pending DNS cutover remain gated.
 > **Target**: Serve Worker-backed package applications through one Worker and Assets pipeline, sharing one AI client, auth layer, rate limiter, and build path; keep the static blog on its separately deployed Pages project.
-> Interview now lives in `apps/interview/` (Vite SPA) with its API in `src/apps/interview/`, using Google-only sign-in, ES256 JWT sessions, and the shared browser storage for prep data. Hasit AI source is imported under `apps/freellm` (legacy internal directory) with its AGPL-3.0 license; its schema history still conflicts with the root migration history and is gated.
+> Interview now lives in `apps/interview/` (Vite SPA) with its API in `src/apps/interview/`, using Google-only sign-in, ES256 JWT sessions, and the shared browser storage for prep data. Hasit AI source lives in `apps/ai/` with its AGPL-3.0 license; its schema history still conflicts with the root migration history and is gated.
 
 ---
 
@@ -17,7 +17,7 @@ Consolidate Worker-backed first-party applications behind one Cloudflare Worker 
 ```
 hasit.in/
 ├── apps/                               # Imported application sources
-│   ├── freellm/                        # Hasit AI source (legacy internal name), AGPL-3.0 provenance
+│   ├── ai/                             # Hasit AI source (AGPL-3.0)
 │   └── blog/                           # Static blog source and separate Pages config
 ├── .github/workflows/deploy.yml        # Worker CI/CD and opt-in migration job
 ├── .nvmrc                              # Node 22
@@ -56,7 +56,7 @@ hasit.in/
 │   │   │   ├── index.ts
 │   │   │   └── routes/
 │   │   ├── portfolio/                  # Portfolio - complete
-│   │   ├── freellm/                    # Hasit AI API mount and D1-backed state adapter (legacy name)
+│   │   ├── ai/                         # Hasit AI API mount and D1-backed state adapter
 │   │   ├── fitness/                    # Fitness tracker (SPA + Worker API)
 │   ├── lib/
 │   │   ├── auth/                       # JWT, Google OAuth, sessions, auth DO
@@ -119,7 +119,7 @@ npm run db:migrate:remote
 | `013_freellm_remove_user_credentials.sql` | Deletes personal vault rows and unbinds API tokens | Pool keys and usage history preserved |
 | `014_freellm_responses_cache.sql` | Short-lived, user-scoped idempotency/result cache for `/v1/responses` | `freellm_users` |
 
-Hasit AI's schema is maintained under `apps/freellm/migrations/` as the historical source; root migrations own the deployed chain. Forward changes belong under root `migrations/`; never edit historical migrations.
+Hasit AI's schema is maintained under `apps/ai/migrations/` as the historical source; root migrations own the deployed chain. Forward changes belong under root `migrations/`; never edit historical migrations.
 
 Migrations 004 (Finance), 005 (Quiz), and 007 (Games) were deleted with their apps; those hosts are no longer part of this Worker. Migration 010 is idempotent: it uses `CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, and `INSERT OR IGNORE`, so it can safely run against a database where some TRX tables already exist.
 
@@ -210,7 +210,7 @@ npm run dev
 
 - `localhost` defaults to the TRX Faucet.
 - The auth app is mounted at `/auth/*`, for example `http://localhost:8787/auth/health`.
-- Other apps are reachable with the development-only `X-Hasit-Dev-App` header, for example `curl -H "X-Hasit-Dev-App: freellm" http://localhost:8787/`. Miniflare rewrites local request URLs to the first `custom_domain` route, so `Host` headers are not reliable in development; the override is ignored in production. `node scripts/smoke.js` exercises the whole matrix against a running `npm run dev`.
+- Other apps are reachable with the development-only `X-Hasit-Dev-App` header, for example `curl -H "X-Hasit-Dev-App: ai" http://localhost:8787/`. Miniflare rewrites local request URLs to the first `custom_domain` route, so `Host` headers are not reliable in development; the override is ignored in production. `node scripts/smoke.js` exercises the whole matrix against a running `npm run dev`.
 
 ### Test Endpoints
 

@@ -30,7 +30,7 @@ tests/                       unit + D1-backed integration tests (node --test)
 
 The provider-attempt schema is root-owned migration `migrations/017_ai_provider_attempts.sql`. Review/apply it through the normal migration process before deploying code that enables telemetry.
 
-Root-owned runtime code lives in `src/apps/freellm/` and `migrations/` at the repository root. Root `migrations/013_freellm_remove_user_credentials.sql` retires personal vault rows.
+Root-owned runtime code lives in `src/apps/ai/` and `migrations/` at the repository root. Root `migrations/013_freellm_remove_user_credentials.sql` retires personal vault rows.
 
 ## Local development
 
@@ -38,7 +38,7 @@ From repository root:
 
 ```bash
 npm ci
-npm --prefix apps/freellm ci
+npm --prefix apps/ai ci
 npm run db:migrate:local
 npm run build:apps
 npm run dev
@@ -49,14 +49,14 @@ The Worker routes `ai.hasit.in` and `freellm.hasit.in` to this app. The legacy h
 ## Tests
 
 ```bash
-npm test                       # root Worker tests
-npm --prefix apps/freellm test # app tests
-npm run typecheck              # root Worker typecheck
-npm --prefix apps/freellm run typecheck
+npm test                   # root Worker tests
+npm --prefix apps/ai test  # app tests
+npm run typecheck          # root Worker typecheck
+npm --prefix apps/ai run typecheck
 npm run deploy:dry
 ```
 
-Migrations run before code. Schema changes belong in root `migrations/`; do not edit historical files under `apps/freellm/migrations/`. Never `DROP TABLE` a parent with live children: back up the child, drop it, rebuild the parent, restore the child.
+Migrations run before code. Schema changes belong in root `migrations/`; do not edit historical files under `apps/ai/migrations/`. Never `DROP TABLE` a parent with live children: back up the child, drop it, rebuild the parent, restore the child.
 
 ## Data model
 

@@ -61,14 +61,14 @@ npm run deploy:dry        # same checks, bundle only
 
 ```
 hasit.in/
-├── apps/freellm/                # Hasit AI source (AGPL-3.0; legacy internal directory)
+├── apps/ai/                     # Hasit AI source (AGPL-3.0)
 ├── src/
 │   ├── index.ts                 # Worker entry: host routing, security headers
 │   ├── env.ts                   # Environment bindings and vars
 │   ├── apps/
 │   │   ├── portfolio/           # hasit.in and www.hasit.in
 │   │   ├── trx/                 # TRX faucet (claim, admin, api, user page, templates)
-│   │   ├── freellm/             # Hasit AI API mount (legacy internal directory)
+│   │   ├── ai/                  # Hasit AI API mount
 │   │   ├── fitness/             # Fitness tracker (SPA + Worker API)
 │   │   ├── quizify/             # Quizify (SPA + chat/fetch/book-summary API)
 │   │   ├── validator/           # LLM API validator (static shell + /api proxy)
@@ -95,7 +95,7 @@ hasit.in/
 │       └── session.ts           # Claim/admin sessions, CSRF, flash
 ├── migrations/                  # Numbered SQL migrations
 ├── public/                      # Static assets (theme.css, theme.js, og.png, …)
-│   └── _spa/                    # Built SPA bundles (AI app uses legacy freellm path)
+│   └── _spa/                    # Built SPA bundles
 ├── scripts/
 │   ├── build-apps.js            # Builds SPAs, copies shared theme, writes sitemap
 │   ├── generate-sitemap.js      # Standalone sitemap generator (keep in sync)
@@ -115,7 +115,7 @@ hasit.in/
 | `hasit.in`, `www.hasit.in` | Portfolio | Worker (server-rendered) |
 | `trx.hasit.in` | TRX Faucet | Worker (server-rendered) |
 | `trx2.hasit.in` | Temporary alias | Worker redirects with `308` to `trx.hasit.in` |
-| `ai.hasit.in` | Hasit AI | Worker API + SPA in `public/_spa/freellm/` (legacy internal build path) |
+| `ai.hasit.in` | Hasit AI | Worker API + SPA in `public/_spa/ai/` |
 | `freellm.hasit.in` | Legacy alias | Worker redirects with `308` to `ai.hasit.in` |
 | `fitness.hasit.in` | Fitness | Fitness app mounted directly in the unified Worker |
 | `quiz.hasit.in` | Legacy quiz alias | Worker redirects with `308` to `quizify.hasit.in` |
@@ -146,7 +146,7 @@ const origin = resolveTrxOrigin(request); // `https://${host}`
 
 ## Static Assets and the Shared Theme
 
-`npm run build:apps` builds Hasit AI with Vite and stages it under `public/_spa/freellm/` (legacy internal build path). It also
+`npm run build:apps` builds Hasit AI with Vite and stages it under `public/_spa/ai/`. It also
 copies the shared design system into each SPA output and regenerates `public/sitemap.xml`.
 
 Every app shares one visual language from `public/theme.css`:
@@ -222,7 +222,7 @@ cutover keeps existing data.
 ## One AI backend
 
 All first-party model calls go through `src/lib/ai/client.ts`. The client
-imports `v1App` from `apps/freellm/functions/v1/[[route]].ts` and dispatches to
+imports `v1App` from `apps/ai/functions/v1/[[route]].ts` and dispatches to
 it in-process: the same router, auth, rate limit, metering and provider pool
 that `https://ai.hasit.in/v1` serves. Apps hold only an `fl_…` token
 (`AI_KEY_*`) and the pool alias comes from `AI_APP_MODEL`; there are no
@@ -271,7 +271,7 @@ development-only `X-Hasit-Dev-App` header (empty value selects the portfolio). T
 ignored unless `ENVIRONMENT` is `development`.
 
 ```bash
-curl -H "X-Hasit-Dev-App: freellm" http://localhost:8787/health
+curl -H "X-Hasit-Dev-App: ai" http://localhost:8787/health
 curl -H "X-Hasit-Dev-App:" http://localhost:8787/          # portfolio
 node scripts/smoke.js                                      # full endpoint matrix
 ```
@@ -314,5 +314,5 @@ typecheck, tests, and `deploy:dry` on pull requests. Migrations need a manual
 
 ## License
 
-`apps/freellm/` is licensed AGPL-3.0; keep its notices and `apps/freellm/LICENSE` when
+`apps/ai/` is licensed AGPL-3.0; keep its notices and `apps/ai/LICENSE` when
 distributing or operating it. Everything else is MIT.

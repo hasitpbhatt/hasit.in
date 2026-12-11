@@ -13,8 +13,8 @@
 
 import type { Hono } from 'hono';
 
-import { D1FreellmStateStore } from '../../apps/freellm/state-store.ts';
-import type { Bindings } from '../../../apps/freellm/functions/lib/types.ts';
+import { D1AiStateStore } from '../../apps/ai/state-store.ts';
+import type { Bindings } from '../../../apps/ai/functions/lib/types.ts';
 import type { Env } from '../../env.ts';
 
 /** Pinned default. `AI_APP_MODEL` overrides it without a code change. */
@@ -167,7 +167,7 @@ let gatewayLoading: Promise<Hono<{ Bindings: Bindings }>> | null = null;
 async function getGateway(): Promise<Hono<{ Bindings: Bindings }>> {
   if (gateway) return gateway;
   gatewayLoading ??= (async () => {
-    const { v1App } = await import('../../../apps/freellm/functions/v1/[[route]].ts');
+    const { v1App } = await import('../../../apps/ai/functions/v1/[[route]].ts');
     gateway = v1App as unknown as Hono<{ Bindings: Bindings }>;
     return gateway;
   })();
@@ -182,7 +182,7 @@ async function dispatch(
   const bindings: Bindings = {
     ...env,
     APP_BASE_PATH: '',
-    freellm_sessions: new D1FreellmStateStore(env.DB),
+    freellm_sessions: new D1AiStateStore(env.DB),
   } as Bindings;
   const app = await getGateway();
   return app.fetch(request, bindings, ctx as unknown as ExecutionContext);

@@ -3,7 +3,7 @@ import type { Env } from './env';
 
 import { trxApp } from './apps/trx';
 import { portfolioApp } from './apps/portfolio';
-import { freellmApp } from './apps/freellm';
+import { aiApp } from './apps/ai';
 import { fitnessApp } from './apps/fitness';
 import { quizifyApp } from './apps/quizify';
 import { validatorApp } from './apps/validator';
@@ -27,7 +27,7 @@ type AppEnv = { Bindings: Env };
 const APP_ROUTES: Record<string, Hono<AppEnv>> = {
   trx: trxApp,
   trx2: trxApp,
-  freellm: freellmApp,
+  ai: aiApp,
   fitness: fitnessApp,
   quizify: quizifyApp,
   validator: validatorApp,
@@ -91,10 +91,10 @@ app.all('*', async (c) => {
   // Miniflare rewrites the request URL to the first custom_domain route when
   // running locally, so localhost needs an explicit app selector. In
   // production ENVIRONMENT is not "development" and this is always ignored.
-  const devApp: AppKey | null =
-    env.ENVIRONMENT === 'development'
-      ? ((request.headers.get('X-Hasit-Dev-App') ?? 'trx') as AppKey)
-      : null;
+  const devAppHeader = env.ENVIRONMENT === 'development'
+    ? request.headers.get('X-Hasit-Dev-App') ?? 'trx'
+    : null;
+  const devApp = devAppHeader === 'freellm' ? 'ai' : devAppHeader;
   const local = devApp !== null || isLocalHostname(effectiveHostname);
 
   // Locally the auth app is also reachable under /auth/* so a single origin
@@ -113,8 +113,8 @@ app.all('*', async (c) => {
   }
 
   const appKey =
-      devApp !== null && devApp in APP_ROUTES
-        ? devApp
+      devApp !== null && Object.hasOwn(APP_ROUTES, devApp)
+        ? (devApp as AppKey)
         : resolveAppKey(effectiveHostname, local);
 
   const pathname = url.pathname;

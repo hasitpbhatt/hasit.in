@@ -16,7 +16,7 @@ import {
   validateUsername,
 } from '../functions/lib/validate'
 import { fetchOpenAiModels, validateOpenAiEndpoint } from '../../../src/lib/validator-proxy'
-import { freellmApp } from '../../../src/apps/freellm/index'
+import { aiApp } from '../../../src/apps/ai/index'
 import type { Env } from '../../../src/env.d'
 
 const realFetch = globalThis.fetch
@@ -188,7 +188,7 @@ function validationEnv(allowed: boolean): Env {
 test('anonymous AI validation API requires neither session, API token, credits, nor pool DB', async () => {
   globalThis.fetch = (async () => Response.json({ choices: [{ message: { content: 'OK' } }] })) as typeof fetch
   try {
-    const response = await freellmApp.request('/api/validate', {
+    const response = await aiApp.request('/api/validate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ endpoint: 'https://api.example.com/v1', apiKey: 'secret', model: 'm', prompt: 'test' }),
@@ -203,7 +203,7 @@ test('anonymous AI validation API requires neither session, API token, credits, 
 test('anonymous model discovery API returns model IDs without requiring login or pool DB', async () => {
   globalThis.fetch = (async () => Response.json({ data: [{ id: 'example-model' }] })) as typeof fetch
   try {
-    const response = await freellmApp.request('/api/validate/models', {
+    const response = await aiApp.request('/api/validate/models', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ endpoint: 'https://api.example.com/v1', apiKey: 'secret' }),
@@ -216,7 +216,7 @@ test('anonymous model discovery API returns model IDs without requiring login or
 })
 
 test('anonymous AI validation API rate limits without logging in', async () => {
-  const response = await freellmApp.request('/api/validate', {
+  const response = await aiApp.request('/api/validate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ endpoint: 'https://api.example.com/v1', apiKey: 'secret', model: 'm', prompt: 'test' }),
@@ -226,7 +226,7 @@ test('anonymous AI validation API rate limits without logging in', async () => {
 })
 
 test('provider monitoring API remains admin-only', async () => {
-  const response = await freellmApp.request('/api/admin/provider-monitoring', {
+  const response = await aiApp.request('/api/admin/provider-monitoring', {
     method: 'GET',
   }, validationEnv(true), { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext)
   assert.equal(response.status, 401)

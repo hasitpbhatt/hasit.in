@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { isGatewayApp } from '../apps/freellm/functions/lib/gateway-auth.ts';
-import { freellmGatewayCors } from '../src/apps/freellm/cors.ts';
-import { GATEWAY_CORS_OPTIONS, gatewayCorsOrigin } from '../apps/freellm/functions/lib/gateway-cors.ts';
+import { isGatewayApp } from '../apps/ai/functions/lib/gateway-auth.ts';
+import { aiGatewayCors } from '../src/apps/ai/cors.ts';
+import { GATEWAY_CORS_OPTIONS, gatewayCorsOrigin } from '../apps/ai/functions/lib/gateway-cors.ts';
 
 test('the shared AI gateway accepts only Hasit AI and Study app identities', () => {
   assert.equal(isGatewayApp('freellm'), true);
@@ -56,7 +56,7 @@ test('AI gateway CORS middleware answers Study preflight and withholds untrusted
 
 test('outer Worker CORS allows Study preflight before the mounted gateway runs', async () => {
   const outerWorker = new Hono();
-  outerWorker.use('/v1/*', freellmGatewayCors);
+  outerWorker.use('/v1/*', aiGatewayCors);
   outerWorker.all('/v1/*', (c) => c.json({ innerGatewayReached: true }));
 
   const preflight = await outerWorker.request('https://ai.hasit.in/v1/responses', {

@@ -24,7 +24,7 @@ export const START = '<!-- theme-head:start -->';
 export const END = '<!-- theme-head:end -->';
 
 export const APP_SHELLS = [
-  'apps/freellm/index.html',
+  'apps/ai/index.html',
   'apps/fitness/index.html',
   'apps/interview/index.html',
   'apps/quizify/index.html',

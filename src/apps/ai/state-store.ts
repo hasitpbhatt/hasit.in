@@ -1,8 +1,8 @@
-import type { FreellmStateStore } from '../../../apps/freellm/functions/lib/types'
+import type { FreellmStateStore } from '../../../apps/ai/functions/lib/types'
 
 type StoredValue = { value: string; expires_at_ms: number | null }
 
-export class D1FreellmStateStore implements FreellmStateStore {
+export class D1AiStateStore implements FreellmStateStore {
   private readonly db: D1Database;
 
   constructor(db: D1Database) {

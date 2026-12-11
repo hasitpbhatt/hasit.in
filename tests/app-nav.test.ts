@@ -45,7 +45,7 @@ test('every switcher entry points at a host the router actually serves', () => {
 test('the switcher covers every app and Validate destination in order', () => {
   const items = appNavItems();
   const keys = items.map(({ href }) => resolveAppKey(new URL(href).hostname));
-  assert.deepEqual(keys, ['freellm', 'fitness', 'quizify', 'freellm', 'interview', 'trx']);
+  assert.deepEqual(keys, ['ai', 'fitness', 'quizify', 'ai', 'interview', 'trx']);
   assert.equal(items[3].href, 'https://ai.hasit.in/validate');
   assert.equal(new Set(items.map(({ href }) => href)).size, items.length, 'a destination is listed twice');
 });
@@ -104,7 +104,7 @@ test('cross-app links into hasit.in resolve to a real portfolio section', () => 
   const ids = new Set([...portfolio.matchAll(/id="([a-z-]+)"/g)].map((m) => m[1]));
   const offenders: string[] = [];
   for (const rel of [
-    'apps/freellm/src/components/AppShell.tsx',
+    'apps/ai/src/components/AppShell.tsx',
     'apps/fitness/src/components/AppShell.tsx',
   ]) {
     for (const [, fragment] of read(rel).matchAll(/href="https:\/\/hasit\.in#([a-z-]+)"/g)) {
@@ -116,7 +116,7 @@ test('cross-app links into hasit.in resolve to a real portfolio section', () => 
 
 test('the #progress target exists, because two apps link to it', () => {
   assert.match(portfolio, /id="progress"/);
-  assert.match(read('apps/freellm/src/components/AppShell.tsx'), /hasit\.in#progress/);
+  assert.match(read('apps/ai/src/components/AppShell.tsx'), /hasit\.in#progress/);
   assert.match(read('apps/fitness/src/components/AppShell.tsx'), /hasit\.in#progress/);
 });
 

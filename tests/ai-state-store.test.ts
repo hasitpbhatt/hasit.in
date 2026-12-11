@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { D1FreellmStateStore } from '../src/apps/freellm/state-store.ts';
-import { appPath } from '../apps/freellm/functions/lib/app-path.ts';
-import { appPath as browserAppPath } from '../apps/freellm/src/lib/app-path.ts';
+import { D1AiStateStore } from '../src/apps/ai/state-store.ts';
+import { appPath } from '../apps/ai/functions/lib/app-path.ts';
+import { appPath as browserAppPath } from '../apps/ai/src/lib/app-path.ts';
 
 test('Worker paths use clean browser URLs', () => {
   assert.equal(appPath('/login', ''), '/login');
@@ -11,7 +11,7 @@ test('Worker paths use clean browser URLs', () => {
   assert.equal(appPath('/login'), '/login');
 });
 
-test('FreeLLM browser paths stay clean on subdomain hosting', () => {
+test('Hasit AI browser paths stay clean on subdomain hosting', () => {
   assert.equal(browserAppPath('/login?next=/admin', '/'), '/login?next=/admin');
   assert.equal(browserAppPath('/chat', '/'), '/chat');
   assert.equal(browserAppPath('/keys', '/custom-base/'), '/custom-base/keys');
@@ -45,7 +45,7 @@ test('D1 state store preserves text and JSON values and expires entries', async 
     },
   } as unknown as D1Database;
 
-  const store = new D1FreellmStateStore(db);
+  const store = new D1AiStateStore(db);
   const originalNow = Date.now;
   let now = 1_000;
   Date.now = () => now;

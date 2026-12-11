@@ -20,7 +20,7 @@ const root = path.resolve(import.meta.dirname, '..');
 
 /** Client-side toggles: [path, label]. */
 const TOGGLE_SOURCES = [
-  ['apps/freellm/src/components/ThemeToggle.tsx', 'Hasit AI'],
+  ['apps/ai/src/components/ThemeToggle.tsx', 'Hasit AI'],
   ['apps/fitness/src/components/ThemeToggle.tsx', 'Fitness'],
   ['apps/quizify/src/features/toolbar/ThemeToggle.tsx', 'Quizify'],
   ['apps/interview/src/App.tsx', 'Interview'],

@@ -8,7 +8,7 @@
 export type AppKey =
   | ''
   | 'trx'
-  | 'freellm'
+  | 'ai'
   | 'fitness'
   | 'quizify'
   | 'validator'
@@ -19,8 +19,8 @@ export type AppKey =
 const SUBDOMAIN_APPS: Record<string, AppKey> = {
   trx: 'trx',
   trx2: 'trx',
-  ai: 'freellm',
-  freellm: 'freellm',
+  ai: 'ai',
+  freellm: 'ai',
   fitness: 'fitness',
   quiz: 'quizify',
   quizify: 'quizify',
@@ -127,7 +127,7 @@ export function legacyValidatorPageRedirect(
 // Build output is staged under a private prefix. Clean browser URLs are
 // rewritten to these paths by the Worker so /apps/... is never public.
 const SPA_ASSET_ROOTS: Partial<Record<AppKey, string>> = {
-  freellm: '/_spa/freellm/',
+  ai: '/_spa/ai/',
   fitness: '/_spa/fitness/',
   quizify: '/_spa/quizify/',
   interview: '/_spa/interview/',

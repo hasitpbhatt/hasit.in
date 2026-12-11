@@ -11,8 +11,8 @@ import { join } from 'node:path'
 import { Miniflare } from 'miniflare'
 import type { D1Database } from '@cloudflare/workers-types'
 
-// Compiled to CommonJS into build-test/apps/freellm/tests/helpers/, so five
-// levels up lands back at apps/freellm. Using __dirname keeps this identical
+// Compiled to CommonJS into build-test/apps/ai/tests/helpers/, so five
+// levels up lands back at apps/ai. Using __dirname keeps this identical
 // whether the file runs from source or from the compiled output.
 const migrationsDir = join(__dirname, '..', '..', '..', '..', '..', 'migrations')
 

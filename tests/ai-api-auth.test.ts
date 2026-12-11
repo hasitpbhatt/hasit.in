@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { api } from '../apps/freellm/src/lib/api.ts';
+import { api } from '../apps/ai/src/lib/api.ts';
 
-test('FreeLLM app API client sends the signed-in bearer token', async () => {
+test('Hasit AI API client sends the signed-in bearer token', async () => {
   const originalFetch = globalThis.fetch;
   const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const headers = new Headers();

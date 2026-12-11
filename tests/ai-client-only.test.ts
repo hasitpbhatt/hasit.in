@@ -8,7 +8,7 @@ import path from 'node:path'
  *
  * Every first-party call goes through `src/lib/ai/client.ts`, which dispatches
  * to the in-process `ai.hasit.in/v1` gateway. The gateway's own provider layer
- * (`apps/freellm/functions/`) is the only place allowed to hold a provider
+ * (`apps/ai/functions/`) is the only place allowed to hold a provider
  * endpoint or a provider key.
  */
 
@@ -16,9 +16,9 @@ const root = path.resolve(import.meta.dirname, '..')
 
 /** Gateway implementation, generated types, and the provider directory UI. */
 const ALLOWED_PREFIXES = [
-  'apps/freellm/functions/',
-  'apps/freellm/src/data/',
-  'apps/freellm/worker-configuration.d.ts',
+  'apps/ai/functions/',
+  'apps/ai/src/data/',
+  'apps/ai/worker-configuration.d.ts',
 ]
 
 const SCAN_ROOTS = ['src', 'apps']
@@ -76,7 +76,7 @@ test('no application code calls a model vendor directly', () => {
 test('the shared client is the only chat-completions caller outside the gateway', () => {
   const callers: string[] = []
   // The gateway UI documents the wire path; it does not call it.
-  const documentation = ['apps/freellm/src/']
+  const documentation = ['apps/ai/src/']
 
   for (const rootName of SCAN_ROOTS) {
     for (const file of walk(path.join(root, rootName))) {

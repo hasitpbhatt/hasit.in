@@ -30,7 +30,7 @@ directory = "./public"
 binding = "ASSETS"
 
 # html_handling MUST be "none". The Worker rewrites clean browser URLs to
-# staged shells such as /_spa/freellm/index.html, then calls ASSETS.fetch().
+# staged shells such as /_spa/ai/index.html, then calls ASSETS.fetch().
 # The default ("auto-trailing-slash") answers any .../index.html asset fetch
 # with a 307 to the directory URL, so every SPA host redirected to the private
 # /_spa/ path and rendered nothing. With "none" the file is served directly.
@@ -98,7 +98,7 @@ id = "7c8d3674dcd64c1c8a9e2b136527b4eb"
 # GOOGLE_CLIENT_SECRET
 # FREELLM_API_KEY (upstream provider key used by the pool)
 # FREELLM_MODEL (default: gemini-2.5-flash)
-# ENCRYPTION_KEY (FreeLLM key-vault encryption)
-# RESEND_API_KEY (FreeLLM email verification)
-# ADMIN_EMAIL, MAIL_FROM (optional FreeLLM runtime settings)
+# ENCRYPTION_KEY (Hasit AI key-vault encryption)
+# RESEND_API_KEY (Hasit AI email verification)
+# ADMIN_EMAIL, MAIL_FROM (optional Hasit AI runtime settings)
 # AI_KEY_QUIZIFY, AI_KEY_INTERVIEW (fl_… gateway tokens, one per app)

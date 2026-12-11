@@ -43,8 +43,8 @@ const HOST_APPS = {
   'www.hasit.in': '',
   'trx.hasit.in': 'trx',
   'trx2.hasit.in': 'trx',
-  'ai.hasit.in': 'freellm',
-  'freellm.hasit.in': 'freellm',
+  'ai.hasit.in': 'ai',
+  'freellm.hasit.in': 'ai',
   'fitness.hasit.in': 'fitness',
   'quiz.hasit.in': 'quizify',
   'quizify.hasit.in': 'quizify',
@@ -133,7 +133,7 @@ const SUBDOMAINS = [
   ['hasit.in', 'portfolio'],
   ['trx.hasit.in', 'trx-faucet'],
   ['trx2.hasit.in', 'trx-faucet'],
-  ['ai.hasit.in', 'freellm'],
+  ['ai.hasit.in', 'ai'],
 ];
 
 for (const [host, app] of SUBDOMAINS) {
@@ -173,7 +173,7 @@ for (const path of ['/', '/chat', '/r/test123']) {
     const { response, text } = await request(path, 'ai.hasit.in');
     assert(response.status === 200, `status ${response.status}`);
     assert(text.includes('<div id="root"></div>'), 'SPA root element missing');
-    assert(response.headers.get('x-hasit-app') === 'freellm', 'wrong app header');
+    assert(response.headers.get('x-hasit-app') === 'ai', 'wrong app header');
   });
 }
 
@@ -188,7 +188,7 @@ for (const host of ['ai.hasit.in']) {
   });
 }
 
-for (const path of ['/apps', '/apps/freellm/chat', '/_spa/freellm/index.html']) {
+for (const path of ['/apps', '/apps/ai/chat', '/_spa/ai/index.html']) {
   await check(`GET ${path} on ai.hasit.in is not publicly exposed`, async () => {
     const { response } = await request(path, 'ai.hasit.in');
     assert(response.status === 404, `status ${response.status}`);
@@ -198,7 +198,15 @@ for (const path of ['/apps', '/apps/freellm/chat', '/_spa/freellm/index.html']) 
 await check('legacy freellm.hasit.in stays available in local development', async () => {
   const { response } = await request('/chat', 'freellm.hasit.in');
   assert(response.status === 200, `status ${response.status}`);
-  assert(response.headers.get('x-hasit-app') === 'freellm', 'wrong app header');
+  assert(response.headers.get('x-hasit-app') === 'ai', 'wrong app header');
+});
+
+await check('legacy freellm development selector still routes to AI', async () => {
+  const { response, body } = await request('/health', 'localhost', {
+    headers: { 'X-Hasit-Dev-App': 'freellm' },
+  });
+  assert(response.status === 200, `status ${response.status}`);
+  assert(body?.app === 'ai', `app ${body?.app}`);
 });
 
 // --- static assets are served by Cloudflare, not the Worker ---

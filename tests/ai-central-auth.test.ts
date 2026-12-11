@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resolveFreellmUser } from '../apps/freellm/functions/lib/central-identity.ts';
+import { resolveFreellmUser } from '../apps/ai/functions/lib/central-identity.ts';
 
 type Row = Record<string, unknown>;
 

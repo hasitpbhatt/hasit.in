@@ -40,7 +40,7 @@ For a manual deployment from this directory:
 
 ```sh
 npm run build
-npx wrangler pages deploy dist --project-name blog-hasit-in --branch main --config wrangler.toml
+npx wrangler pages deploy dist --project-name blog-hasit-in --branch main
 ```
 
 Always run the command from `apps/blog`, so this Pages-specific config is used

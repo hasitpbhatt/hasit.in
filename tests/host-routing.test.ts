@@ -17,8 +17,8 @@ test('known subdomains map to their app', () => {
   assert.equal(resolveAppKey('www.hasit.in'), '');
   assert.equal(resolveAppKey('trx.hasit.in'), 'trx');
   assert.equal(resolveAppKey('trx2.hasit.in'), 'trx');
-  assert.equal(resolveAppKey('ai.hasit.in'), 'freellm');
-  assert.equal(resolveAppKey('freellm.hasit.in'), 'freellm');
+  assert.equal(resolveAppKey('ai.hasit.in'), 'ai');
+  assert.equal(resolveAppKey('freellm.hasit.in'), 'ai');
   assert.equal(resolveAppKey('fitness.hasit.in'), 'fitness');
   assert.equal(resolveAppKey('quiz.hasit.in'), 'quizify');
   assert.equal(resolveAppKey('quizify.hasit.in'), 'quizify');
@@ -48,8 +48,8 @@ test('localhost defaults to the faucet so one origin exercises the surface', () 
 });
 
 test('hostnames are case insensitive and port tolerant', () => {
-  assert.equal(resolveAppKey('AI.hasit.in:443'), 'freellm');
-  assert.equal(resolveAppKey('FREeLLM.hasit.in:8787'), 'freellm');
+  assert.equal(resolveAppKey('AI.hasit.in:443'), 'ai');
+  assert.equal(resolveAppKey('FREeLLM.hasit.in:8787'), 'ai');
 });
 
 test('isLocalHostname recognises loopback only', () => {
@@ -57,6 +57,12 @@ test('isLocalHostname recognises loopback only', () => {
   assert.equal(isKnownSubdomain('freellm.hasit.in'), true);
   assert.equal(isKnownSubdomain('unknown.hasit.in'), false);
   assert.equal(isKnownSubdomain('quiz.hasit.in'), true);
+});
+
+test('Hasit AI is served from the ai asset tree', () => {
+  assert.equal(getSpaAssetRoot('ai'), '/_spa/ai/');
+  assert.deepEqual(resolveSpaAssetPaths('ai', '/chat'), ['/_spa/ai/index.html']);
+  assert.deepEqual(resolveSpaAssetPaths('ai', '/assets/app.js'), ['/_spa/ai/assets/app.js']);
 });
 
 test('interview is served from its own staged shell', () => {

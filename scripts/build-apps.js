@@ -83,8 +83,8 @@ async function buildSpa(appName) {
   await copySharedTheme(output);
 }
 
-async function buildFreeLlm() {
-  await buildSpa('freellm');
+async function buildAi() {
+  await buildSpa('ai');
 }
 
 async function buildFitness() {
@@ -148,13 +148,15 @@ ${urlEntries}
 
 async function buildApps() {
   await mkdir(outputRoot, { recursive: true });
-  await buildFreeLlm();
+  await buildAi();
   await buildFitness();
   await buildQuizify();
   await buildInterview();
   // The legacy validator hostname keeps its API adapter, but browser visits
   // redirect to ai.hasit.in/validate. Do not publish a second validator UI.
   await rm(path.join(outputRoot, 'validator'), { recursive: true, force: true });
+  // Remove the old AI asset tree when rebuilding an existing checkout.
+  await rm(path.join(outputRoot, 'freellm'), { recursive: true, force: true });
 
   // Generate sitemap.xml
   const sitemap = generateSitemap();

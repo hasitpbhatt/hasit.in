@@ -10,7 +10,7 @@ import path from 'node:path';
  *
  * 1. Dead files. The repo carried a `public/apps/` tree, an `apps/games/` app
  *    that no route mounts, 21 TypeScript-API scratch scripts in
- *    `apps/freellm/`, and a Next.js build directory. None were referenced by
+ *    `apps/ai/`, and a Next.js build directory. None were referenced by
  *    any script, route or config, so nothing caught them drifting.
  * 2. A claim failure that replaced the page with JSON. The claim form is a
  *    plain HTML POST, so `c.json({ error })` left the user staring at a JSON
@@ -27,8 +27,8 @@ test('the stray build and scratch directories are gone', () => {
   }
 });
 
-test('no scratch test scripts remain in freellm', () => {
-  const dir = path.join(root, 'apps/freellm');
+test('no scratch test scripts remain in Hasit AI', () => {
+  const dir = path.join(root, 'apps/ai');
   const strays = readdirSync(dir).filter((f) => /^test_.*\.cjs$/.test(f));
   assert.deepEqual(strays, [], 'one-off debug scripts committed as if they were tests');
 });

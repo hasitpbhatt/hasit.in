@@ -28,7 +28,7 @@
 
 # Apps
 /src/apps/trx/ @hasitpbhatt
-/src/apps/freellm/ @hasitpbhatt
+/src/apps/ai/ @hasitpbhatt
 /src/apps/fitness/ @hasitpbhatt
 /src/apps/finance/ @hasitpbhatt
 /src/apps/quiz/ @hasitpbhatt
@@ -37,7 +37,7 @@
 /src/apps/portfolio/ @hasitpbhatt
 
 # App source (for SPA builds)
-/apps/freellm/ @hasitpbhatt
+/apps/ai/ @hasitpbhatt
 /apps/games/ @hasitpbhatt
 /apps/fitness/ @hasitpbhatt
 /apps/finance/ @hasitpbhatt

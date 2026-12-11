@@ -5,12 +5,12 @@ import {
   parseChatResponseFormat,
   parseResponsesRequest,
   toResponseObject,
-} from '../apps/freellm/functions/lib/responses-compat.ts';
+} from '../apps/ai/functions/lib/responses-compat.ts';
 import {
   canRetryResponsesReservationAfterFailure,
   inspectResponsesReservation,
   isResponsesPreSettlementErrorStatus,
-} from '../apps/freellm/functions/lib/responses-idempotency.ts';
+} from '../apps/ai/functions/lib/responses-idempotency.ts';
 
 test('Responses idempotency releases reservations for errors known to precede billing', () => {
   for (const status of [400, 401, 402, 403, 404, 413, 429]) {

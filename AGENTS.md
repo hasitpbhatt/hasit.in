@@ -33,7 +33,7 @@ maintained in this repository and deployed separately to Cloudflare Pages:
 
 ### Apps (src/apps/)
 - `trx/` - TRX Faucet routes (claim, admin, api, user pages)
-- `freellm/` - Hasit AI chat, model pool, and API (legacy internal directory name)
+- `ai/` - Hasit AI chat, model pool, and API
 - `fitness/` - Fitness tracker (SPA + Worker API)
 - `quizify/` - Quizify (SPA + chat/fetch/book-summary API)
 - `validator/` - LLM API validator
@@ -125,11 +125,11 @@ npm run deploy
 ### AI backend (one implementation)
 
 Every app calls models through `src/lib/ai/client.ts`. The client dispatches
-into `apps/freellm/functions/v1/[[route]].ts` — the exact `v1App` that serves
+into `apps/ai/functions/v1/[[route]].ts` — the exact `v1App` that serves
 `https://ai.hasit.in/v1` — in-process, so auth, rate limiting, metering and the
 provider pool are the same code everywhere. No app may call a provider endpoint
 or hold a provider key; `tests/ai-client-only.test.ts` enforces this. The
-gateway's own `apps/freellm/functions/` provider layer is the only exception.
+gateway's own `apps/ai/functions/` provider layer is the only exception.
 
 
 ### Database Queries
