@@ -25,6 +25,12 @@ describe('parseQuizResponse', () => {
       expect(result).toHaveLength(2);
     });
 
+    it('unwraps an array wrapped in an object (json_object mode)', () => {
+      const result = parseQuizResponse(JSON.stringify({ quizzes: validQuizzes }));
+      expect(result).toHaveLength(2);
+      expect(result[0].format).toBe('multipleChoice');
+    });
+
     it('falls back to extractBalanced with array', () => {
       const input = 'text\n' + JSON.stringify(validQuizzes) + '\nmore text';
       const result = parseQuizResponse(input);

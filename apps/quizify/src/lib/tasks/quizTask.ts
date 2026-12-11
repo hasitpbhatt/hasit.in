@@ -12,7 +12,7 @@ export const quizTask: PromptTask<QuizItem[]> = {
     ),
   parse: parseQuizResponse,
   responseFormat: 'json',
-  maxTokens: 1200,
+  maxTokens: 2048,
   temperature: 0.4,
   timeoutMs: 30_000,
 };

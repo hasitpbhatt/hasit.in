@@ -425,6 +425,10 @@ export async function generateQuizForConcept(
       conceptInfo.id,
       err instanceof Error ? err.message : String(err),
     );
+    console.warn(
+      `[pipeline] quiz generation failed for concept ${conceptInfo.id}:`,
+      err instanceof Error ? err.message : String(err),
+    );
   } finally {
     await persist();
   }

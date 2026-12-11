@@ -89,6 +89,34 @@ export function parseQuizResponse(raw: string): QuizItem[] {
     }
   }
 
+  // json_object response mode forces a top-level object, so a model that
+  // follows the "return an array" prompt may wrap the array under one key.
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    const record = parsed as Record<string, unknown>;
+    const preferred = ['quizzes', 'questions', 'quiz', 'items', 'results'];
+    for (const key of preferred) {
+      if (Array.isArray(record[key])) {
+        parsed = record[key];
+        break;
+      }
+    }
+    if (!Array.isArray(parsed)) {
+      for (const value of Object.values(record)) {
+        if (
+          Array.isArray(value) &&
+          value.length > 0 &&
+          value[0] &&
+          typeof value[0] === 'object' &&
+          ('format' in (value[0] as Record<string, unknown>) ||
+            'prompt' in (value[0] as Record<string, unknown>))
+        ) {
+          parsed = value;
+          break;
+        }
+      }
+    }
+  }
+
   if (!Array.isArray(parsed) || parsed.length === 0) {
     throw new ParseError('Could not extract valid quiz array from response');
   }
