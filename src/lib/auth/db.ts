@@ -1,7 +1,7 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import type { Env } from '../../env';
-import { signJWT, signRefreshToken } from './jwt';
-import { exchangeCodeForTokens, SCOPES, type GoogleUser } from './google';
+import { signJWT, signRefreshToken } from './jwt.ts';
+import { exchangeCodeForTokens, SCOPES, type GoogleUser } from './google.ts';
 
 // Simple encryption for refresh tokens at rest
 const ENCRYPTION_ALGO = 'AES-GCM';
@@ -214,7 +214,7 @@ export async function revokeAllUserSessions(db: D1Database, userId: number, app?
 
 // Complete OAuth flow handler
 export async function handleOAuthCallback(env: Env, code: string, app: string): Promise<{ app: string; accessToken: string; refreshToken: string; sessionId: string }> {
-  const { tokens, user } = await exchangeCodeForTokens(env, code);
+  const { user } = await exchangeCodeForTokens(env, code);
 
   // Find or create user
   const dbUser = await findUserBySub(env.DB, user.sub);
@@ -226,27 +226,26 @@ export async function handleOAuthCallback(env: Env, code: string, app: string): 
     userId = await createUser(env.DB, user);
   }
 
-  // Link app
-  await linkUserApp(env.DB, env, userId, app, tokens.refresh_token!, SCOPES[app as keyof typeof SCOPES] || SCOPES.default);
-
   const userForSession = await env.DB.prepare('SELECT sub, email, name, picture FROM core_users WHERE id = ?')
     .bind(userId).first<CoreUser>();
   if (!userForSession) {
     throw new Error('User not found');
   }
 
+  const scope = SCOPES[app as keyof typeof SCOPES] || SCOPES.default;
   const accessToken = await signJWT({
     sub: userForSession.sub,
     email: userForSession.email,
     name: userForSession.name,
     picture: userForSession.picture,
     app,
-    scope: SCOPES[app as keyof typeof SCOPES] || SCOPES.default,
+    scope,
     // Accounts only exist via Google OAuth, which verifies the address itself.
     email_verified: user.email_verified === true,
   }, env, '15m');
 
   const refreshToken = await signRefreshToken({ sub: userForSession.sub, app }, env);
+  await linkUserApp(env.DB, env, userId, app, refreshToken, scope);
 
   const sessionId = crypto.randomUUID();
   await env.DB.prepare(`

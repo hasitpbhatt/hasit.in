@@ -12,6 +12,8 @@ import path from 'node:path';
 export default defineConfig({
   plugins: [react()],
   resolve: {
+    // Shared auth UI must render with Quizify's copy of React.
+    dedupe: ['react', 'react-dom'],
     alias: {
       '@': path.resolve(__dirname, './src'),
     },

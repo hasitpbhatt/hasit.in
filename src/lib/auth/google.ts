@@ -50,8 +50,6 @@ export function getAuthUrl(env: Env, app: string, state: string): string {
     redirect_uri: getRedirectUri(env),
     response_type: 'code',
     scope,
-    access_type: 'offline',
-    prompt: 'consent',
     state,
   });
 

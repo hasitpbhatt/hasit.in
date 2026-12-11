@@ -46,7 +46,7 @@ vi.mock('@/lib/llm/ttsManager', () => ({ ttsManager: ttsMock }));
 function renderMobile(nodes: CanvasNode[], notebook = true) {
   useNotebookStore.setState({ notebookMode: notebook, completedTypingNodeIds: {} });
   useSettingsStore.setState({ ttsEnabled: true });
-  return render(<MobileFocusView nodes={nodes} />);
+  return render(<MobileFocusView nodes={nodes} onOpenQuiz={vi.fn()} />);
 }
 
 describe('MobileFocusView — notebook parity (NB-2)', () => {

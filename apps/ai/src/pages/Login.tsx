@@ -4,7 +4,7 @@ import { Card } from '../components/ui'
 import { GoogleButton } from '../components/GoogleButton'
 import { useAuth } from '../lib/useAuth'
 
-const AUTH_DOMAIN = 'https://auth.hasit.in'
+import { exchangeCode } from '../../../../src/lib/auth/browser'
 
 /** Referral code stashed by the landing page before sign-in (may be absent). */
 function stashedReferral(): string {
@@ -84,20 +84,4 @@ export default function Login() {
       </Card>
     </div>
   )
-}
-
-async function exchangeCode(code: string): Promise<{ accessToken: string; sessionId: string }> {
-  const response = await fetch(`${AUTH_DOMAIN}/exchange`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'include',
-    body: JSON.stringify({ code }),
-  })
-  
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Exchange failed' }))
-    throw new Error(error.error || 'Exchange failed')
-  }
-  
-  return response.json()
 }

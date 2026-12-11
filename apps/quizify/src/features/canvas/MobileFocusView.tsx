@@ -4,11 +4,8 @@ import type {
   QuizData,
   ConceptData,
   NoteData,
-  SummaryData,
   ImageData,
 } from '@/shared/types';
-import { QuizInteraction } from '@/features/quiz/QuizInteraction';
-import { SummaryQuizInteraction } from '@/features/quiz/SummaryQuizInteraction';
 import { ImageNode } from './nodes/ImageNode';
 import { useNotebookStore } from '@/shared/stores/notebookStore';
 import { useSettingsStore } from '@/shared/stores/settingsStore';
@@ -33,6 +30,8 @@ import { AccessibleDialog } from '@/lib/components/AccessibleDialog';
 import styles from './MobileFocusView.module.css';
 
 interface Props {
+  initialNodeId?: string;
+  onOpenQuiz: (node: CanvasNode) => void;
   nodes: CanvasNode[];
   progress?: { stage: string; label: string };
   isGenerating?: boolean;
@@ -83,15 +82,11 @@ export function MobileFocusView({
   isGenerating = false,
   onHome,
   onAddNote,
+  initialNodeId,
+  onOpenQuiz,
 }: Props) {
-  const [index, setIndex] = useState(0);
+  const [index, setIndex] = useState(() => Math.max(0, nodes.findIndex(n => n.id === initialNodeId)));
   const [showOutline, setShowOutline] = useState(false);
-  const [activeQuiz, setActiveQuiz] = useState<{
-    quizId: string;
-    quiz: QuizData;
-    conceptTitle: string;
-  } | null>(null);
-  const [summaryQuiz, setSummaryQuiz] = useState(false);
   const [showExport, setShowExport] = useState(false);
   const [caption, setCaption] = useState('');
   const [captionVisible, setCaptionVisible] = useState(false);
@@ -218,16 +213,6 @@ export function MobileFocusView({
     };
   }, [notebookMode]);
 
-  const conceptTitles = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const n of nodes) {
-      if (n.data.kind === 'concept') {
-        map.set(n.id, (n.data as ConceptData).title);
-      }
-    }
-    return map;
-  }, [nodes]);
-
   const kindLabel = useMemo(() => (node ? formatKind(node) : ''), [node]);
   const { title, body } = useMemo(() => (node ? renderContent(node) : { body: '' }), [node]);
 
@@ -243,16 +228,6 @@ export function MobileFocusView({
     () => setIndex((i) => Math.min(nodes.length - 1, i + 1)),
     [nodes.length],
   );
-
-  const openQuiz = useCallback(() => {
-    if (!node || node.data.kind !== 'quiz') return;
-    const conceptTitle = conceptTitles.get(node.data.parentConceptId) ?? 'Concept';
-    setActiveQuiz({ quizId: node.id, quiz: node.data, conceptTitle });
-  }, [node, conceptTitles]);
-
-  const closeQuiz = useCallback(() => {
-    setActiveQuiz(null);
-  }, []);
 
   const updateNote = useCallback(
     (noteId: string, text: string) => {
@@ -296,8 +271,6 @@ export function MobileFocusView({
     };
     return `Prev: ${summarize(prevNode)} · Next: ${summarize(nextNode)}`;
   }, [index, nodes]);
-
-  const summaryData = node?.data.kind === 'summary' ? (node.data as SummaryData) : null;
 
   const lessonComplete = useMemo(() => {
     if (!session) return false;
@@ -390,12 +363,12 @@ export function MobileFocusView({
               </div>
             )}
             {node.data.kind === 'quiz' && (
-              <button className={styles.answerBtn} onClick={openQuiz}>
+              <button className={styles.answerBtn} onClick={() => onOpenQuiz(node)}>
                 {(node.data as QuizData).attempts.length > 0 ? 'Answer again' : 'Answer quiz'}
               </button>
             )}
             {node.data.kind === 'summary' && (
-              <button className={styles.answerBtn} onClick={() => setSummaryQuiz(true)}>
+              <button className={styles.answerBtn} onClick={() => onOpenQuiz(node)}>
                 {session && Object.keys(session.scores).length > 0
                   ? 'Review final results'
                   : 'Take final quiz'}
@@ -528,26 +501,6 @@ export function MobileFocusView({
           &rsaquo;
         </button>
       </div>
-
-      {activeQuiz && (
-        <QuizInteraction
-          quiz={activeQuiz.quiz}
-          quizId={activeQuiz.quizId}
-          conceptTitle={activeQuiz.conceptTitle}
-          onClose={closeQuiz}
-          notebookMode={notebookMode}
-        />
-      )}
-
-      {summaryQuiz && summaryData && session && (
-        <SummaryQuizInteraction
-          quizData={summaryData.finalQuiz}
-          onClose={() => setSummaryQuiz(false)}
-          onRetake={() => setSummaryQuiz(true)}
-          initialScores={session.scores}
-          onUpdateScores={(scores) => updateCurrent({ scores })}
-        />
-      )}
 
       {showOutline && (
         <AccessibleDialog

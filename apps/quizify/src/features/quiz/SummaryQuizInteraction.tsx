@@ -8,8 +8,13 @@ import { FreeText } from './formats/FreeText';
 import { FillBlank } from './formats/FillBlank';
 import { Ordering } from './formats/Ordering';
 import { gradeQuizAnswer } from './quizGrading';
+import { useSignInPrompt } from '@/lib/learnerSession';
+import { useSessionStore } from '@/shared/stores/sessionStore';
+import { SUMMARY_NODE_ID } from '@/shared/types';
+import type { SignInDraft } from '@/lib/signInDraft';
 
 interface Props {
+  resumeDraft?: SignInDraft | null;
   quizData: QuizData[];
   onClose: () => void;
   onRetake: () => void;
@@ -88,9 +93,15 @@ export function SummaryQuizInteraction({
   onRetake,
   initialScores,
   onUpdateScores,
+  resumeDraft,
 }: Props) {
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [results, setResults] = useState<Record<number, boolean>>(() => parseScores(initialScores));
+  const [currentIndex, setCurrentIndex] = useState(() => Math.min(resumeDraft?.questionIndex ?? 0, Math.max(quizData.length - 1, 0)));
+  const [results, setResults] = useState<Record<number, boolean>>(() => {
+    const answers = parseScores(initialScores);
+    // A retry can have a previous score and still have an unsubmitted draft.
+    if (resumeDraft?.questionIndex !== undefined) delete answers[resumeDraft.questionIndex];
+    return answers;
+  });
   const [cumulativeScores] = useState(initialScores);
   // Cumulative scores are a write-through cache for the session store. The ref
   // (not state) lets the persist call live in the event handler instead of
@@ -264,6 +275,10 @@ export function SummaryQuizInteraction({
       handleAnswer(correct);
       setAnnouncement(correct ? 'Answer correct.' : 'Answer not correct.');
     } catch (error) {
+      const sessionId = useSessionStore.getState().currentId;
+      if (useSignInPrompt.getState().open && sessionId && typeof answer === 'string') {
+        useSignInPrompt.setState({ draft: { sessionId, nodeId: SUMMARY_NODE_ID, questionIndex: currentIndex, answer } });
+      }
       setAnnouncement(error instanceof Error ? error.message : 'Could not grade this answer. Please try again.');
     } finally {
       setGrading(false);
@@ -336,6 +351,7 @@ export function SummaryQuizInteraction({
         )}
         {current.format === 'shortAnswer' && (
           <ShortAnswer
+            initialValue={resumeDraft?.questionIndex === currentIndex && !resetSeed ? resumeDraft.answer : undefined}
             key={`${currentIndex}-${resetSeed}`}
             disabled={answered || grading}
             onSubmit={submitAnswer}
@@ -343,6 +359,7 @@ export function SummaryQuizInteraction({
         )}
         {current.format === 'freeText' && (
           <FreeText
+            initialValue={resumeDraft?.questionIndex === currentIndex && !resetSeed ? resumeDraft.answer : undefined}
             key={`${currentIndex}-${resetSeed}`}
             disabled={answered || grading}
             onSubmit={submitAnswer}

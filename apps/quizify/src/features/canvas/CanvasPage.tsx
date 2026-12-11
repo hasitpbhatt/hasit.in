@@ -1,5 +1,6 @@
 import { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import { useSessionStore } from '@/shared/stores/sessionStore';
+import type { SignInDraft } from '@/lib/signInDraft';
 import { useSettingsStore } from '@/shared/stores/settingsStore';
 import { getUnlockedConceptIndex, getConceptIndex } from '@/lib/progression';
 import {
@@ -116,12 +117,13 @@ function filterVisibleNodes(nodes: CanvasNode[], currentConceptIndex: number): C
 }
 
 interface CanvasPageProps {
+  resumeDraft?: SignInDraft | null;
   progress?: { stage: string; label: string };
   isGenerating?: boolean;
   onHome?: () => void;
 }
 
-export function CanvasPage({ progress, isGenerating = false, onHome }: CanvasPageProps) {
+export function CanvasPage({ progress, isGenerating = false, onHome, resumeDraft }: CanvasPageProps) {
   const currentId = useSessionStore((s) => s.currentId);
   const session = useSessionStore((s) => {
     const id = s.currentId;
@@ -131,8 +133,15 @@ export function CanvasPage({ progress, isGenerating = false, onHome }: CanvasPag
     quizId: string;
     quiz: QuizData;
     conceptTitle: string;
-  } | null>(null);
-  const [summaryQuiz, setSummaryQuiz] = useState<boolean>(false);
+  } | null>(() => {
+    const node = session?.nodes.find(n => n.id === resumeDraft?.nodeId);
+    if (node?.data.kind !== 'quiz') return null;
+    const parentId = node.data.parentConceptId;
+    const parent = session?.nodes.find(n => n.id === parentId)?.data;
+    return { quizId: node.id, quiz: node.data, conceptTitle: parent?.kind === 'concept' ? parent.title : 'Concept' };
+  });
+  const [summaryQuiz, setSummaryQuiz] = useState(resumeDraft?.nodeId === SUMMARY_NODE_ID);
+  const [editorDraft, setEditorDraft] = useState(resumeDraft);
   const [revealedQuizIds, setRevealedQuizIds] = useState<Set<string>>(new Set());
   const [learningCueDismissed, setLearningCueDismissed] = useState(false);
   const [retryingConceptIds, setRetryingConceptIds] = useState<Set<string>>(new Set());
@@ -363,10 +372,12 @@ export function CanvasPage({ progress, isGenerating = false, onHome }: CanvasPag
   );
 
   const handleCloseQuiz = useCallback(() => {
+    setEditorDraft(null);
     setActiveQuiz(null);
   }, []);
 
   const handleCloseSummaryQuiz = useCallback(() => {
+    setEditorDraft(null);
     setSummaryQuiz(false);
   }, []);
 
@@ -801,9 +812,9 @@ export function CanvasPage({ progress, isGenerating = false, onHome }: CanvasPag
   );
 
   const handleKbEscape = useCallback(() => {
-    if (activeQuiz) setActiveQuiz(null);
-    else if (summaryQuiz) setSummaryQuiz(false);
-  }, [activeQuiz, summaryQuiz]);
+    if (activeQuiz) handleCloseQuiz();
+    else if (summaryQuiz) handleCloseSummaryQuiz();
+  }, [activeQuiz, summaryQuiz, handleCloseQuiz, handleCloseSummaryQuiz]);
 
   const handleKbHelp = useCallback(() => {
     setShowShortcuts(true);
@@ -937,15 +948,42 @@ export function CanvasPage({ progress, isGenerating = false, onHome }: CanvasPag
     );
   };
 
+  const quizDialogs = <>
+    {activeQuiz && (
+      <ErrorBoundary name="QuizInteraction" fallback={<QuizErrorFallback onClose={handleCloseQuiz} />}>
+        <QuizInteraction
+          initialAnswer={editorDraft?.nodeId === activeQuiz.quizId ? editorDraft.answer : undefined}
+          quiz={activeQuiz.quiz} quizId={activeQuiz.quizId} conceptTitle={activeQuiz.conceptTitle}
+          onClose={handleCloseQuiz} notebookMode={notebookMode}
+        />
+      </ErrorBoundary>
+    )}
+    {summaryQuiz && session && (
+      <ErrorBoundary name="SummaryQuiz" fallback={<QuizErrorFallback onClose={handleCloseSummaryQuiz} />}>
+        <SummaryQuizInteraction
+          resumeDraft={editorDraft?.nodeId === SUMMARY_NODE_ID ? editorDraft : null}
+          quizData={(session.nodes.find((n) => n.data.kind === 'summary')?.data as SummaryData)?.finalQuiz ?? []}
+          onClose={handleCloseSummaryQuiz} onRetake={handleRetakeSummary}
+          initialScores={session.scores} onUpdateScores={handleUpdateScores}
+        />
+      </ErrorBoundary>
+    )}
+  </>;
+
   if (isMobile && session) {
     return (
+      <>
       <MobileFocusView
+        initialNodeId={resumeDraft?.nodeId}
+        onOpenQuiz={handleNodeClick}
         nodes={[...orderedVisibleNodes, ...looseNotes]}
         progress={progress}
         isGenerating={isGenerating}
         onHome={onHome}
         onAddNote={handleAddNote}
       />
+      {quizDialogs}
+      </>
     );
   }
 
@@ -1353,38 +1391,7 @@ export function CanvasPage({ progress, isGenerating = false, onHome }: CanvasPag
           </AccessibleDialog>
         )}
 
-        {activeQuiz && (
-          <ErrorBoundary
-            name="QuizInteraction"
-            fallback={<QuizErrorFallback onClose={handleCloseQuiz} />}
-          >
-            <QuizInteraction
-              quiz={activeQuiz.quiz}
-              quizId={activeQuiz.quizId}
-              conceptTitle={activeQuiz.conceptTitle}
-              onClose={handleCloseQuiz}
-              notebookMode={notebookMode}
-            />
-          </ErrorBoundary>
-        )}
-
-        {summaryQuiz && session && (
-          <ErrorBoundary
-            name="SummaryQuiz"
-            fallback={<QuizErrorFallback onClose={handleCloseSummaryQuiz} />}
-          >
-            <SummaryQuizInteraction
-              quizData={
-                (session.nodes.find((n) => n.id === SUMMARY_NODE_ID)?.data as SummaryData)
-                  ?.finalQuiz ?? []
-              }
-              onClose={handleCloseSummaryQuiz}
-              onRetake={handleRetakeSummary}
-              initialScores={session.scores}
-              onUpdateScores={handleUpdateScores}
-            />
-          </ErrorBoundary>
-        )}
+        {quizDialogs}
       </main>
     </ErrorBoundary>
   );

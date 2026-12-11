@@ -1,16 +1,16 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { getAuthUrl } from './google';
-import { verifyJWT, verifyRefreshToken, signJWT, signRefreshToken } from './jwt';
+import { getAuthUrl } from './google.ts';
+import { verifyJWT, verifyRefreshToken, signJWT, signRefreshToken } from './jwt.ts';
 import {
   handleOAuthCallback,
   getRefreshToken,
   revokeUserApp,
   revokeAllUserSessions,
   encryptRefreshToken,
-} from './db';
+} from './db.ts';
 import type { Env } from '../../env';
-import { ALLOWED_ORIGINS, isAppOrigin, isValidApp, trustedReturnUrl, type ValidApp } from './return-url';
+import { ALLOWED_ORIGINS, isAppOrigin, isValidApp, trustedReturnUrl, type ValidApp } from './return-url.ts';
 
 export const authRoutes = new Hono<{ Bindings: Env }>();
 
@@ -155,11 +155,11 @@ authRoutes.get('/callback', async (c) => {
   const state = c.req.query('state');
   const error = c.req.query('error');
 
-  if (error) {
+  if (error && !state) {
     return c.redirect(`https://hasit.in?error=${encodeURIComponent(error)}`);
   }
 
-  if (!code || !state) {
+  if ((!code && !error) || !state) {
     return c.json({ error: 'Missing code or state' }, 400);
   }
 
@@ -172,6 +172,9 @@ authRoutes.get('/callback', async (c) => {
   if (!oauthState) {
     return c.json({ error: 'Invalid or expired state' }, 400);
   }
+
+  const failureUrl = oauthState.app === 'quizify' ? 'https://quizify.hasit.in/' : 'https://hasit.in/';
+  if (error || !code) return c.redirect(`${failureUrl}?error=${encodeURIComponent(error || 'auth_failed')}`);
 
   try {
     const { accessToken, refreshToken, sessionId } = await handleOAuthCallback(
@@ -198,7 +201,7 @@ authRoutes.get('/callback', async (c) => {
     return new Response(null, { status: 302, headers });
   } catch (err) {
     console.error('OAuth callback error:', err);
-    return c.redirect('https://hasit.in?error=auth_failed');
+    return c.redirect(`${failureUrl}?error=auth_failed`);
   }
 });
 

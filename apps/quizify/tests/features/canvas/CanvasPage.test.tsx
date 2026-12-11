@@ -8,6 +8,8 @@ import { useNotebookStore } from '@/shared/stores/notebookStore';
 import * as sessionsDb from '@/lib/db/sessionsDb';
 import * as factories from '../../shared/factories';
 import type { CanvasNode, ConceptData, QuizData } from '@/shared/types';
+import { SUMMARY_NODE_ID } from '@/shared/types';
+import { saveSignInDraft, takeSignInDraft } from '@/lib/signInDraft';
 
 function renderCanvas(overrides: Partial<React.ComponentProps<typeof CanvasPage>> = {}) {
   return render(<CanvasPage {...overrides} />);
@@ -32,6 +34,28 @@ afterEach(() => {
 });
 
 describe('CanvasPage', () => {
+
+  it.each(['concept', 'summary'])('restores the written %s answer after sign-in without grading it', async (kind) => {
+    const concept = factories.mockConceptNode();
+    const quiz = factories.mockQuizNode(concept.id);
+    const written = { ...quiz.data as QuizData, format: 'freeText' as const };
+    const summary: CanvasNode = {
+      id: SUMMARY_NODE_ID, type: 'summary',
+      data: { kind: 'summary', recap: [], finalQuiz: [quiz.data as QuizData, written] },
+    };
+    const session = factories.mockSession([concept, { ...quiz, data: written }, summary], []);
+    if (kind === 'summary') session.scores = { '1': { best: 0, attempts: 1 } };
+    useSessionStore.setState({ sessions: [session], currentId: session.id, loaded: true });
+    const answer = 'My unfinished explanation';
+    saveSignInDraft({ sessionId: session.id, nodeId: kind === 'summary' ? summary.id : quiz.id, answer, questionIndex: kind === 'summary' ? 1 : undefined });
+
+    renderCanvas({ resumeDraft: takeSignInDraft() });
+    expect(await screen.findByRole('textbox', { name: 'Your answer' })).toHaveValue(answer);
+    expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled();
+    expect(takeSignInDraft()).toBeNull();
+    expect(session.scores).toEqual(kind === 'summary' ? { '1': { best: 0, attempts: 1 } } : {});
+    expect(written.attempts).toEqual([]);
+  });
 
   it('shows empty state when no session exists', async () => {
     renderCanvas();

@@ -5,11 +5,12 @@ interface Props {
   disabled: boolean;
   onSubmit: (answer: string) => void;
   value?: string;
+  initialValue?: string;
   onChange?: (answer: string) => void;
 }
 
-export function FreeText({ disabled, onSubmit, value: controlledValue, onChange }: Props) {
-  const [value, setValue] = useState('');
+export function FreeText({ disabled, onSubmit, value: controlledValue, initialValue = '', onChange }: Props) {
+  const [value, setValue] = useState(initialValue);
   const current = controlledValue === undefined ? value : controlledValue;
   const textareaId = useId();
 

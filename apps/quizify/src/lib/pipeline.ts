@@ -8,6 +8,7 @@ import {
   type SummaryData,
 } from '@/shared/types';
 import { executePromptTask } from '@/lib/llm/promptTask';
+import { AuthError, CreditError } from '@/lib/llm/errors';
 import { contentTask } from '@/lib/tasks/contentTask';
 import { quizTask } from '@/lib/tasks/quizTask';
 import { summaryTask } from '@/lib/tasks/summaryTask';
@@ -198,6 +199,7 @@ export async function processOneConcept(
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') throw err;
       lastError = err instanceof Error ? err : new Error(String(err));
+      if (err instanceof AuthError || err instanceof CreditError) break;
       const elapsed = Date.now() - startedAt;
 
       debugLog(
@@ -253,6 +255,7 @@ export async function processOneConcept(
     };
     await persist();
   }
+  if (lastError instanceof AuthError || lastError instanceof CreditError) throw lastError;
   return null;
 }
 
@@ -268,7 +271,7 @@ export async function runWithConcurrency(
     try {
       await fn(item, i);
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
+      if (err instanceof AuthError || err instanceof CreditError || (err instanceof DOMException && err.name === 'AbortError')) {
         poolAbort.abort(err);
         return;
       }
@@ -414,6 +417,7 @@ export async function generateQuizForConcept(
     });
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    if (err instanceof AuthError || err instanceof CreditError) throw err;
     debugLog(
       'warn',
       'pipeline',
@@ -484,6 +488,8 @@ export async function pushSummary(
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') throw err;
       lastError = err instanceof Error ? err : new Error(String(err));
+
+      if (err instanceof AuthError || err instanceof CreditError) throw err;
 
       debugLog(
         'warn',
@@ -703,6 +709,7 @@ export async function retryFailedConcept(sessionId: string, conceptId: string): 
       });
       await persist();
     } catch (err) {
+      if (err instanceof AuthError || err instanceof CreditError) throw err;
       debugLog(
         'warn',
         'pipeline',

@@ -10,6 +10,8 @@ import { Ordering } from './formats/Ordering';
 import type { SubmitResult } from './useQuizAnswer';
 import { useQuizAnswer } from './useQuizAnswer';
 import styles from './QuizInteraction.module.css';
+import { useSignInPrompt } from '@/lib/learnerSession';
+import { useSessionStore } from '@/shared/stores/sessionStore';
 
 const badgeClasses: Record<string, string> = {
   inProgress: styles.badgeInProgress,
@@ -25,6 +27,7 @@ interface Props {
   conceptTitle: string;
   onClose: () => void;
   notebookMode?: boolean;
+  initialAnswer?: string;
 }
 
 /** Focus trap hook: keeps focus within the dialog and auto-focuses a target element on mount */
@@ -87,13 +90,13 @@ function useFocusTrap(
   }, [containerRef, autoFocusSelector]);
 }
 
-export function QuizInteraction({ quiz, quizId, conceptTitle, onClose, notebookMode }: Props) {
+export function QuizInteraction({ quiz, quizId, conceptTitle, onClose, notebookMode, initialAnswer }: Props) {
   const { submit, submitting, error, attempts, retryInfo } = useQuizAnswer(quiz, quizId);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [result, setResult] = useState<SubmitResult | null>(null);
   const [draftAnswer, setDraftAnswer] = useState<string | null>(null);
-  const [drafts, setDrafts] = useState<Record<string, string | string[]>>({});
+  const [drafts, setDrafts] = useState<Record<string, string | string[]>>(() => initialAnswer ? { [quiz.format]: initialAnswer } : {});
   const [showRemediation, setShowRemediation] = useState(false);
   const overlayRef = useRef<HTMLDivElement>(null);
   const promptId = 'quiz-prompt-' + quizId;
@@ -111,11 +114,15 @@ export function QuizInteraction({ quiz, quizId, conceptTitle, onClose, notebookM
           setShowRemediation(true);
         }
       } catch (err) {
+        const sessionId = useSessionStore.getState().currentId;
+        if (useSignInPrompt.getState().open && sessionId && typeof answer === 'string') {
+          useSignInPrompt.setState({ draft: { sessionId, nodeId: quizId, answer } });
+        }
         // Keep the answer editor open so the learner can edit and retry.
         setSubmitError(err instanceof Error ? err.message : 'Grading failed. Please try again.');
       }
     },
-    [submit],
+    [submit, quizId],
   );
 
   const handleTryOnceMore = useCallback(() => {

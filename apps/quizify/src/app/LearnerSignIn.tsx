@@ -1,5 +1,8 @@
 import { useEffect, useRef } from 'react';
-import { googleLoginUrl, useSignInPrompt } from '@/lib/learnerSession';
+import { useSignInPrompt } from '@/lib/learnerSession';
+import { saveSignInDraft } from '@/lib/signInDraft';
+import { GoogleSignInButton } from '../../../ai/src/components/GoogleButton';
+import { googleLoginUrl } from '../../../../src/lib/auth/browser';
 
 export function LearnerSignIn() {
   const open = useSignInPrompt((state) => state.open);
@@ -9,11 +12,11 @@ export function LearnerSignIn() {
   }, [open]);
   if (!open) return null;
   return (
-    <dialog ref={ref} className="learnerSignIn" aria-labelledby="learner-sign-in" onClose={() => useSignInPrompt.setState({ open: false })}>
+    <dialog ref={ref} className="learnerSignIn" aria-labelledby="learner-sign-in" onKeyDown={(event) => event.stopPropagation()} onClose={() => useSignInPrompt.setState({ open: false, draft: null })}>
       <h2 id="learner-sign-in">Sign in to use Hasit AI</h2>
       <p>Generating a lesson or grading a written answer uses your Hasit AI credits.</p>
-      <p>Sign in in a new tab, then return here and try again. Your notebook stays open.</p>
-      <a href={googleLoginUrl} target="_blank" rel="noopener noreferrer" onClick={() => ref.current?.close()}>Sign in with Google</a>{' '}
+      <p>You’ll return here with your draft ready. Sign-in alone uses no credits.</p>
+      <GoogleSignInButton href={googleLoginUrl('quizify')} onContinue={() => saveSignInDraft(useSignInPrompt.getState().draft)} />
       <button type="button" onClick={() => ref.current?.close()}>Keep studying locally</button>
     </dialog>
   );

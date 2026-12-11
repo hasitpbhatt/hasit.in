@@ -4,10 +4,10 @@ import { useState } from 'react'
 // the Google OAuth flow, then redirects back to the app with a one-time code.
 // The app exchanges the code for an access token via /exchange endpoint.
 
-const AUTH_DOMAIN = 'https://auth.hasit.in'
+import { googleLoginUrl } from '../../../../src/lib/auth/browser'
 
 export function GoogleButton({
-  label = 'Continue with Google',
+  label,
   next,
   referral,
 }: {
@@ -17,7 +17,6 @@ export function GoogleButton({
   /** Referral code to attribute if this sign-in creates the account. */
   referral?: string | null
 }) {
-  const [navigating, setNavigating] = useState(false)
   const safeNext = next && /^\/[^/\\]/.test(next) ? next : null
   const safeRef = referral && /^[a-z0-9]{2,32}$/i.test(referral) ? referral.toLowerCase() : null
   
@@ -27,8 +26,16 @@ export function GoogleButton({
   if (safeRef) returnParams.set('ref', safeRef)
   const returnQuery = returnParams.toString()
   const returnUrl = `https://ai.hasit.in/login${returnQuery ? `?${returnQuery}` : ''}`
-  const params = new URLSearchParams({ return: returnUrl })
-  const href = `${AUTH_DOMAIN}/login/freellm?${params.toString()}`
+  return <GoogleSignInButton href={googleLoginUrl('freellm', returnUrl)} label={label} className="btn-secondary flex w-full items-center justify-center gap-2.5" />
+}
+
+export function GoogleSignInButton({ href, label = 'Continue with Google', className, onContinue }: {
+  href: string
+  label?: string
+  className?: string
+  onContinue?: () => void
+}) {
+  const [navigating, setNavigating] = useState(false)
   
   // NOTE: href stays put during the navigating state. An earlier version
   // swapped href to undefined on click for feedback, which cancelled the
@@ -37,11 +44,11 @@ export function GoogleButton({
   return (
     <a
       href={href}
-      onClick={() => setNavigating(true)}
-      title="Leaves Hasit AI for Google sign-in, then returns here"
-      className={`btn-secondary flex w-full items-center justify-center gap-2.5 ${navigating ? 'opacity-60' : ''}`}
+      onClick={() => { onContinue?.(); setNavigating(true) }}
+      title="Continue to Google sign-in, then return here"
+      className={className}
     >
-      <svg aria-hidden="true" viewBox="0 0 48 48" className="h-4 w-4">
+      <svg aria-hidden="true" viewBox="0 0 48 48" width="16" height="16">
         <path
           fill="#EA4335"
           d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"

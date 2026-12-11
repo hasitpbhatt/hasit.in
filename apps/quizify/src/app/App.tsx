@@ -9,6 +9,7 @@ import { CanvasPage } from '@/features/canvas/CanvasPage';
 import { ProgressScreen } from './ProgressScreen';
 import { LearnerSignIn } from './LearnerSignIn';
 import { learnerToken } from '@/lib/learnerSession';
+import type { SignInDraft } from '@/lib/signInDraft';
 import { Toaster } from './Toaster';
 import { fetchSourceContent } from '@/lib/fetchSourceContent';
 import { executePromptTask } from '@/lib/llm/promptTask';
@@ -43,7 +44,8 @@ function extractHostname(url: string): string {
   }
 }
 
-export function App() {
+export function App({ signInDraft = null }: { signInDraft?: SignInDraft | null }) {
+  const [resumeDraft, setResumeDraft] = useState(signInDraft);
   const [page, setPage] = useState<'welcome' | 'today' | 'progress' | 'canvas'>('welcome');
   const [showGoalModal, setShowGoalModal] = useState(false);
   const [progress, setProgress] = useState<JourneyProgress>({
@@ -73,8 +75,8 @@ export function App() {
   // Restore canvas or today page on tab reload, and always load sessions & goals on mount
   useEffect(() => {
     const savedPage = sessionStorage.getItem('quizify:page');
-    const savedId = sessionStorage.getItem('quizify:currentId');
-    const needsRestoreCanvas = savedPage === 'canvas' && savedId;
+    const savedId = signInDraft?.sessionId ?? sessionStorage.getItem('quizify:currentId');
+    const needsRestoreCanvas = signInDraft || savedPage === 'canvas';
 
     (async () => {
       await Promise.all([loadSessions(), loadGoals()]);
@@ -89,7 +91,7 @@ export function App() {
         setPage('today');
       }
     })();
-  }, [loadSessions, loadGoals]);
+  }, [loadSessions, loadGoals, signInDraft]);
 
   // Persist page to sessionStorage (skip 'progress' — can't resume mid-flight)
   useEffect(() => {
@@ -140,6 +142,7 @@ export function App() {
   }, []);
 
   const goWelcome = useCallback(() => {
+    setResumeDraft(null);
     abortRef.current?.abort();
     abortRef.current = null;
     setProgress({ stage: 'fetch', label: 'Reading the source\u2026' });
@@ -374,7 +377,7 @@ export function App() {
     ) : page === 'canvas' ? (
       <div key="canvas" className={isGenerating ? 'pageEnterInstant' : 'pageEnter'}>
         <Toolbar isGenerating={isGenerating} onCancelGeneration={handleCancel} />
-        <CanvasPage progress={progress} isGenerating={isGenerating} onHome={goWelcome} />
+        <CanvasPage progress={progress} isGenerating={isGenerating} onHome={goWelcome} resumeDraft={resumeDraft?.sessionId === currentId ? resumeDraft : null} />
       </div>
     ) : page === 'today' ? (
       <div key="today" className="pageEnter">
