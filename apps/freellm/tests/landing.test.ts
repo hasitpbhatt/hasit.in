@@ -59,7 +59,7 @@ test("landing page carries the support contact", () => {
 test("landing page is routed as the app root", () => {
   const app = read("./src/App.tsx")
   assert.ok(app.includes("path='/' element={<Landing />}"), "/ renders Landing")
-  assert.ok(app.includes("Landing from './pages/Landing'"), "Landing is imported")
+  assert.match(app, /\bconst Landing = lazy\(\(\) => import\('\.\/pages\/Landing'\)\)/, "Landing loads through a lazy import")
   assert.ok(!app.includes("path='/keys' element={<Keys"), "no Keys page route")
   assert.ok(!app.includes("from './pages/Keys'"), "Keys page is not imported")
 })
