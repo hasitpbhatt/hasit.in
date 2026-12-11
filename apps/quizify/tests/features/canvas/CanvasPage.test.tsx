@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, act } from '@testing-library/react';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render, screen, waitFor, act, fireEvent } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { CanvasPage } from '@/features/canvas/CanvasPage';
@@ -9,7 +9,9 @@ import * as sessionsDb from '@/lib/db/sessionsDb';
 import * as factories from '../../shared/factories';
 import type { CanvasNode, ConceptData, QuizData } from '@/shared/types';
 import { SUMMARY_NODE_ID } from '@/shared/types';
-import { saveSignInDraft, takeSignInDraft } from '@/lib/signInDraft';
+import { takeSignInDraft } from '@/lib/signInDraft';
+import { LearnerSignIn } from '@/app/LearnerSignIn';
+import { useSignInPrompt } from '@/lib/learnerSession';
 
 function renderCanvas(overrides: Partial<React.ComponentProps<typeof CanvasPage>> = {}) {
   return render(<CanvasPage {...overrides} />);
@@ -43,18 +45,41 @@ describe('CanvasPage', () => {
       id: SUMMARY_NODE_ID, type: 'summary',
       data: { kind: 'summary', recap: [], finalQuiz: [quiz.data as QuizData, written] },
     };
-    const session = factories.mockSession([concept, { ...quiz, data: written }, summary], []);
-    if (kind === 'summary') session.scores = { '1': { best: 0, attempts: 1 } };
+    const conceptQuiz: QuizData = kind === 'summary'
+      ? { ...quiz.data as QuizData, state: 'correct', attempts: [{ timestamp: 1, given: 'A', grade: 'correct' }] }
+      : written;
+    const session = factories.mockSession([concept, { ...quiz, data: conceptQuiz }, summary], []);
+    if (kind === 'summary') {
+      session.completedConceptIds = [concept.id];
+      session.scores = { '0': { best: 1, attempts: 1 } };
+    }
     useSessionStore.setState({ sessions: [session], currentId: session.id, loaded: true });
     const answer = 'My unfinished explanation';
-    saveSignInDraft({ sessionId: session.id, nodeId: kind === 'summary' ? summary.id : quiz.id, answer, questionIndex: kind === 'summary' ? 1 : undefined });
+    const fetchAuth = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 401 }));
+    const modal = HTMLDialogElement.prototype.showModal;
+    HTMLDialogElement.prototype.showModal = vi.fn();
+    try {
+      const editor = render(<><CanvasPage /><LearnerSignIn /></>);
+      fireEvent.click(screen.getByRole('button', { name: kind === 'summary' ? 'Open final quiz summary' : /Quiz:/ }));
+      if (kind === 'summary') fireEvent.click(screen.getByRole('button', { name: /Next/ }));
+      fireEvent.change(screen.getByRole('textbox', { name: 'Your answer' }), { target: { value: answer } });
+      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+      const google = await screen.findByText('Continue with Google');
+      google.addEventListener('click', event => event.preventDefault());
+      fireEvent.click(google);
+      editor.unmount();
 
-    renderCanvas({ resumeDraft: takeSignInDraft() });
-    expect(await screen.findByRole('textbox', { name: 'Your answer' })).toHaveValue(answer);
-    expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled();
-    expect(takeSignInDraft()).toBeNull();
-    expect(session.scores).toEqual(kind === 'summary' ? { '1': { best: 0, attempts: 1 } } : {});
-    expect(written.attempts).toEqual([]);
+      renderCanvas({ resumeDraft: takeSignInDraft() });
+      expect(await screen.findByRole('textbox', { name: 'Your answer' })).toHaveValue(answer);
+      expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled();
+      expect(takeSignInDraft()).toBeNull();
+      expect(fetchAuth.mock.calls.map(([url]) => url)).toEqual(['https://auth.hasit.in/refresh/quizify']);
+      expect(written.attempts).toEqual([]);
+    } finally {
+      HTMLDialogElement.prototype.showModal = modal;
+      fetchAuth.mockRestore();
+      useSignInPrompt.setState({ open: false, draft: null });
+    }
   });
 
   it('shows empty state when no session exists', async () => {
