@@ -48,7 +48,12 @@ img, svg { display: block; }
   z-index: 100;
   padding: 1rem 0;
   transition: transform 0.4s var(--spring), background 0.4s ease, box-shadow 0.4s ease;
-  transform: translateY(0);
+  /*
+   * No resting transform here (not even translateY(0)): any transform other
+   * than none makes .nav the containing block for fixed descendants, which
+   * shrank the mobile .nav-links panel to this bar's height (see the
+   * max-width: 768px block). Only .nav-hidden below needs one.
+   */
 }
 .nav-hidden { transform: translateY(-100%); }
 .nav-scrolled {
@@ -587,23 +592,52 @@ footer {
 }
 
 /* Responsive */
+/*
+ * Narrow-desktop widths (just above the hamburger breakpoint) cannot fit
+ * the full 2rem link gap: at 769px the logo and the first link ended up
+ * 1px apart. Tighten the gap below 1024px so the row breathes at every
+ * desktop width; the mobile panel below 768px sets its own gap.
+ */
+@media (max-width: 1024px) {
+  .nav-links { gap: 1.25rem; }
+}
+
 @media (max-width: 768px) {
   .nav-links {
     position: fixed;
     top: 0;
     left: 0;
     right: 0;
-    bottom: 0;
+    /*
+     * Height must not come from bottom: 0. A transformed or
+     * backdrop-filtered ancestor (.nav-hidden, .nav-scrolled) becomes the
+     * containing block for a fixed descendant, so bottom: 0 would size this
+     * panel to the ~61px nav bar instead of the viewport — its centred
+     * column then spilled above the screen and over the hero, on a
+     * transparent background. An explicit viewport height covers the whole
+     * screen regardless of which ancestor box the panel is resolved
+     * against, and overflow-y lets a taller menu (app switcher expanded)
+     * scroll instead of clipping its first links off-screen.
+     * justify-content stays flex-start for the same reason: centred flex
+     * overflow is unreachable by scrolling, whereas the auto margins below
+     * centre the column only while it fits.
+     */
+    height: 100vh;
+    height: 100dvh;
     background: var(--bg);
     flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: 2.5rem;
+    justify-content: flex-start;
+    gap: 1.5rem;
+    padding: 6rem 1.5rem 2.5rem;
+    overflow-y: auto;
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.3s var(--spring);
     z-index: 100;
   }
+  .nav-links > :first-child { margin-top: auto; }
+  .nav-links > :last-child { margin-bottom: auto; }
   .nav-links.open {
     opacity: 1;
     pointer-events: all;
@@ -645,7 +679,7 @@ footer {
 }
 
 @media (max-width: 480px) {
-  .nav-links { gap: 2rem; }
+  .nav-links { gap: 1.25rem; }
   .nav-link { font-size: 1rem; }
 }
 
