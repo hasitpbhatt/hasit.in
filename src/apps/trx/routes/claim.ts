@@ -30,6 +30,7 @@ import { getSiteConfig } from '../../../lib/site-config';
 import type { Env } from '../../../env';
 import { computeStreak } from '../../../lib/streak';
 import { resolveTrxHost } from '../../../lib/trx-host';
+import { trxClaimRobotsTag } from '../../../lib/trx-seo';
 import { getLegacyPageRedirect } from '../../../lib/trx-author-pages';
 import { maximumCooldownMinutes, remainingCooldownMinutes } from '../../../lib/trx-cooldown';
 import { renderClaimPage, type PayoutRow } from './templates';
@@ -45,7 +46,8 @@ claimRoutes.use('*', rateLimitMiddleware('trx'));
 
 // GET / - Main claim page
 claimRoutes.get('/', async (c) => {
-  const destination = getLegacyPageRedirect(new URL(c.req.url));
+  const url = new URL(c.req.url);
+  const destination = getLegacyPageRedirect(url);
   if (destination) return c.redirect(destination, 308);
 
   const ip = getClientIP(c.req.raw);
@@ -149,6 +151,11 @@ claimRoutes.get('/', async (c) => {
   headers.set('Expires', '0');
   if (sessionToken) headers.append('Set-Cookie', setClaimSessionCookie(sessionToken, c.env));
   if (flash) headers.append('Set-Cookie', clearFlashCookie(c.env));
+  // `/?r=<address>` and `/?address=<address>` are referral/entry variants of
+  // `/`, which already declares itself canonical. Mark the variants noindex so
+  // crawlers drop them from the index instead of reporting them as alternates.
+  const robots = trxClaimRobotsTag(url.search);
+  if (robots) headers.set('X-Robots-Tag', robots);
   headers.set('Content-Type', 'text/html; charset=utf-8');
 
   return new Response(html, { headers });

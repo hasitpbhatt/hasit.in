@@ -17,6 +17,7 @@ import { escapeHtml } from '../../../lib/html';
 import { THEME_HEAD, THEME_RUNTIME, renderThemeToggle } from '../../../lib/theme';
 import { strictRateLimitMiddleware } from '../../../middleware/rate-limit';
 import { formatTRX } from '../../../lib/validator';
+import { TRX_ADMIN_ROBOTS_TAG } from '../../../lib/trx-seo';
 import type { Env } from '../../../env';
 
 export const adminRoutes = new Hono<{ Bindings: Env }>();
@@ -25,6 +26,12 @@ adminRoutes.use('*', cors({
   origin: ['https://trx.hasit.in', 'https://trx2.hasit.in'],
   credentials: true,
 }));
+
+// Admin pages are private; robots.txt disallows them, the header is belt and braces.
+adminRoutes.use('*', async (c, next) => {
+  await next();
+  c.res.headers.set('X-Robots-Tag', TRX_ADMIN_ROBOTS_TAG);
+});
 
 /**
  * Admin authentication. Runs before every admin route except the login form.
