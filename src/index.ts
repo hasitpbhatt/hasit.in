@@ -6,14 +6,13 @@ import { portfolioApp } from './apps/portfolio';
 import { aiApp } from './apps/ai';
 import { fitnessApp } from './apps/fitness';
 import { quizifyApp } from './apps/quizify';
-import { validatorApp } from './apps/validator';
 import { interviewApp } from './apps/interview';
 import { authRoutes } from './lib/auth/routes';
 import {
   isLocalHostname,
   legacyAiHostRedirect,
-  legacyValidatorPageRedirect,
   legacyQuizHostRedirect,
+  legacyValidatorHostRedirect,
   legacyTrxHostRedirect,
   resolveAppKey,
   resolveSpaAssetPaths,
@@ -30,7 +29,6 @@ const APP_ROUTES: Record<string, Hono<AppEnv>> = {
   ai: aiApp,
   fitness: fitnessApp,
   quizify: quizifyApp,
-  validator: validatorApp,
   interview: interviewApp,
   auth: authRoutes,
   '': portfolioApp,
@@ -70,10 +68,7 @@ app.all('*', async (c) => {
     return new Response(null, { status: 308, headers: { Location: aiRedirect } });
   }
 
-  const validatorRedirect =
-    (request.method === 'GET' || request.method === 'HEAD')
-      ? legacyValidatorPageRedirect(url, effectiveHostname, env.ENVIRONMENT)
-      : null;
+  const validatorRedirect = legacyValidatorHostRedirect(url, effectiveHostname);
   if (validatorRedirect) {
     return new Response(null, { status: 308, headers: { Location: validatorRedirect } });
   }

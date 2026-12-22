@@ -11,7 +11,6 @@ export type AppKey =
   | 'ai'
   | 'fitness'
   | 'quizify'
-  | 'validator'
   | 'interview'
   | 'auth';
 
@@ -24,7 +23,6 @@ const SUBDOMAIN_APPS: Record<string, AppKey> = {
   fitness: 'fitness',
   quiz: 'quizify',
   quizify: 'quizify',
-  'validate-llm': 'validator',
   interview: 'interview',
   auth: 'auth',
 };
@@ -105,18 +103,14 @@ export function legacyQuizHostRedirect(
 }
 
 /**
- * The validator UI now lives at ai.hasit.in/validate. Keep the old hostname's
- * API surface alive, but move browser page requests to the single UI.
+ * The old validator hostname has no app of its own: every request goes to the
+ * one public Validate page. The `/api/*` BYOK proxy was retired, so API callers
+ * are redirected too (`308` preserves method and body). Applies in every
+ * environment because there is no app left to exercise locally.
  */
-export function legacyValidatorPageRedirect(
-  url: URL,
-  hostname: string,
-  environment: string | undefined,
-): string | null {
+export function legacyValidatorHostRedirect(url: URL, hostname: string): string | null {
   const h = hostname.toLowerCase().replace(/:\d+$/, '')
-  if (environment === 'development' || h !== VALIDATOR_HOST) return null
-  if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return null
-  if (url.pathname === '/health') return null
+  if (h !== VALIDATOR_HOST) return null
   const target = new URL(url.toString())
   target.protocol = 'https:'
   target.host = AI_CANONICAL_HOST

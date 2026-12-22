@@ -21,7 +21,7 @@ import type { Env } from '../../../src/env.d'
 
 const realFetch = globalThis.fetch
 
-test('anonymous validation returns bounded diagnostics without provider content or credentials', async () => {
+test('anonymous validation returns the exact request and upstream response for debugging', async () => {
   globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
     assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer ephemeral-test-key')
     return Response.json({ choices: [{ message: { content: 'private completion text' } }] })
@@ -36,8 +36,20 @@ test('anonymous validation returns bounded diagnostics without provider content 
     assert.equal(result.ok, true)
     assert.equal(result.category, 'success')
     assert.equal('upstreamError' in result, false)
-    assert.equal(JSON.stringify(result).includes('ephemeral-test-key'), false)
-    assert.equal(JSON.stringify(result).includes('private completion text'), false)
+    const debug = result.debug
+    assert.ok(debug, 'the debug exchange is missing')
+    assert.equal(debug.request.method, 'POST')
+    assert.equal(debug.request.url, 'https://api.example.com/v1/chat/completions')
+    // Raw, not masked: the caller sent this key and is the only recipient.
+    assert.equal(debug.request.headers.authorization, 'Bearer ephemeral-test-key')
+    assert.deepEqual(JSON.parse(debug.request.body ?? '{}'), {
+      model: 'example-model',
+      messages: [{ role: 'user', content: 'private prompt text' }],
+      max_tokens: 16,
+      stream: false,
+    })
+    assert.equal(debug.response?.status, 200)
+    assert.match(debug.response?.body ?? '', /private completion text/)
   } finally {
     globalThis.fetch = realFetch
   }
@@ -69,6 +81,9 @@ test('validation surfaces the provider error message with the API key redacted',
     assert.match(result.upstreamError, /invalid_api_key/)
     assert.match(result.upstreamError, /\[redacted\]/)
     assert.equal(result.upstreamError.includes(apiKey), false)
+    // The debug exchange is the raw one: the caller sees what was sent/received.
+    assert.equal(result.debug?.request.headers.authorization, `Bearer ${apiKey}`)
+    assert.match(result.debug?.response?.body ?? '', /Incorrect API key provided/)
   } finally {
     globalThis.fetch = realFetch
   }
@@ -94,6 +109,8 @@ test('upstream error detail is flattened, stripped of HTML, and length-capped', 
     assert.equal(result.upstreamError.includes('<'), false)
     assert.equal(result.upstreamError.includes('color:red'), false)
     assert.ok(result.upstreamError.length <= 500, `expected <= 500 chars, got ${result.upstreamError.length}`)
+    // The raw panel keeps the upstream HTML; only the extracted field is cleaned.
+    assert.match(result.debug?.response?.body ?? '', /<html>/)
   } finally {
     globalThis.fetch = realFetch
   }
@@ -112,6 +129,8 @@ test('model discovery surfaces provider errors with the key redacted', async () 
     assert.match(result.upstreamError, /unauthorized/)
     assert.equal(result.upstreamError.includes(apiKey), false)
     assert.match(result.upstreamError, /\[redacted\]/)
+    assert.equal(result.debug?.request.url, 'https://api.example.com/v1/models')
+    assert.match(result.debug?.response?.body ?? '', /Unauthorized key/)
   } finally {
     globalThis.fetch = realFetch
   }
@@ -134,12 +153,13 @@ test('invalid JSON responses expose a bounded, redacted upstream excerpt', async
     assert.ok(result.upstreamError)
     assert.match(result.upstreamError, /sign in failed/)
     assert.equal(result.upstreamError.includes('sk-ephemeral-secret-1234'), false)
+    assert.match(result.debug?.response?.body ?? '', /sign in failed for key sk-ephemeral-secret-1234/)
   } finally {
     globalThis.fetch = realFetch
   }
 })
 
-test('model discovery returns bounded OpenAI and generic model IDs without exposing response bodies', async () => {
+test('model discovery returns bounded OpenAI and generic model IDs with the raw response available', async () => {
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     assert.equal(String(input), 'https://api.example.com/v1/models')
     assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer ephemeral-test-key')
@@ -149,7 +169,8 @@ test('model discovery returns bounded OpenAI and generic model IDs without expos
     const result = await fetchOpenAiModels({ endpoint: 'https://api.example.com/v1', apiKey: 'ephemeral-test-key' })
     assert.deepEqual(result.models, ['model-a', 'model-b'])
     assert.equal(result.category, 'success')
-    assert.equal(JSON.stringify(result).includes('ephemeral-test-key'), false)
+    assert.equal(result.debug?.request.headers.authorization, 'Bearer ephemeral-test-key')
+    assert.match(result.debug?.response?.body ?? '', /model-a/)
   } finally {
     globalThis.fetch = realFetch
   }
@@ -250,7 +271,7 @@ test('anonymous validation drops key when a redirect changes origin port', async
   }
 })
 
-test('anonymous validation rejects oversized upstream responses without exposing content', async () => {
+test('anonymous validation bounds oversized upstream responses in the debug panel', async () => {
   globalThis.fetch = (async () => new Response(JSON.stringify({
     choices: [{ message: { content: 'private-completion'.repeat(5_000) } }],
   }))) as typeof fetch
@@ -260,17 +281,23 @@ test('anonymous validation rejects oversized upstream responses without exposing
     })
     assert.equal(result.ok, false)
     assert.equal(result.category, 'response_too_large')
-    assert.equal(JSON.stringify(result).includes('private-completion'), false)
+    // The panel shows what was captured, flags the truncation, and never grows unbounded.
+    assert.equal(result.debug?.response?.truncated, true)
+    const captured = result.debug?.response?.body ?? ''
+    assert.ok(captured.length > 0)
+    assert.ok(captured.length <= 64 * 1024)
   } finally {
     globalThis.fetch = realFetch
   }
 })
 
-test('Validate page renders upstream error details for tests and model discovery', () => {
+test('Validate page renders the raw request and response for tests and model discovery', () => {
   const page = require('fs').readFileSync('./src/pages/Validate.tsx', 'utf8') as string
-  assert.ok(page.includes('result.upstreamError'), 'test result does not render upstreamError')
-  assert.ok(page.includes('modelUpstreamError'), 'model discovery does not render upstreamError')
-  assert.ok(page.includes('Upstream error'), 'the detail has no visible label')
+  assert.ok(page.includes('result.debug'), 'test result does not render the upstream exchange')
+  assert.ok(page.includes('modelResult?.debug'), 'model discovery does not render the upstream exchange')
+  assert.ok(page.includes('ExchangePanel'), 'there is no raw exchange panel')
+  assert.ok(page.includes('Upstream request / response'), 'the exchange has no visible label')
+  assert.ok(page.includes('result.upstreamError'), 'the sanitized summary is no longer rendered')
 })
 
 function validationEnv(allowed: boolean): Env {
@@ -315,11 +342,18 @@ test('anonymous validation API includes the upstream error detail in its JSON', 
       body: JSON.stringify({ endpoint: 'https://api.example.com/v1', apiKey: 'secret', model: 'example-model', prompt: 'test' }),
     }, validationEnv(true), { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext)
     assert.equal(response.status, 200)
-    const body = await response.json() as { ok: boolean; category: string; upstreamError?: string }
+    const body = await response.json() as {
+      ok: boolean
+      category: string
+      upstreamError?: string
+      debug?: { response?: { status: number; body: string } | null }
+    }
     assert.equal(body.ok, false)
     assert.equal(body.category, 'model_or_endpoint_not_found')
     assert.match(body.upstreamError ?? '', /model example-model does not exist/)
     assert.match(body.upstreamError ?? '', /model_not_found/)
+    assert.equal(body.debug?.response?.status, 404)
+    assert.match(body.debug?.response?.body ?? '', /model example-model does not exist/)
   } finally {
     globalThis.fetch = realFetch
   }

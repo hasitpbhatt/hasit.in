@@ -28,7 +28,6 @@ const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8');
 const ALLOWED_LIMITERS = new Map<string, string>([
   ['src/lib/rate-limit.ts', 'the shared limiter itself'],
   ['src/lib/rate-limiter.ts', 'the Durable Object'],
-  ['src/apps/validator/index.ts', 'LLM API validator proxy'],
   ['src/apps/quizify/index.ts', 'Quizify chat spends AI credits'],
   ['src/apps/interview/index.ts', 'Interview /api/llm spends AI credits'],
   ['apps/ai/functions/routes/openai.ts', 'the AI gateway'],

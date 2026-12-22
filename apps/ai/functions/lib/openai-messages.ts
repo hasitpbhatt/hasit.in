@@ -166,9 +166,19 @@ export function parseOpenAiMessages(raw: unknown): ParseMessagesResult {
       return { ok: false, error: `messages[${index}].role must be system, user, or assistant.` }
     }
 
-    const content = parseContent((item as { content?: unknown }).content, budget)
+    const rawContent = (item as { content?: unknown }).content
+    // OpenAI histories carry `content: null` (or an empty parts array) on
+    // assistant turns that only made tool calls or produced no text.
+    // Rejecting those turned a valid conversation into a 400 on a later message.
+    const emptyAssistantContent = rawContent == null || (Array.isArray(rawContent) && rawContent.length === 0)
+    const content = emptyAssistantContent && role === 'assistant'
+      ? ''
+      : parseContent(rawContent, budget)
     if (content === null || contentTextLength(content) > MAX_MESSAGE_TEXT_CHARS) {
-      return { ok: false, error: `messages[${index}].content is invalid or exceeds the size limit.` }
+      const detail = typeof rawContent === 'string'
+        ? ` The text is ${rawContent.length.toLocaleString('en-US')} characters; the limit is ${MAX_MESSAGE_TEXT_CHARS.toLocaleString('en-US')}.`
+        : ` Limits: ${MAX_MESSAGE_TEXT_CHARS.toLocaleString('en-US')} text characters per message, ${MAX_IMAGES_PER_REQUEST} images per request, ${MAX_IMAGE_URL_CHARS.toLocaleString('en-US')} characters per image URL.`
+      return { ok: false, error: `messages[${index}].content is invalid or exceeds the size limit.${detail}` }
     }
 
     messages.push({ role: role as ChatMessage['role'], content })

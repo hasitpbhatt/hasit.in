@@ -10,7 +10,7 @@ maintained in this repository and deployed separately to Cloudflare Pages:
 - **ai.hasit.in** - Hasit AI (AI chat interface with shared model pool, models, providers; `freellm.hasit.in` is a 308 alias)
 - **fitness.hasit.in** - Fitness tracker mounted directly in the unified Worker
 - **quizify.hasit.in** - Quizify study notebook (SPA + `/api/chat`, `/api/fetch`, `/api/book-summary`; `quiz.hasit.in` is a 308 alias)
-- **validate-llm.hasit.in** - Legacy LLM API validator (`/api` proxy; browser pages redirect to `ai.hasit.in/validate`)
+- **validate-llm.hasit.in** - Legacy alias; Worker redirects with 308 to `ai.hasit.in/validate`
 - **interview.hasit.in** - Interview app (Vite SPA + Worker API)
 - **auth.hasit.in** - Authentication (Google OAuth, session management)
 - **blog.hasit.in** - Static blog (`apps/blog/`), separate Cloudflare Pages deployment
@@ -36,7 +36,6 @@ maintained in this repository and deployed separately to Cloudflare Pages:
 - `ai/` - Hasit AI chat, model pool, and API
 - `fitness/` - Fitness tracker (SPA + Worker API)
 - `quizify/` - Quizify (SPA + chat/fetch/book-summary API)
-- `validator/` - LLM API validator
 - `apps/blog/` - Static blog source/export and Pages config (not mounted in the Worker)
 - `portfolio/` - Main landing page
 

@@ -21,7 +21,7 @@ per-app table prefixes.
 │    trx2.hasit.in           → 308 to trx.hasit.in              │
 │    ai.hasit.in             → Hasit AI (SPA + Worker API)       │
 │    freellm.hasit.in        → 308 to ai.hasit.in               │
-│    validate-llm.hasit.in   → legacy API + redirect to AI     │
+│    validate-llm.hasit.in   → 308 to ai.hasit.in/validate      │
 │    interview.hasit.in      → Interview (SPA + Worker API)     │
 │    auth.hasit.in           → shared OAuth / JWT broker (API)  │
 ├──────────────────────────────────────────────────────────────┤
@@ -71,7 +71,6 @@ hasit.in/
 │   │   ├── ai/                  # Hasit AI API mount
 │   │   ├── fitness/             # Fitness tracker (SPA + Worker API)
 │   │   ├── quizify/             # Quizify (SPA + chat/fetch/book-summary API)
-│   │   ├── validator/           # LLM API validator (static shell + /api proxy)
 │   │   ├── interview/           # Interview auth, JD import, LLM tasks
 │   ├── lib/
 │   │   ├── auth/                # JWT, Google OAuth, sessions, auth broker routes
@@ -120,7 +119,7 @@ hasit.in/
 | `fitness.hasit.in` | Fitness | Fitness app mounted directly in the unified Worker |
 | `quiz.hasit.in` | Legacy quiz alias | Worker redirects with `308` to `quizify.hasit.in` |
 | `quizify.hasit.in` | Quizify | Worker (SPA in `public/_spa/quizify/` + `/api` routes) |
-| `validate-llm.hasit.in` | Legacy validator API | Worker (`/api` proxy; pages redirect to `ai.hasit.in/validate`) |
+| `validate-llm.hasit.in` | Legacy alias | Worker redirects with `308` to `ai.hasit.in/validate` |
 | `interview.hasit.in` | Interview | Worker (SPA in `public/_spa/interview/` + `/api` routes) |
 | `auth.hasit.in` | Auth broker | Worker, **API only** (no browsable UI) |
 | `blog.hasit.in` | Static blog | Separate Cloudflare Pages project built from `apps/blog` |

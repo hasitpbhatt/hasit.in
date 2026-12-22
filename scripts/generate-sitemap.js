@@ -17,7 +17,6 @@ const SUBDOMAINS = [
   { subdomain: 'ai', name: 'Hasit AI', paths: ['/', '/chat', '/models', '/providers', '/developers', '/earn'] },
   { subdomain: 'fitness', name: 'Fitness', paths: ['/'] },
   { subdomain: 'quizify', name: 'Quizify', paths: ['/'] },
-  { subdomain: 'validate-llm', name: 'LLM API Validator', paths: ['/'] },
   { subdomain: 'interview', name: 'Interview', paths: ['/'] },
 ];
 

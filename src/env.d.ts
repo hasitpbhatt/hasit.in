@@ -30,9 +30,6 @@ export interface Env {
   AI_APP_MODEL?: string;
   /** Per-app `fl_…` gateway tokens (wrangler secret put). Never sent to clients. */
   AI_KEY_INTERVIEW?: string;
-  /** Validator proxy: comma-separated host allowlist. Empty = any public host. */
-  ALLOWED_TARGETS?: string;
-  DEFAULT_TARGET?: string;
   /** Exa search key used by Quizify's book-summary fallback. */
   EXA_API_KEY?: string;
   ENCRYPTION_KEY: string;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { formatTRX } from '../src/lib/validator.ts';
+import { formatSatoshi, formatTRX } from '../src/lib/validator.ts';
 
 /**
  * FaucetPay amounts are integers at eight decimals, so a raw value is
@@ -23,6 +23,12 @@ test('the conversion is the FaucetPay 8-decimal scale, not TRX sun', () => {
   assert.equal(formatTRX(12_000), '0.00012 TRX');
   // The old /1e6 bug would have produced these instead.
   assert.notEqual(formatTRX(577_360_650), '577.36065 TRX');
+  // formatSatoshi is the legacy alias kept for existing callers.
+  assert.equal(formatSatoshi(577_360_650), formatTRX(577_360_650));
+});
+
+test('the formatter labels unavailable balances safely', () => {
+  assert.equal(formatTRX(Number.NaN), 'Unavailable');
 });
 
 test('the admin dashboard formats the faucet balance', () => {

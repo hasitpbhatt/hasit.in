@@ -126,6 +126,37 @@ test('parseOpenAiMessages: oversized text messages are rejected', () => {
   assert.equal(part.ok, false)
 })
 
+test('parseOpenAiMessages: the size error names the offending message, the size, and the limit', () => {
+  const result = parseOpenAiMessages([
+    { role: 'user', content: 'hi' },
+    { role: 'assistant', content: 'hello' },
+    { role: 'user', content: 'x'.repeat(MAX_MESSAGE_TEXT_CHARS + 1) },
+  ])
+  assert.equal(result.ok, false)
+  if (result.ok) return
+  assert.match(result.error, /^messages\[2\]\.content/)
+  assert.match(result.error, new RegExp((MAX_MESSAGE_TEXT_CHARS + 1).toLocaleString('en-US')))
+  assert.match(result.error, new RegExp(MAX_MESSAGE_TEXT_CHARS.toLocaleString('en-US')))
+})
+
+test('parseOpenAiMessages: empty assistant content is accepted as an empty turn', () => {
+  // OpenAI histories carry content: null (or []) on assistant turns with only
+  // tool calls. Rejecting them turned a valid conversation into a 400.
+  for (const empty of [null, undefined, []]) {
+    const messages = parse([
+      { role: 'user', content: 'hi' },
+      { role: 'assistant', content: empty },
+      { role: 'user', content: 'again' },
+    ])
+    assert.deepEqual(messages[1], { role: 'assistant', content: '' })
+  }
+})
+
+test('parseOpenAiMessages: null content is still rejected for user and system turns', () => {
+  assert.equal(parseOpenAiMessages([{ role: 'user', content: null }]).ok, false)
+  assert.equal(parseOpenAiMessages([{ role: 'system', content: null }]).ok, false)
+})
+
 test('image URLs: only public HTTPS and base64 image data are forwarded', () => {
   assert.equal(isAllowedImageUrl('https://example.com/meal.jpg'), true)
   assert.equal(isAllowedImageUrl('data:image/png;base64,AAAA'), true)

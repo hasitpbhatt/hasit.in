@@ -13,6 +13,36 @@ export async function forwardValidatorRequest(
   })
 }
 
+/**
+ * The exact exchange the validator performed, returned to the caller that
+ * supplied the endpoint and credential. Nothing here is logged or persisted:
+ * it exists so a failing check can be debugged from the UI instead of guessed
+ * at. The Authorization header and upstream body are shown as sent/received.
+ */
+export type DebugRequest = {
+  method: string
+  url: string
+  headers: Record<string, string>
+  body: string | null
+}
+
+export type DebugResponse = {
+  status: number
+  statusText: string
+  headers: Record<string, string>
+  body: string
+  truncated: boolean
+}
+
+export type ExchangeDebug = {
+  request: DebugRequest
+  response: DebugResponse | null
+  /** Where the request actually landed after any redirects. */
+  finalUrl?: string
+  /** Set when the request never produced a response (blocked, timeout, …). */
+  error?: { status: number | null; code: string; message: string }
+}
+
 export type ValidationResult = {
   ok: boolean
   latencyMs: number
@@ -25,6 +55,8 @@ export type ValidationResult = {
    * stripped, and length bounded. Absent on success.
    */
   upstreamError?: string
+  /** Raw request/response for debugging, bounded but not redacted. */
+  debug?: ExchangeDebug
 }
 
 export type ModelListResult = {
@@ -34,6 +66,30 @@ export type ModelListResult = {
   message: string
   /** Sanitized upstream error text, same rules as ValidationResult. */
   upstreamError?: string
+  /** Raw request/response for debugging, bounded but not redacted. */
+  debug?: ExchangeDebug
+}
+
+function headersRecord(headers: HeadersInit | undefined): Record<string, string> {
+  const out: Record<string, string> = {}
+  new Headers(headers).forEach((value, name) => {
+    out[name] = value
+  })
+  return out
+}
+
+function responseDebug(
+  response: Response,
+  body: string,
+  truncated: boolean,
+): DebugResponse {
+  return {
+    status: response.status,
+    statusText: response.statusText,
+    headers: headersRecord(response.headers),
+    body,
+    truncated,
+  }
 }
 
 /** Longest upstream error text echoed back to the caller. */
@@ -89,6 +145,8 @@ export function sanitizeUpstreamError(raw: string, secrets: readonly string[] = 
       .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
       .replace(/<[^>]*>/g, ' ');
   }
+  // Control characters are exactly what this strips; the range is intentional.
+  // eslint-disable-next-line no-control-regex
   text = text.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (text.length > MAX_UPSTREAM_ERROR_CHARS) {
     text = `${text.slice(0, MAX_UPSTREAM_ERROR_CHARS - 1)}…`;
@@ -131,24 +189,39 @@ export async function fetchOpenAiModels(input: {
 
   const basePath = endpoint.pathname.replace(/\/+$/, '')
   endpoint.pathname = `${basePath}/models`.startsWith('/') ? `${basePath}/models` : `/${basePath}/models`
+  const requestHeaders = {
+    Authorization: `Bearer ${input.apiKey}`,
+    Accept: 'application/json',
+  }
+  const debug: ExchangeDebug = {
+    request: { method: 'GET', url: endpoint.toString(), headers: headersRecord(requestHeaders), body: null },
+    response: null,
+  }
   const opened = await forwardValidatorRequest(endpoint.toString(), {
     method: 'GET',
     timeoutMs: 8_000,
     maxRedirects: 2,
     httpsOnly: true,
     allowedHosts: input.allowedHosts,
-    headers: {
-      Authorization: `Bearer ${input.apiKey}`,
-      Accept: 'application/json',
-    },
+    headers: requestHeaders,
   })
   if (!opened.ok) {
-    return { models: [], status: opened.status, category: opened.code, message: opened.message }
+    debug.error = { status: opened.status, code: opened.code, message: opened.message }
+    return { models: [], status: opened.status, category: opened.code, message: opened.message, debug }
   }
+  debug.finalUrl = opened.finalUrl
 
   const status = opened.response.status
   if (!opened.response.ok) {
     const errorBody = await readCapped(opened.response, MAX_UPSTREAM_ERROR_BYTES)
+    debug.response = responseDebug(
+      opened.response,
+      errorBody.ok ? errorBody.text : '',
+      errorBody.ok ? errorBody.truncated : false,
+    )
+    if (!errorBody.ok) {
+      debug.error = { status: errorBody.status, code: errorBody.code, message: errorBody.message }
+    }
     const upstreamError = errorBody.ok ? upstreamErrorFrom(errorBody.text, input.apiKey) : ''
     const category = status === 401 || status === 403 ? 'authentication_error' : status === 404 ? 'not_found' : 'upstream_error'
     return {
@@ -157,12 +230,18 @@ export async function fetchOpenAiModels(input: {
       category,
       message: status === 401 || status === 403 ? 'Authentication failed. Check the API key and endpoint permissions.' : status === 404 ? 'The models endpoint was not found.' : 'The provider could not return its model list.',
       ...(upstreamError ? { upstreamError } : {}),
+      debug,
     }
   }
 
   const body = await readCapped(opened.response, 256 * 1024)
-  if (!body.ok) return { models: [], status, category: body.code, message: body.message }
-  if (body.truncated) return { models: [], status, category: 'response_too_large', message: 'The model list exceeded the 256 KB limit.' }
+  if (!body.ok) {
+    debug.response = responseDebug(opened.response, '', false)
+    debug.error = { status: body.status, code: body.code, message: body.message }
+    return { models: [], status, category: body.code, message: body.message, debug }
+  }
+  debug.response = responseDebug(opened.response, body.text, body.truncated)
+  if (body.truncated) return { models: [], status, category: 'response_too_large', message: 'The model list exceeded the 256 KB limit.', debug }
 
   let parsed: unknown
   try {
@@ -175,6 +254,7 @@ export async function fetchOpenAiModels(input: {
       category: 'invalid_response',
       message: 'The endpoint did not return valid JSON.',
       ...(upstreamError ? { upstreamError } : {}),
+      debug,
     }
   }
   const data = parsed && typeof parsed === 'object' ? (parsed as { data?: unknown; models?: unknown }) : null
@@ -193,18 +273,21 @@ export async function fetchOpenAiModels(input: {
       category: 'empty_model_list',
       message: 'No model IDs were found. You can still enter a model name manually.',
       ...(upstreamError ? { upstreamError } : {}),
+      debug,
     }
   }
-  return { models, status, category: 'success', message: `Loaded ${models.length} models.` }
+  return { models, status, category: 'success', message: `Loaded ${models.length} models.`, debug }
 }
 
 /**
- * Perform one bounded OpenAI-compatible chat completion check. The result is
- * deliberately diagnostic only: on success, response content, headers,
- * endpoint, and the caller's credential are never returned or persisted. On
- * failure, the provider's own error message is returned as `upstreamError`
- * after redaction and truncation so the caller can see what actually went
- * wrong; the rest of the response still never leaves this function.
+ * Perform one bounded OpenAI-compatible chat completion check.
+ *
+ * The result carries a diagnostic summary plus `debug`: the exact request
+ * sent and the raw upstream response, bounded by the same byte caps as the
+ * parsing path. That exchange is returned only to the caller who supplied the
+ * endpoint and key, is never logged or persisted, and the route keeps
+ * `Cache-Control: no-store`. On failure, the provider's own error message is
+ * also extracted into `upstreamError`.
  */
 export async function validateOpenAiEndpoint(input: {
   endpoint: string
@@ -241,6 +324,26 @@ export async function validateOpenAiEndpoint(input: {
   endpoint.search = ''
   endpoint.hash = ''
 
+  const requestHeaders = {
+    Authorization: `Bearer ${input.apiKey}`,
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  }
+  const requestBody = JSON.stringify({
+    model: input.model,
+    messages: [{ role: 'user', content: input.prompt }],
+    max_tokens: 16,
+    stream: false,
+  })
+  const debug: ExchangeDebug = {
+    request: {
+      method: 'POST',
+      url: endpoint.toString(),
+      headers: headersRecord(requestHeaders),
+      body: requestBody,
+    },
+    response: null,
+  }
   const startedAt = Date.now()
   const opened = await forwardValidatorRequest(endpoint.toString(), {
     method: 'POST',
@@ -248,33 +351,35 @@ export async function validateOpenAiEndpoint(input: {
     maxRedirects: 2,
     httpsOnly: true,
     allowedHosts: input.allowedHosts,
-    headers: {
-      Authorization: `Bearer ${input.apiKey}`,
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
-    body: JSON.stringify({
-      model: input.model,
-      messages: [{ role: 'user', content: input.prompt }],
-      max_tokens: 16,
-      stream: false,
-    }),
+    headers: requestHeaders,
+    body: requestBody,
   })
   const latencyMs = Date.now() - startedAt
 
   if (!opened.ok) {
+    debug.error = { status: opened.status, code: opened.code, message: opened.message }
     return {
       ok: false,
       latencyMs,
       status: opened.status,
       category: opened.code,
       message: opened.message,
+      debug,
     }
   }
+  debug.finalUrl = opened.finalUrl
 
   const status = opened.response.status
   if (!opened.response.ok) {
     const errorBody = await readCapped(opened.response, MAX_UPSTREAM_ERROR_BYTES)
+    debug.response = responseDebug(
+      opened.response,
+      errorBody.ok ? errorBody.text : '',
+      errorBody.ok ? errorBody.truncated : false,
+    )
+    if (!errorBody.ok) {
+      debug.error = { status: errorBody.status, code: errorBody.code, message: errorBody.message }
+    }
     const upstreamError = errorBody.ok ? upstreamErrorFrom(errorBody.text, input.apiKey) : ''
     const failure = status === 401 || status === 403
       ? ['authentication_error', 'Authentication failed. Check the API key and endpoint permissions.']
@@ -292,15 +397,19 @@ export async function validateOpenAiEndpoint(input: {
       category: failure[0],
       message: failure[1],
       ...(upstreamError ? { upstreamError } : {}),
+      debug,
     }
   }
 
   const body = await readCapped(opened.response, 64 * 1024)
   if (!body.ok) {
-    return { ok: false, latencyMs, status, category: body.code, message: body.message }
+    debug.response = responseDebug(opened.response, '', false)
+    debug.error = { status: body.status, code: body.code, message: body.message }
+    return { ok: false, latencyMs, status, category: body.code, message: body.message, debug }
   }
+  debug.response = responseDebug(opened.response, body.text, body.truncated)
   if (body.truncated) {
-    return { ok: false, latencyMs, status, category: 'response_too_large', message: 'The endpoint response exceeded the 64 KB validation limit.' }
+    return { ok: false, latencyMs, status, category: 'response_too_large', message: 'The endpoint response exceeded the 64 KB validation limit.', debug }
   }
 
   let parsed: unknown
@@ -315,6 +424,7 @@ export async function validateOpenAiEndpoint(input: {
       category: 'invalid_response',
       message: 'The endpoint did not return valid JSON.',
       ...(upstreamError ? { upstreamError } : {}),
+      debug,
     }
   }
   const content = (parsed as { choices?: Array<{ message?: { content?: unknown } }> } | null)
@@ -328,8 +438,9 @@ export async function validateOpenAiEndpoint(input: {
       category: 'invalid_response',
       message: 'The response was JSON but did not match the expected chat-completion format.',
       ...(upstreamError ? { upstreamError } : {}),
+      debug,
     }
   }
 
-  return { ok: true, latencyMs, status, category: 'success', message: 'Connection, authentication, model, and response format checks passed.' }
+  return { ok: true, latencyMs, status, category: 'success', message: 'Connection, authentication, model, and response format checks passed.', debug }
 }

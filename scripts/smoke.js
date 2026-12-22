@@ -48,7 +48,6 @@ const HOST_APPS = {
   'fitness.hasit.in': 'fitness',
   'quiz.hasit.in': 'quizify',
   'quizify.hasit.in': 'quizify',
-  'validate-llm.hasit.in': 'validator',
   'interview.hasit.in': 'interview',
   'auth.hasit.in': 'auth',
 };
@@ -148,7 +147,6 @@ const SPA_APPS = [
   ['fitness.hasit.in', 'fitness'],
   ['quiz.hasit.in', 'quizify'],
   ['quizify.hasit.in', 'quizify'],
-  ['validate-llm.hasit.in', 'validator'],
   ['interview.hasit.in', 'interview'],
 ];
 
@@ -199,6 +197,15 @@ await check('legacy freellm.hasit.in stays available in local development', asyn
   const { response } = await request('/chat', 'freellm.hasit.in');
   assert(response.status === 200, `status ${response.status}`);
   assert(response.headers.get('x-hasit-app') === 'ai', 'wrong app header');
+});
+
+await check('validate-llm.hasit.in redirects to the AI Validate page', async () => {
+  const { response } = await request('/api/models?target=https://example.com', 'validate-llm.hasit.in');
+  assert(response.status === 308, `status ${response.status}`);
+  assert(
+    response.headers.get('location') === 'https://ai.hasit.in/validate?target=https://example.com',
+    `location ${response.headers.get('location')}`,
+  );
 });
 
 await check('legacy freellm development selector still routes to AI', async () => {

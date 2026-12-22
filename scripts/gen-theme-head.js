@@ -28,7 +28,6 @@ export const APP_SHELLS = [
   'apps/fitness/index.html',
   'apps/interview/index.html',
   'apps/quizify/index.html',
-  'apps/validator/index.html',
 ];
 
 /** Replace the marked block in `html`. Throws when the markers are missing. */

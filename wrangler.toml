@@ -81,11 +81,6 @@ PUBLIC_ORIGIN = "https://fitness.hasit.in"
 # is a config change, not a code change.
 AI_APP_MODEL = "deepseek-v4-1-flash"
 
-# Validator proxy: comma-separated host allowlist. Empty = any public host
-# (BYOK: the caller brings their own endpoint and token). Private space is
-# always blocked in src/lib/outbound.ts.
-ALLOWED_TARGETS = ""
-
 [[kv_namespaces]]
 binding = "fitness_sessions"
 id = "7c8d3674dcd64c1c8a9e2b136527b4eb"

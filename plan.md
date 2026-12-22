@@ -153,7 +153,7 @@ The Worker configuration includes:
 
 ### App Hosting
 
-The Worker serves the portfolio, TRX, Hasit AI, Fitness, Quizify, validator, Interview, and
+The Worker serves the portfolio, TRX, Hasit AI, Fitness, Quizify, Interview, and
 the auth broker directly. Airgap, Finance, and Games are retired and no longer bound to this
 Worker. The static blog source and Pages config are in `apps/blog/`; its Pages project is
 independent of the Worker deployment, and `blog.hasit.in` must not be included in Worker routes.
@@ -332,7 +332,7 @@ A deploy must never be able to mutate the D1 schema, so a normal push to `main` 
 | `blog.hasit.in` | Static blog served by the separate Cloudflare Pages project (`apps/blog`) |
 | `quiz.hasit.in` | 308 redirect to `quizify.hasit.in` |
 | `quizify.hasit.in` | Quizify SPA + Worker `/api` routes |
-| `validate-llm.hasit.in` | Legacy `/api` proxy; browser pages redirect to `ai.hasit.in/validate` |
+| `validate-llm.hasit.in` | 308 redirect to `ai.hasit.in/validate` |
 | `interview.hasit.in` | Interview SPA + Worker `/api` routes |
 | `auth.hasit.in/health` | `{ "status": "ok", "service": "auth" }` |
 

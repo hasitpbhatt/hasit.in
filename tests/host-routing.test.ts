@@ -6,8 +6,8 @@ import {
   isKnownSubdomain,
   legacyAiHostRedirect,
   legacyQuizHostRedirect,
-  legacyValidatorPageRedirect,
   legacyTrxHostRedirect,
+  legacyValidatorHostRedirect,
   resolveAppKey,
   resolveSpaAssetPaths,
 } from '../src/lib/host-routing.ts';
@@ -22,7 +22,6 @@ test('known subdomains map to their app', () => {
   assert.equal(resolveAppKey('fitness.hasit.in'), 'fitness');
   assert.equal(resolveAppKey('quiz.hasit.in'), 'quizify');
   assert.equal(resolveAppKey('quizify.hasit.in'), 'quizify');
-  assert.equal(resolveAppKey('validate-llm.hasit.in'), 'validator');
   assert.equal(resolveAppKey('interview.hasit.in'), 'interview');
   // Blog is served by the separate Pages project, not routed by this Worker.
   assert.equal(resolveAppKey('blog.hasit.in'), '');
@@ -78,23 +77,19 @@ test('quizify is served from its own staged shell', () => {
   assert.deepEqual(resolveSpaAssetPaths('quizify', '/assets/app.js'), ['/_spa/quizify/assets/app.js']);
 });
 
-test('validator hostname keeps API routing without a second SPA shell', () => {
-  assert.equal(resolveAppKey('validate-llm.hasit.in'), 'validator');
-  assert.equal(getSpaAssetRoot('validator'), null);
-  assert.deepEqual(resolveSpaAssetPaths('validator', '/'), []);
-});
-
-test('legacy validator pages move to the single public AI Validate page, preserving search', () => {
-  const url = new URL('https://validate-llm.hasit.in/?source=legacy');
+test('legacy validator host sends every request to the single Validate page', () => {
+  const api = new URL('https://validate-llm.hasit.in/api/models?target=https://example.com')
   assert.equal(
-    legacyValidatorPageRedirect(url, 'validate-llm.hasit.in', 'production'),
-    'https://ai.hasit.in/validate?source=legacy',
-  );
+    legacyValidatorHostRedirect(api, 'validate-llm.hasit.in'),
+    'https://ai.hasit.in/validate?target=https://example.com',
+  )
   assert.equal(
-    legacyValidatorPageRedirect(new URL('https://validate-llm.hasit.in/api/models?target=https://example.com'), 'validate-llm.hasit.in', 'production'),
-    null,
-  );
-  assert.equal(legacyValidatorPageRedirect(url, 'validate-llm.hasit.in', 'development'), null);
+    legacyValidatorHostRedirect(new URL('https://validate-llm.hasit.in/'), 'validate-llm.hasit.in'),
+    'https://ai.hasit.in/validate',
+  )
+  assert.equal(legacyValidatorHostRedirect(api, 'ai.hasit.in'), null)
+  // No app owns the hostname; the redirect above runs before routing.
+  assert.equal(resolveAppKey('validate-llm.hasit.in'), '')
 });
 
 test('legacy freellm host redirects to canonical AI host in production', () => {

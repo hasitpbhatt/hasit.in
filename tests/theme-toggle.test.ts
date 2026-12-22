@@ -48,14 +48,6 @@ test('every client toggle uses the shared class and data hook', () => {
   }
 });
 
-test('the validator document uses the same control', () => {
-  const html = readShell('apps/validator/index.html');
-  assert.match(html, /class="theme-toggle"/);
-  assert.match(html, /data-theme-toggle/);
-  assert.match(html, /icon-sun/);
-  assert.match(html, /icon-moon/);
-});
-
 test('every static shell loads the shared stylesheet before the app bundle', () => {
   // theme.css defines the tokens the app bundle consumes; loading it second
   // means the app's own stylesheet wins on every conflict.

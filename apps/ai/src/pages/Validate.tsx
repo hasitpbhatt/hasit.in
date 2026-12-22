@@ -1,6 +1,28 @@
 import { useState } from 'react'
 import { Button, Card, Input } from '../components/ui'
 
+type DebugRequest = {
+  method: string
+  url: string
+  headers: Record<string, string>
+  body: string | null
+}
+
+type DebugResponse = {
+  status: number
+  statusText: string
+  headers: Record<string, string>
+  body: string
+  truncated: boolean
+}
+
+type ExchangeDebug = {
+  request: DebugRequest
+  response: DebugResponse | null
+  finalUrl?: string
+  error?: { status: number | null; code: string; message: string }
+}
+
 type ValidationResult = {
   ok: boolean
   latencyMs: number
@@ -8,29 +30,153 @@ type ValidationResult = {
   category: string
   message: string
   upstreamError?: string
+  debug?: ExchangeDebug
 }
 
-function RawDebug({ data, label }: { data: unknown; label: string }) {
-  const text = JSON.stringify(data, null, 2)
+type ModelListResult = {
+  models: string[]
+  status: number | null
+  category: string
+  message: string
+  upstreamError?: string
+  debug?: ExchangeDebug
+}
+
+type JsonResult = { ok: boolean; body: unknown; debug: ExchangeDebug }
+
+/** POST JSON and keep the exact request/response, even when the body is not JSON. */
+async function postJson(path: string, payload: unknown): Promise<JsonResult> {
+  const requestBody = JSON.stringify(payload)
+  const debug: ExchangeDebug = {
+    request: {
+      method: 'POST',
+      url: path,
+      headers: { 'Content-Type': 'application/json' },
+      body: requestBody,
+    },
+    response: null,
+  }
+  try {
+    const response = await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'omit',
+      cache: 'no-store',
+      body: requestBody,
+    })
+    const raw = await response.text()
+    const responseHeaders: Record<string, string> = {}
+    response.headers.forEach((value, name) => {
+      responseHeaders[name] = value
+    })
+    debug.response = {
+      status: response.status,
+      statusText: response.statusText,
+      headers: responseHeaders,
+      body: raw,
+      truncated: false,
+    }
+    let body: unknown = null
+    try {
+      body = JSON.parse(raw)
+    } catch {
+      // Keep the raw text in the debug panel; the caller reports the failure.
+    }
+    return { ok: response.ok, body, debug }
+  } catch (cause) {
+    debug.error = {
+      status: null,
+      code: 'network_error',
+      message: cause instanceof Error ? cause.message : 'The request failed.',
+    }
+    return { ok: false, body: null, debug }
+  }
+}
+
+function CopyButton({ text }: { text: string }) {
   return (
-    <details className="group">
-      <summary className="flex items-center gap-2 cursor-pointer list-none text-xs text-muted select-none">
+    <Button
+      variant="secondary"
+      size="sm"
+      onClick={() => {
+        void navigator.clipboard.writeText(text).catch(() => {})
+      }}
+      aria-label="Copy"
+    >
+      Copy
+    </Button>
+  )
+}
+
+function HeaderList({ headers }: { headers: Record<string, string> }) {
+  const entries = Object.entries(headers)
+  if (entries.length === 0) return <p className="mt-1 text-xs text-muted">No headers.</p>
+  return (
+    <dl className="mt-1 grid gap-1 text-xs sm:grid-cols-[max-content_1fr]">
+      {entries.map(([name, value]) => (
+        <div key={name} className="contents">
+          <dt className="font-mono text-muted">{name}</dt>
+          <dd className="break-all font-mono">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+function RawBlock({ title, text }: { title: string; text: string }) {
+  return (
+    <div className="mt-2">
+      <div className="flex items-center gap-2">
+        <p className="text-xs font-medium uppercase tracking-wide text-muted">{title}</p>
+        <span className="text-xs text-muted opacity-60">({text.length} chars)</span>
+        <span className="ml-auto" />
+        <CopyButton text={text} />
+      </div>
+      <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-surface-2 p-3 font-mono text-xs text-content select-all">{text}</pre>
+    </div>
+  )
+}
+
+function ExchangePanel({ debug, label, defaultOpen = false }: { debug: ExchangeDebug; label: string; defaultOpen?: boolean }) {
+  return (
+    <details className="group" open={defaultOpen || undefined}>
+      <summary className="flex cursor-pointer list-none items-center gap-2 text-xs text-muted select-none">
         <span>{label}</span>
-        <span className="ml-auto text-xs text-muted opacity-60">({text.length} chars)</span>
+        <span className="ml-auto text-xs text-muted opacity-60">
+          {debug.response ? `${debug.request.method} ${debug.response.status}` : debug.error?.code ?? 'no response'}
+        </span>
       </summary>
-      <div className="relative mt-2">
-        <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-surface-2 p-3 font-mono text-xs text-content select-all">{text}</pre>
-        <Button
-          variant="secondary"
-          size="sm"
-          className="absolute top-2 right-2"
-          onClick={() => {
-            void navigator.clipboard.writeText(text).catch(() => {})
-          }}
-          aria-label="Copy raw response"
-        >
-          Copy
-        </Button>
+      <div className="mt-3 flex flex-col gap-4 rounded-lg border border-line p-3">
+        <section>
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted">Request</p>
+          <p className="mt-1 break-all font-mono text-xs">{debug.request.method} {debug.request.url}</p>
+          <HeaderList headers={debug.request.headers} />
+          {debug.request.body !== null && <RawBlock title="Body" text={debug.request.body} />}
+        </section>
+        <section>
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted">Response</p>
+          {debug.response ? (
+            <>
+              <p className="mt-1 font-mono text-xs">{debug.response.status} {debug.response.statusText}</p>
+              {debug.finalUrl && debug.finalUrl !== debug.request.url && (
+                <p className="mt-1 break-all font-mono text-xs text-muted">final URL: {debug.finalUrl}</p>
+              )}
+              <HeaderList headers={debug.response.headers} />
+              <RawBlock
+                title={debug.response.truncated ? 'Body (truncated)' : 'Body'}
+                text={debug.response.body || '(empty)'}
+              />
+            </>
+          ) : (
+            <p className="mt-1 text-xs text-loss">No response was received.</p>
+          )}
+          {debug.error && (
+            <p className="mt-1 text-xs text-loss">
+              {debug.error.code}
+              {debug.error.status !== null ? ` (HTTP ${debug.error.status})` : ''}: {debug.error.message}
+            </p>
+          )}
+        </section>
       </div>
     </details>
   )
@@ -45,30 +191,28 @@ export default function Validate() {
   const [models, setModels] = useState<string[]>([])
   const [fetchingModels, setFetchingModels] = useState(false)
   const [modelMessage, setModelMessage] = useState('')
-  const [modelUpstreamError, setModelUpstreamError] = useState('')
+  const [modelResult, setModelResult] = useState<ModelListResult | null>(null)
+  const [modelExchange, setModelExchange] = useState<ExchangeDebug | null>(null)
   const [prompt, setPrompt] = useState(DEFAULT_PROMPT)
   const [result, setResult] = useState<ValidationResult | null>(null)
+  const [exchange, setExchange] = useState<ExchangeDebug | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
   async function fetchModels() {
     setFetchingModels(true)
     setModelMessage('')
-    setModelUpstreamError('')
+    setModelResult(null)
+    setModelExchange(null)
     try {
-      const response = await fetch('/api/validate/models', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'omit',
-        cache: 'no-store',
-        body: JSON.stringify({ endpoint, apiKey }),
-      })
-      const body = await response.json() as { models?: unknown; message?: unknown; upstreamError?: unknown }
-      if (!response.ok) throw new Error(typeof body.message === 'string' ? body.message : 'Could not fetch models.')
-      const fetched = Array.isArray(body.models) ? body.models.filter((item): item is string => typeof item === 'string') : []
+      const { ok, body, debug } = await postJson('/api/validate/models', { endpoint, apiKey })
+      setModelExchange(debug)
+      const parsed = (body ?? {}) as Partial<ModelListResult>
+      if (!ok) throw new Error(typeof parsed.message === 'string' ? parsed.message : 'Could not fetch models.')
+      if (body && typeof body === 'object' && 'debug' in body) setModelResult(body as ModelListResult)
+      const fetched = Array.isArray(parsed.models) ? parsed.models.filter((item): item is string => typeof item === 'string') : []
       setModels(fetched)
-      setModelUpstreamError(typeof body.upstreamError === 'string' ? body.upstreamError : '')
-      setModelMessage(typeof body.message === 'string' ? body.message : fetched.length ? `Loaded ${fetched.length} models.` : 'No models found. You can enter a model name manually.')
+      setModelMessage(typeof parsed.message === 'string' ? parsed.message : fetched.length ? `Loaded ${fetched.length} models.` : 'No models found. You can enter a model name manually.')
       if (fetched.length) setModel((current) => current && fetched.includes(current) ? current : fetched[0])
     } catch (cause) {
       setModels([])
@@ -83,18 +227,16 @@ export default function Validate() {
     setBusy(true)
     setError('')
     setResult(null)
+    setExchange(null)
     try {
-      const response = await fetch('/api/validate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'omit',
-        cache: 'no-store',
-        body: JSON.stringify({ endpoint, apiKey, model, prompt }),
-      })
-      const body = await response.json().catch(() => null) as ValidationResult | { message?: string } | null
-      if (!body || typeof body !== 'object') throw new Error('The validation service returned an invalid response.')
-      if ('message' in body && typeof body.message === 'string' && !('category' in body)) {
-        throw new Error(body.message)
+      const { ok, body, debug } = await postJson('/api/validate', { endpoint, apiKey, model, prompt })
+      setExchange(debug)
+      if (!body || typeof body !== 'object') {
+        throw new Error(ok ? 'The validation service returned an invalid response.' : 'Validation could not be completed.')
+      }
+      const parsed = body as Partial<ValidationResult>
+      if (!ok || (typeof parsed.message === 'string' && !('category' in parsed))) {
+        throw new Error(typeof parsed.message === 'string' ? parsed.message : `Validation failed (HTTP ${debug.response?.status}).`)
       }
       setResult(body as ValidationResult)
     } catch (cause) {
@@ -142,11 +284,11 @@ export default function Validate() {
             <Button type="button" variant="secondary" onClick={() => void fetchModels()} disabled={fetchingModels || busy || !apiKey || !endpoint.trim()}>{fetchingModels ? 'Fetching models…' : 'Fetch models'}</Button>
             {modelMessage && <p className="text-xs text-muted" role="status">{modelMessage}</p>}
           </div>
-          {modelUpstreamError && (
-            <div>
-              <p className="text-xs font-medium uppercase tracking-wide text-muted">Upstream error</p>
-              <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-surface-2 p-3 font-mono text-xs text-content">{modelUpstreamError}</pre>
-            </div>
+          {modelResult?.debug && (
+            <ExchangePanel debug={modelResult.debug} label="Models upstream request / response" defaultOpen={modelResult.models.length === 0} />
+          )}
+          {!modelResult?.debug && modelExchange && (
+            <ExchangePanel debug={modelExchange} label="Models API request / response" defaultOpen />
           )}
           <p className="text-xs leading-relaxed text-muted">
           <strong>Before you continue:</strong> Fetch models sends your temporary key through Hasit to the endpoint above. Test connection sends the key and test prompt the same way. Hasit does not retain the key; the field is cleared after a test attempt (model discovery does not clear it). Only enter a key for an endpoint you trust.
@@ -154,10 +296,17 @@ export default function Validate() {
           {error && <p className="text-sm text-loss" role="alert">{error}</p>}
           <div className="flex flex-wrap items-center gap-3">
             <Button type="submit" disabled={busy || apiKey.length === 0}>{busy ? 'Checking…' : 'Test connection'}</Button>
-            <button type="button" className="btn-secondary" onClick={() => { setResult(null); setError(''); setApiKey('') }}>Clear result</button>
+            <button type="button" className="btn-secondary" onClick={() => { setResult(null); setExchange(null); setError(''); setApiKey('') }}>Clear result</button>
           </div>
         </form>
       </Card>
+
+      {!result && exchange && (
+        <Card className="p-4 sm:p-6" aria-live="polite">
+          <h2 className="text-lg font-semibold">Validate API request failed</h2>
+          <ExchangePanel debug={exchange} label="API request / response" defaultOpen />
+        </Card>
+      )}
 
       {result && (
         <Card className="p-4 sm:p-6" aria-live="polite">
@@ -179,7 +328,17 @@ export default function Validate() {
               <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-surface-2 p-3 font-mono text-xs text-content">{result.upstreamError}</pre>
             </div>
           )}
-          <RawDebug data={result} label="Raw validation result" />
+          {result.debug && (
+            <div className="mt-4">
+              <ExchangePanel debug={result.debug} label="Upstream request / response" defaultOpen={!result.ok} />
+            </div>
+          )}
+          <details className="mt-4 group">
+            <summary className="flex cursor-pointer list-none items-center gap-2 text-xs text-muted select-none">
+              <span>Raw validation result (JSON)</span>
+            </summary>
+            <RawBlock title="JSON" text={JSON.stringify(result, null, 2)} />
+          </details>
         </Card>
       )}
     </div>

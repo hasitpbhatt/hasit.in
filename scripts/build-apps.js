@@ -152,11 +152,10 @@ async function buildApps() {
   await buildFitness();
   await buildQuizify();
   await buildInterview();
-  // The legacy validator hostname keeps its API adapter, but browser visits
-  // redirect to ai.hasit.in/validate. Do not publish a second validator UI.
-  await rm(path.join(outputRoot, 'validator'), { recursive: true, force: true });
-  // Remove the old AI asset tree when rebuilding an existing checkout.
+  // Remove trees left by renamed or retired apps so stale bundles are never
+  // uploaded with the next deploy.
   await rm(path.join(outputRoot, 'freellm'), { recursive: true, force: true });
+  await rm(path.join(outputRoot, 'validator'), { recursive: true, force: true });
 
   // Generate sitemap.xml
   const sitemap = generateSitemap();

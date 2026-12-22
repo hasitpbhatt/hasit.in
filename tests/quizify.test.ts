@@ -26,7 +26,6 @@ function env(overrides: Partial<Env> = {}): Env {
       get: () => limiterStub,
     },
     ENVIRONMENT: 'test',
-    ALLOWED_TARGETS: '',
     AI_KEY_QUIZIFY: 'fl_test',
     JWT_PRIVATE_KEY: privatePem,
     ...overrides,
