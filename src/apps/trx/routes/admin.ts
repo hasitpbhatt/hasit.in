@@ -333,7 +333,7 @@ function renderAdminDashboard(data: AdminDashboardData): string {
       <div class="col-md-3"><div class="card stat-card"><div class="stat-value">${escapeHtml(data.totalClaims.toLocaleString())}</div><div class="stat-label">Total Claims</div></div></div>
       <div class="col-md-3"><div class="card stat-card"><div class="stat-value">${escapeHtml(data.totalUsers.toLocaleString())}</div><div class="stat-label">Unique Users</div></div></div>
       <div class="col-md-3"><div class="card stat-card"><div class="stat-value">${escapeHtml(formatTRX(data.totalPaid))}</div><div class="stat-label">Total Paid</div></div></div>
-      <div class="col-md-3"><div class="card stat-card"><div class="stat-value">${escapeHtml(data.balance)}</div><div class="stat-label">Faucet Balance</div></div></div>
+      <div class="col-md-3"><div class="card stat-card"><div class="stat-value">${escapeHtml(data.balance === 'N/A' ? 'Unavailable' : formatTRX(Number(data.balance)))}</div><div class="stat-label">Faucet Balance</div></div></div>
     </div>
 
     <div class="card">

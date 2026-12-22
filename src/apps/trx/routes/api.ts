@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 
 import { trx, toSettingsMap } from '../../../lib/db/trx-queries';
-import { parseRewards } from '../../../lib/validator';
+import { parseRewards, formatTRX } from '../../../lib/validator';
 import { getClientIP } from '../../../lib/validator';
 import type { Env } from '../../../env';
 
@@ -24,6 +24,12 @@ apiRoutes.get('/stats', async (c) => {
     totalClaims: (totalClaims?.count as number) || 0,
     totalUsers: (totalUsers?.count as number) || 0,
     totalPaid: (totalPaid?.total as number) || 0,
+    // Human-readable companions to the raw FaucetPay integer fields above.
+    // FaucetPay amounts are integers at 8 decimals, so `totalPaid` and
+    // `balance` are 100,000,000ths of a coin — a UI that prints them raw shows
+    // 577 TRX for a 5.77 TRX balance. Prefer these when displaying.
+    totalPaidTrx: formatTRX((totalPaid?.total as number) || 0),
+    balanceTrx: formatTRX(Number(balance?.value ?? 0)),
     balance: balance?.value || 'N/A',
   });
 });
@@ -64,7 +70,10 @@ apiRoutes.get('/claims/:address', async (c) => {
     address,
     claims: claims.results.map((row) => ({
       time: row.time,
+      // Raw FaucetPay units, plus the display string so a consumer never has
+      // to guess the scale (see formatTRX).
       reward: row.reward,
+      rewardTrx: formatTRX(Number(row.reward ?? 0)),
     })),
   });
 });
@@ -150,7 +159,11 @@ apiRoutes.get('/config', async (c) => {
 // GET /api/balance - Get faucet balance
 apiRoutes.get('/balance', async (c) => {
   const balance = await trx.claimlog.getBalance(c.env.DB);
+  const units = Number(balance?.value ?? 0);
   return c.json({
+    // Raw FaucetPay units (8-decimal integer). Kept for existing consumers.
     balance: balance?.value || '0',
+    // The same amount in TRX, ready to display.
+    balanceTrx: formatTRX(units),
   });
 });
