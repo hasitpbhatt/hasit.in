@@ -49,7 +49,10 @@ test('all first-party sites permit AdSense embeds without cross-origin isolation
     const response = await app.request(`https://${host}/`);
     const csp = response.headers.get('Content-Security-Policy') ?? '';
 
-    assert.match(csp, /script-src[^;]*https:\/\/pagead2\.googlesyndication\.com/, host);
+    // pagead2.googlesyndication.com is covered by the wildcard; the exact
+    // host is deliberately not listed separately to stay under the
+    // _headers 2000-character limit.
+    assert.match(csp, /script-src[^;]*https:\/\/\*\.googlesyndication\.com/, host);
     assert.match(csp, /frame-src[^;]*https:\/\/\*\.googlesyndication\.com/, host);
     assert.match(csp, /frame-src[^;]*https:\/\/\*\.doubleclick\.net/, host);
     assert.equal(response.headers.get('Cross-Origin-Embedder-Policy'), null, host);

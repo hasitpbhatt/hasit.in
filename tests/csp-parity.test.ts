@@ -59,6 +59,21 @@ test('_headers is byte-identical to the generator output', async () => {
   );
 });
 
+test('_headers lines stay under Cloudflare\'s 2000-character limit', () => {
+  // Cloudflare rejects an `_headers` line longer than 2000 characters with
+  // `Invalid _headers configuration: Line exceeds limit of 2000 characters`
+  // at deploy time — not at build time, so `wrangler deploy --dry-run` passes
+  // and the failure only surfaces on push. This guard caught a 2345-character
+  // CSP line that had already failed a production deploy.
+  for (const [index, line] of headers.split(/\r?\n/).entries()) {
+    if (!/^\s/.test(line) || !line.trim()) continue;
+    assert.ok(
+      line.length <= 2000,
+      `_headers line ${index + 1} is ${line.length} characters; trim CSP hosts`,
+    );
+  }
+});
+
 test('CSP never widens a directive to a bare wildcard', () => {
   const map = cspMap(buildCsp());
   for (const directive of ['img-src', 'connect-src', 'script-src', 'frame-src', 'style-src']) {

@@ -38,10 +38,11 @@ export const CSP_DIRECTIVES: ReadonlyArray<readonly [string, readonly string[]]>
       // AdSense serving + the CMP it injects. Without fundingchoicesmessages
       // Google cannot record consent, so EEA/UK traffic gets no personalized
       // ads and the rest of the world loses the consent signal too.
-      'https://pagead2.googlesyndication.com',
+      // The googlesyndication/doubleclick wildcards cover pagead2 and
+      // googleads.g; do not re-add those hosts, they only spend the header's
+      // 2000-character budget (Cloudflare rejects a longer _headers line).
       'https://*.googlesyndication.com',
       'https://*.doubleclick.net',
-      'https://googleads.g.doubleclick.net',
       'https://fundingchoicesmessages.google.com',
       // AdSense's traffic-quality (SODAR) script, served from a numbered host.
       'https://*.adtrafficquality.google',
@@ -74,17 +75,12 @@ export const CSP_DIRECTIVES: ReadonlyArray<readonly [string, readonly string[]]>
       "'self'",
       'data:',
       'blob:',
+      // `https:` already allows every HTTPS image host (avatars, CMS
+      // thumbnails, ad pixels), so listing those hosts again would only spend
+      // the header's 2000-character budget. Keep s2.coinmarketcap.com as the
+      // one reviewable anchor for the TRX price widget's images.
       'https:',
-      'https://raw.githubusercontent.com',
-      'https://cdnjs.cloudflare.com',
       'https://s2.coinmarketcap.com',
-      'https://files.coinmarketcap.com',
-      'https://www.google-analytics.com',
-      'https://pagead2.googlesyndication.com',
-      'https://*.googlesyndication.com',
-      'https://*.doubleclick.net',
-      'https://tpc.googlesyndication.com',
-      'https://*.googleusercontent.com',
     ],
   ],
   [
@@ -98,8 +94,7 @@ export const CSP_DIRECTIVES: ReadonlyArray<readonly [string, readonly string[]]>
       'https://3rdparty-apis.coinmarketcap.com',
       'https://widgets.coinmarketcap.com',
       'https://raw.githubusercontent.com',
-      'https://www.googleapis.com',
-      'https://oauth2.googleapis.com',
+      // *.googleapis.com covers www.googleapis.com and oauth2.googleapis.com.
       'https://accounts.google.com',
       'https://*.googleapis.com',
       'wss://*.googleapis.com',
@@ -112,13 +107,11 @@ export const CSP_DIRECTIVES: ReadonlyArray<readonly [string, readonly string[]]>
       // AdSense fill, click, and traffic-quality (SODAR) verification. The
       // adtrafficquality domain is new enough that many policies miss it; when
       // it is blocked AdSense marks the inventory unverifiable and stops
-      // serving on it.
-      'https://pagead2.googlesyndication.com',
+      // serving on it. The wildcard covers ep1/ep2, so no exact host is needed.
       'https://*.googlesyndication.com',
       'https://*.doubleclick.net',
       'https://*.adtrafficquality.google',
       'https://fundingchoicesmessages.google.com',
-      'https://ep1.adtrafficquality.google',
     ],
   ],
   [
@@ -129,7 +122,6 @@ export const CSP_DIRECTIVES: ReadonlyArray<readonly [string, readonly string[]]>
       'https://www.google.com',
       'https://accounts.google.com',
       'https://www.youtube.com',
-      'https://tpc.googlesyndication.com',
       'https://*.googlesyndication.com',
       'https://*.doubleclick.net',
       // SODAR renders its verification inside an iframe on a numbered host.
