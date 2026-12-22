@@ -81,24 +81,35 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
-    // Cooldown countdown timer logic integration (if timer exists on page)
-    const countdownEl = document.querySelector('.trx-countdown');
-    if (countdownEl) {
-        let secondsLeft = parseInt(countdownEl.getAttribute('data-seconds') || '0', 10);
-        if (secondsLeft > 0) {
-            const interval = setInterval(() => {
-                secondsLeft--;
-                if (secondsLeft <= 0) {
-                    clearInterval(interval);
-                    location.reload();
-                } else {
-                    const mins = Math.floor(secondsLeft / 60);
-                    const secs = secondsLeft % 60;
-                    countdownEl.textContent = `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-                }
-            }, 1000);
-        }
+    // Cooldown / streak countdowns. Several can be on one page (the cooldown
+    // clock and the streak deadline), and cooldowns are often hours long, so
+    // render HH:MM:SS instead of letting minutes grow past 60.
+    function formatCountdown(total) {
+        const safe = Math.max(0, Math.floor(total));
+        const hours = Math.floor(safe / 3600);
+        const mins = Math.floor((safe % 3600) / 60);
+        const secs = safe % 60;
+        return [hours, mins, secs].map(n => String(n).padStart(2, '0')).join(':');
     }
+
+    document.querySelectorAll('.trx-countdown').forEach(countdownEl => {
+        let secondsLeft = parseInt(countdownEl.getAttribute('data-seconds') || '0', 10);
+        if (!(secondsLeft > 0)) return;
+        // Only the cooldown clock reloads on expiry; a streak deadline timer must
+        // not, or it would wipe a half-filled claim form at UTC midnight.
+        const reloadOnExpiry = countdownEl.getAttribute('data-reload') === 'true';
+        countdownEl.textContent = formatCountdown(secondsLeft);
+        const interval = setInterval(() => {
+            secondsLeft--;
+            if (secondsLeft <= 0) {
+                clearInterval(interval);
+                countdownEl.textContent = formatCountdown(0);
+                if (reloadOnExpiry) location.reload();
+            } else {
+                countdownEl.textContent = formatCountdown(secondsLeft);
+            }
+        }, 1000);
+    });
 
     // Dropdown menu for nav
     const dropdownTrigger = document.querySelector('.nav-dropdown-trigger');

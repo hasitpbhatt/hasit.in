@@ -34,6 +34,26 @@ export const trx = {
     countLast24h: (db: D1Database, address: string, ip: string) =>
       db.prepare('SELECT COUNT(*) as count FROM trx_claimlog WHERE (address = ? OR ip = ?) AND time > ?')
         .bind(address, ip, Date.now() / 1000 - 86400).first(),
+    /**
+     * Public activity counters for the page's social-proof strip.
+     *
+     * Scoped to a 24h window so it never scans the whole ledger: both counts
+     * only touch rows inside the range. `trx_claimlog.time` is indexed.
+     */
+    activity24h: (db: D1Database, sinceSeconds: number) =>
+      db.prepare(`
+        SELECT
+          COUNT(*) as claims24h,
+          COUNT(DISTINCT address) as users24h
+        FROM trx_claimlog
+        WHERE address != '' AND time > ?
+      `).bind(sinceSeconds).first(),
+    /** Lifetime totals — only used when the 24h window has no claims. */
+    totals: (db: D1Database) =>
+      db.prepare(`
+        SELECT COUNT(*) as totalClaims, COUNT(DISTINCT address) as totalUsers
+        FROM trx_claimlog WHERE address != ''
+      `).first(),
     getBalance: (db: D1Database) =>
       db.prepare('SELECT value FROM trx_settings WHERE name = \'balance\'').first(),
     setBalance: (db: D1Database, balance: string) =>

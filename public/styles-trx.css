@@ -152,7 +152,75 @@ a:hover, a:focus { color: var(--accent-hover); }
 .payout-tiers .frame.box { background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 4px; padding: 8px 16px; font-size: 0.9375rem; }
 
 .claims-left { color: var(--text-secondary); margin-top: 8px; }
-.streak-info { color: var(--warning); margin-top: 8px; font-size: 0.95rem; }
+
+/* Live activity strip — real ledger counts only */
+.activity-strip {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+    gap: 8px; margin: 0 auto 16px; padding: 8px 16px;
+    border: 1px solid var(--border); border-radius: 999px;
+    background: var(--bg-glass); color: var(--text-secondary);
+    font-size: 0.875rem; width: fit-content; max-width: 100%;
+}
+.activity-stat strong { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.activity-window { color: var(--text-tertiary); }
+.activity-sep { color: var(--text-tertiary); }
+.activity-dot {
+    width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%;
+    background: var(--success); box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 60%, transparent);
+    animation: activity-pulse 2.4s ease-out infinite;
+}
+@keyframes activity-pulse {
+    0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 55%, transparent); }
+    70%, 100% { box-shadow: 0 0 0 7px transparent; }
+}
+
+/* 7-day streak ladder */
+.streak-ladder {
+    margin: 20px 0 8px; padding: 16px;
+    border: 1px solid var(--border); border-radius: var(--radius-ui);
+    background: var(--bg-elevated); box-shadow: var(--shadow-sm);
+}
+.streak-ladder-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.streak-ladder-title { margin: 0; font-size: 1.05rem; font-weight: 650; color: var(--text-primary); }
+.streak-ladder-cap { color: var(--warning); font-size: .85rem; font-weight: 600; white-space: nowrap; }
+.streak-steps { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin: 0; padding: 0; list-style: none; }
+.streak-step {
+    display: grid; gap: 2px; justify-items: center; padding: 8px 2px;
+    border: 1px solid var(--border); border-radius: var(--radius-ui);
+    background: var(--bg-subtle); color: var(--text-tertiary);
+    font-size: .78rem; text-align: center;
+}
+.streak-day { font-weight: 600; }
+.streak-bonus { font-variant-numeric: tabular-nums; font-size: .72rem; }
+.streak-step.is-claimed { border-color: var(--success); background: var(--success-subtle); color: var(--success); }
+.streak-step.is-today { border-color: var(--accent); background: var(--accent-subtle); color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent); }
+.streak-status { margin: 12px 0 0; color: var(--text-secondary); font-size: .9rem; text-align: center; }
+.streak-status strong { color: var(--text-primary); }
+.streak-countdown { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--warning); font-weight: 600; }
+
+/* Cooldown page */
+.cooldown {
+    margin: 24px 0; padding: 28px 20px; text-align: center;
+    border: 1px solid var(--border); border-radius: var(--radius);
+    background: var(--bg-elevated); box-shadow: var(--shadow-sm);
+}
+.cooldown-kicker { margin: 0; color: var(--text-tertiary); font-size: .8rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.cooldown-clock {
+    margin: 8px 0 12px; font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+    font-size: clamp(2rem, 9vw, 3rem); font-weight: 700; color: var(--accent); line-height: 1.1;
+}
+.cooldown-title { margin: 0 0 8px; font-size: 1.3rem; font-weight: 650; color: var(--text-primary); }
+.cooldown-note { margin: 4px 0; color: var(--text-secondary); }
+.cooldown-note strong { color: var(--text-primary); }
+.cooldown-note-muted { color: var(--text-tertiary); font-size: .85rem; }
+
+@media (max-width: 560px) {
+    .streak-steps { grid-template-columns: repeat(4, 1fr); }
+    .streak-ladder-head { flex-direction: column; gap: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .activity-dot { animation: none; }
+}
 
 /* Form */
 .claim-section { margin: 24px 0; padding: 24px; border: 1px solid var(--border); border-radius: var(--radius-ui); background: var(--bg-elevated); box-shadow: var(--shadow-sm); }

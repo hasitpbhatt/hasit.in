@@ -36,10 +36,11 @@ afterEach(() => {
 })
 
 for (const { amount, expected } of [
-  { amount: 1_000, expected: '0.001000 TRX (1,000 sun)' },
-  { amount: 2_000_000, expected: '2 TRX' },
+  { amount: 12_000, expected: '0.00012 TRX' },
+  { amount: 580_576_839, expected: '5.80576839 TRX' },
+  { amount: 200_000_000, expected: '2 TRX' },
 ]) {
-  test(`formats ${amount} sun as ${expected}`, () => {
+  test(`formats ${amount} FaucetPay units as ${expected}`, () => {
     assert.equal(formatTRX(amount), expected)
     assert.equal(formatSatoshi(amount), expected)
   })

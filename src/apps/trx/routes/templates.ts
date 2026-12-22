@@ -13,9 +13,18 @@ import { renderCmcWidget, renderFaucetFooterLinks } from '../../../lib/cmc-widge
 import { renderAppSwitcher } from '../../../lib/app-nav.ts';
 import { THEME_HEAD, THEME_RUNTIME, renderThemeToggle } from '../../../lib/theme.ts';
 import { formatTRX } from '../../../lib/validator.ts';
+import type { StreakLadder } from '../../../lib/streak.ts';
+
+export interface FaucetActivity {
+  claims24h: number;
+  users24h: number;
+  totalClaims: number;
+  totalUsers: number;
+}
 
 export interface ClaimPageData {
   page: 'eligible' | 'paid' | 'visit_later' | 'disabled';
+  /** Remaining cooldown in whole seconds (not minutes). */
   timer: number;
   rewards: string;
   claimsLeft: number | null;
@@ -32,8 +41,8 @@ export interface ClaimPageData {
   trxHost: string;
   enabled: boolean;
   disallowEmail: boolean;
-  streak: number;
-  streakMultiplier: number;
+  ladder: StreakLadder;
+  activity: FaucetActivity;
   site: SiteConfig;
   flash: ClaimFlash | null;
 }
@@ -156,11 +165,94 @@ function renderFlash(data: ClaimPageData): string {
   </script>`;
 }
 
+function renderActivity(activity: FaucetActivity): string {
+  // Only claim what the ledger actually supports. With little history the strip
+  // shows totals instead of a misleading "0 claims in 24h".
+  const items: string[] = [];
+  if (activity.claims24h > 0) {
+    items.push(`<span class="activity-stat"><strong>${activity.claims24h.toLocaleString('en-US')}</strong> claims</span>`);
+  }
+  if (activity.users24h > 0) {
+    items.push(`<span class="activity-stat"><strong>${activity.users24h.toLocaleString('en-US')}</strong> ${activity.users24h === 1 ? 'address' : 'addresses'} paid</span>`);
+  }
+  if (!items.length && activity.totalClaims > 0) {
+    items.push(`<span class="activity-stat"><strong>${activity.totalClaims.toLocaleString('en-US')}</strong> claims paid so far</span>`);
+  }
+  if (!items.length) return '';
+
+  // The window label is stated once for the whole strip, not repeated per stat.
+  const window = items.length && (activity.claims24h > 0 || activity.users24h > 0)
+    ? '<span class="activity-window">in the last 24h</span>'
+    : '';
+
+  return `<div class="activity-strip" role="status">
+    <span class="activity-dot" aria-hidden="true"></span>
+    ${items.join('<span class="activity-sep" aria-hidden="true">·</span>')}
+    ${window}
+  </div>`;
+}
+
+/**
+ * The 7-day bonus ladder. The bonus already existed but was only ever mentioned
+ * *after* a claim, so nobody could see what returning tomorrow was worth. This
+ * renders the whole ladder up front and marks where the visitor stands.
+ */
+function renderStreakLadder(ladder: StreakLadder): string {
+  const steps = ladder.days.map((step) => {
+    const classes = ['streak-step', `is-${step.state}`];
+    const label = step.state === 'today'
+      ? `Day ${step.day}, +${step.bonusPct}% bonus, claim now`
+      : step.state === 'claimed'
+        ? `Day ${step.day}, +${step.bonusPct}% bonus, claimed`
+        : `Day ${step.day}, +${step.bonusPct}% bonus`;
+    return `<li class="${classes.join(' ')}" aria-label="${escapeHtml(label)}">
+      <span class="streak-day">D${step.day}</span>
+      <span class="streak-bonus">${step.bonusPct > 0 ? `+${step.bonusPct}%` : '—'}</span>
+    </li>`;
+  }).join('');
+
+  const countdown = ladder.atRisk && ladder.secondsToKeepStreak !== null
+    ? `<span class="streak-countdown trx-countdown" data-seconds="${ladder.secondsToKeepStreak}">${formatCountdown(ladder.secondsToKeepStreak)}</span>`
+    : '';
+  let statusLine: string;
+  if (ladder.claimedToday) {
+    statusLine = ladder.nextBonusPct > 0
+      ? `Claimed today. Come back tomorrow for <strong>+${ladder.nextBonusPct}%</strong> on every claim.`
+      : 'Claimed today. Come back tomorrow to start building your bonus.';
+  } else if (ladder.atRisk) {
+    // The deadline is the whole point of this state, so it leads the sentence.
+    statusLine = `Your ${ladder.claimedDays}-day streak ends in ${countdown} — claim before midnight UTC for day ${ladder.todayStreak} and <strong>+${ladder.nextBonusPct}%</strong>.`;
+  } else if (ladder.todayStreak > 1) {
+    statusLine = `Claim now to reach day ${ladder.todayStreak} and lock in <strong>+${ladder.nextBonusPct}%</strong>.`;
+  } else {
+    statusLine = `Claim today, then daily, to build up to <strong>+${ladder.maxBonusPct}%</strong> on every claim.`;
+  }
+
+  return `<section class="streak-ladder" aria-labelledby="streak-title">
+    <div class="streak-ladder-head">
+      <h2 id="streak-title" class="streak-ladder-title">🔥 Daily streak bonus</h2>
+      <span class="streak-ladder-cap">up to +${ladder.maxBonusPct}%</span>
+    </div>
+    <ol class="streak-steps">${steps}</ol>
+    <p class="streak-status">${statusLine}</p>
+  </section>`;
+}
+
+function formatCountdown(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const hours = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  return [hours, mins, secs].map((part) => String(part).padStart(2, '0')).join(':');
+}
+
 function renderHeader(data: ClaimPageData): string {
   return `<div class="container">
   <h1 class="trx-title text-center"><a class="brand-lockup" href="https://hasit.in" aria-label="Hasit home"><img src="/brand/mark.svg" alt="" width="28" height="28"><span class="brand-name">Hasit</span><span class="brand-sep" aria-hidden="true">/</span><span class="brand-app">TRX Faucet</span></a></h1>
   <p class="trx-short">Claim free TRX on our TRON faucet! Instant FaucetPay payouts, no fees.</p>
   <p class="text-center text-muted disclaimer">I run this page just for fun, not a paid/unpaid promotion.</p>
+
+  ${renderActivity(data.activity)}
 
   <div class="row">
     <div class="col-md-6">
@@ -190,8 +282,9 @@ function renderHeader(data: ClaimPageData): string {
     <p class="claim-reveal-note">Percentages are the chance of selecting each configured tier. The amount within a range varies, and a streak bonus may increase the final amount.</p>
   </details>
 
-  <p class="text-center claims-left"><strong>${data.claimsLeft === null ? '—' : data.claimsLeft >= 0 ? data.claimsLeft : '∞'}</strong> ${data.claimsLeft === null ? 'daily claims left after entering your address.' : 'daily claims left.'}</p>
-  ${data.streak > 1 ? `<p class="text-center streak-info">🔥 ${data.streak}-day streak — <strong>+${Math.round((data.streakMultiplier - 1) * 100)}%</strong> bonus on every claim</p>` : ''}`;
+  ${data.page === 'visit_later' ? '' : renderStreakLadder(data.ladder)}
+
+  <p class="text-center claims-left"><strong>${data.claimsLeft === null ? '—' : data.claimsLeft >= 0 ? data.claimsLeft : '∞'}</strong> ${data.claimsLeft === null ? 'daily claims left after entering your address.' : 'daily claims left.'}</p>`;
 }
 
 function renderClaimForm(data: ClaimPageData): string {
@@ -235,7 +328,24 @@ function renderClaimForm(data: ClaimPageData): string {
 }
 
 function renderVisitLaterPageContent(data: ClaimPageData): string {
-  return `<p class="alert alert-info text-center">You have to wait ${escapeHtml(data.timer)} minutes before claiming again.</p>`;
+  // A bare "wait N minutes" is a dead end. Show the countdown, what waiting is
+  // worth, and the recent payouts so the visit still ends on the reward.
+  const seconds = Math.max(0, Math.round(data.timer));
+  // The ladder below already states the streak position, so this line covers
+  // what the countdown itself means instead of repeating it.
+  const waitNote = data.claimsLeft !== null && data.claimsLeft > 0
+    ? `You still have <strong>${data.claimsLeft}</strong> ${data.claimsLeft === 1 ? 'claim' : 'claims'} left in the next 24 hours.`
+    : 'Your next claim is already banked — the timer only limits how often you can claim.';
+
+  return `<section class="cooldown" aria-labelledby="cooldown-title">
+    <p class="cooldown-kicker">Next claim unlocks in</p>
+    <p class="cooldown-clock trx-countdown" id="cooldown-clock" data-seconds="${seconds}" data-reload="true" role="timer" aria-live="off">${formatCountdown(seconds)}</p>
+    <h2 id="cooldown-title" class="cooldown-title">Come back for your next TRX</h2>
+    <p class="cooldown-note">${waitNote}</p>
+    <p class="cooldown-note cooldown-note-muted">This page refreshes on its own when the timer ends.</p>
+  </section>
+  ${renderStreakLadder(data.ladder)}
+  ${renderRecentPayouts(data.recentPayouts)}`;
 }
 
 function renderDisabledPageContent(): string {

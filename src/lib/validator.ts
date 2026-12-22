@@ -94,16 +94,23 @@ export function sanitizeInput(input: string, maxLength = 255): string {
     .replace(/[<>"'&]/g, '');
 }
 
-// Format TRX amounts
-export function formatTRX(satoshi: number): string {
-  if (!Number.isFinite(satoshi)) return 'Unavailable';
-  const trx = satoshi / 1_000_000;
-  if (trx >= 1) return `${trx.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')} TRX`;
-  return `${trx.toFixed(6)} TRX (${satoshi.toLocaleString('en-US')} sun)`;
+/**
+ * FaucetPay reports and accepts integer amounts at eight decimal places for
+ * every coin: 1 coin = 100,000,000 units. That is not TRX's native on-chain
+ * precision (1 TRX = 1,000,000 sun), so dividing by 1e6 inflates every figure
+ * 100x — a 5.8 TRX faucet balance renders as 580 TRX.
+ */
+export const FAUCETPAY_UNITS_PER_COIN = 100_000_000;
+
+/** Format a FaucetPay integer amount (units) as TRX. */
+export function formatTRX(units: number): string {
+  if (!Number.isFinite(units)) return 'Unavailable';
+  const trx = units / FAUCETPAY_UNITS_PER_COIN;
+  return `${trx.toFixed(8).replace(/0+$/, '').replace(/\.$/, '')} TRX`;
 }
 
-export function formatSatoshi(satoshi: number): string {
-  return formatTRX(satoshi);
+export function formatSatoshi(units: number): string {
+  return formatTRX(units);
 }
 
 // Parse reward ranges
@@ -185,8 +192,9 @@ export function formatRewardsDisplay(ranges: RewardRange[]): string {
   return ranges.map(r => {
     const pct = ((r.weight / totalWeight) * 100).toFixed(2);
     if (r.min === r.max) {
-      return `${formatSatoshi(r.min)} (${pct}%)`;
+      return `${formatTRX(r.min)} (${pct}%)`;
     }
-    return `${formatSatoshi(r.min)}-${formatSatoshi(r.max)} (${pct}%)`;
+    // Share one TRX suffix across the range instead of repeating it twice.
+    return `${formatTRX(r.min).replace(/ TRX$/, '')}–${formatTRX(r.max)} (${pct}%)`;
   }).join(', ');
 }

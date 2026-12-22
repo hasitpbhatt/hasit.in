@@ -72,7 +72,7 @@ function isMocked(env: Env): boolean {
 export const faucetpay = {
   async getBalance(env: Env): Promise<FaucetPayBalance | null> {
     if (isMocked(env)) {
-      return { balance: '1000000000', balance_bitcoin: '1000', currency: 'TRX' };
+      return { balance: '1000000000', balance_bitcoin: '10', currency: 'TRX' };
     }
     try {
       const result = await fpPost(env, '/balance', { currency: 'TRX' });
@@ -95,12 +95,13 @@ export const faucetpay = {
 
   /**
    * Send coins to a FaucetPay user / address.
-   * `amountSatoshi` is in the coin's smallest unit (sun for TRX).
+   * `amountUnits` is an integer in FaucetPay's unit scale: 100,000,000 units
+   * per coin for every currency (not TRX's native 1,000,000 sun).
    */
   async sendCoins(
     env: Env,
     to: string,
-    amountSatoshi: number,
+    amountUnits: number,
     ip: string
   ): Promise<FaucetPaySendResult> {
     if (isMocked(env)) {
@@ -109,7 +110,7 @@ export const faucetpay = {
     try {
       const result = await fpPost(env, '/send', {
         to,
-        amount: String(amountSatoshi),
+        amount: String(amountUnits),
         currency: 'TRX',
         ip_address: ip,
       });
