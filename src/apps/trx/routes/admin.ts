@@ -15,8 +15,8 @@ import {
 import { setNewPass, verifyPass, safeEqual } from '../../../lib/auth/db';
 import { escapeHtml } from '../../../lib/html';
 import { THEME_HEAD, THEME_RUNTIME, renderThemeToggle } from '../../../lib/theme';
-import { strictRateLimitMiddleware } from '../../../middleware/rate-limit';
-import { formatTRX } from '../../../lib/validator';
+
+import { formatTRX, FAUCETPAY_UNITS_PER_COIN } from '../../../lib/validator';
 import { TRX_ADMIN_ROBOTS_TAG } from '../../../lib/trx-seo';
 import type { Env } from '../../../env';
 
@@ -72,7 +72,7 @@ adminRoutes.get('/login', (c) => {
   return c.html(renderAdminLogin());
 });
 
-adminRoutes.post('/login', strictRateLimitMiddleware('admin', 5, 60_000), async (c) => {
+adminRoutes.post('/login', async (c) => {
   const formData = await c.req.formData();
   const password = (formData.get('password') as string) || '';
 
@@ -207,7 +207,7 @@ adminRoutes.post('/send', async (c) => {
     });
   }
 
-  const result = await faucetpay.sendCoins(c.env, address, Math.floor(amount * 1_000_000), '127.0.0.1');
+  const result = await faucetpay.sendCoins(c.env, address, Math.floor(amount * FAUCETPAY_UNITS_PER_COIN), '127.0.0.1');
 
   return c.body(null, 302, {
     Location: '/admin',

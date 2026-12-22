@@ -38,7 +38,7 @@ export interface ClaimResultReceipt {
  * CSRF token that the POST must echo back.
  *
  * Note: the memory game is client side by design and proves nothing to the
- * server. The bot gates are Turnstile, the rate limit and the claim limits.
+ * server. The bot gates are Turnstile and the claim limits.
  */
 export async function createClaimSession(env: Env, address: string): Promise<ClaimSession> {
   const csrf = crypto.randomUUID();

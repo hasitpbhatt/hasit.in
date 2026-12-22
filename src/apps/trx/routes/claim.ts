@@ -24,15 +24,14 @@ import {
   readFlashCookie,
   validateCSRF,
 } from '../../../middleware/session';
-import { rateLimitMiddleware, strictRateLimitMiddleware } from '../../../middleware/rate-limit';
 import { strictSecurityMiddleware } from '../../../middleware/security';
 import { getSiteConfig } from '../../../lib/site-config';
 import type { Env } from '../../../env';
-import { computeStreak } from '../../../lib/streak';
+import { computeStreak, streakLadder } from '../../../lib/streak';
 import { resolveTrxHost } from '../../../lib/trx-host';
 import { trxClaimRobotsTag } from '../../../lib/trx-seo';
 import { getLegacyPageRedirect } from '../../../lib/trx-author-pages';
-import { maximumCooldownMinutes, remainingCooldownMinutes } from '../../../lib/trx-cooldown';
+import { maximumCooldownSeconds, remainingCooldownSeconds } from '../../../lib/trx-cooldown';
 import { renderClaimPage, type PayoutRow } from './templates';
 
 export const claimRoutes = new Hono<{ Bindings: Env }>();
@@ -41,8 +40,6 @@ claimRoutes.use('*', cors({
   origin: ['https://trx.hasit.in', 'https://trx2.hasit.in'],
   credentials: true,
 }));
-
-claimRoutes.use('*', rateLimitMiddleware('trx'));
 
 // GET / - Main claim page
 claimRoutes.get('/', async (c) => {
@@ -79,7 +76,7 @@ claimRoutes.get('/', async (c) => {
   const addressEligible = !address || !disallowEmail || !address.includes('@');
   const timeLeftIp = await checkTimeLeft(c.env.DB, 'ip', ip, timer);
   const timeLeftAddr = address ? await checkTimeLeft(c.env.DB, 'address', address, timer) : 0;
-  const timeLeft = maximumCooldownMinutes(timeLeftIp, timeLeftAddr);
+  const timeLeft = maximumCooldownSeconds(timeLeftIp, timeLeftAddr);
   const eligible = timeLeftIp === 0 && timeLeftAddr === 0 && addressEligible;
 
   // The limit is address-aware. Before the visitor enters an address, do not
@@ -114,7 +111,24 @@ claimRoutes.get('/', async (c) => {
   }
 
   const streakRow = address ? await trx.streaks.get(c.env.DB, address) : null;
-  const streak = computeStreak(streakRow);
+  const ladder = streakLadder(streakRow);
+
+  // Public activity counters. These are real ledger numbers, not invented
+  // "X people are claiming now" copy — the page should never overstate traffic.
+  // The 24h query is windowed (indexed); the lifetime scan only runs as a
+  // fallback when there were no claims in the window, so a quiet page still
+  // shows something honest instead of nothing.
+  const since = Math.floor(Date.now() / 1000) - 86400;
+  const windowRow = await trx.claimlog.activity24h(c.env.DB, since);
+  const claims24h = Number(windowRow?.claims24h ?? 0);
+  const users24h = Number(windowRow?.users24h ?? 0);
+  const totalsRow = claims24h > 0 ? null : await trx.claimlog.totals(c.env.DB);
+  const activity = {
+    claims24h,
+    users24h,
+    totalClaims: Number(totalsRow?.totalClaims ?? 0),
+    totalUsers: Number(totalsRow?.totalUsers ?? 0),
+  };
 
   const flash = await readFlashCookie(c.env, c.req.header('Cookie') ?? null);
 
@@ -136,8 +150,8 @@ claimRoutes.get('/', async (c) => {
     trxHost,
     enabled,
     disallowEmail,
-    streak: streak.streak,
-    streakMultiplier: streak.multiplier,
+    ladder,
+    activity,
     site: getSiteConfig(c.env),
     flash,
   });
@@ -164,10 +178,9 @@ claimRoutes.get('/', async (c) => {
 // POST / - Process claim
 //
 // The memory game is client side and proves nothing to the server. The gates
-// that matter are Turnstile, the rate limit and the claim limits below.
+// that matter are Turnstile and the claim limits below.
 claimRoutes.post(
   '/',
-  strictRateLimitMiddleware('trx', 3, 60_000), // 3 claims per minute max
   strictSecurityMiddleware(),
   async (c) => {
     const formData = await c.req.formData();
@@ -347,5 +360,5 @@ async function checkTimeLeft(
   if (!row) return 0;
 
   const lastUsed = Number((row as Record<string, unknown>).last_used ?? 0);
-  return remainingCooldownMinutes(lastUsed, timerMinutes);
+  return remainingCooldownSeconds(lastUsed, timerMinutes);
 }

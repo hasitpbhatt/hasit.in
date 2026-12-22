@@ -4,7 +4,6 @@ import { cors } from 'hono/cors';
 import { trx, toSettingsMap } from '../../../lib/db/trx-queries';
 import { parseRewards } from '../../../lib/validator';
 import { getClientIP } from '../../../lib/validator';
-import { rateLimitMiddleware } from '../../../middleware/rate-limit';
 import type { Env } from '../../../env';
 
 export const apiRoutes = new Hono<{ Bindings: Env }>();
@@ -13,8 +12,6 @@ apiRoutes.use('*', cors({
   origin: ['https://trx.hasit.in', 'https://trx2.hasit.in'],
   credentials: true,
 }));
-
-apiRoutes.use('*', rateLimitMiddleware('trx'));
 
 // GET /api/stats - Get faucet stats
 apiRoutes.get('/stats', async (c) => {

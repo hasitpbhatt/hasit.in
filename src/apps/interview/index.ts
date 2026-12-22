@@ -26,9 +26,7 @@ import {
 type AppEnv = { Bindings: Env };
 
 const RATE_WINDOW_MS = 60_000;
-const LOGIN_PER_MINUTE = 10;
 const LLM_PER_MINUTE = 30;
-const FETCH_PER_MINUTE = 20;
 const MAX_BODY_BYTES = 128 * 1024;
 const LLM_TIMEOUT_MS = 45_000;
 
@@ -80,10 +78,6 @@ function declaredTooLarge(c: { req: { header(name: string): string | undefined }
   return Number.isFinite(declared) && declared > MAX_BODY_BYTES;
 }
 
-async function allow(c: { env: Env; req: { raw: Request } }, bucket: string, limit: number) {
-  return limitRequest(c.env, `rl:interview:${bucket}:${getClientIP(c.req.raw)}`, limit, RATE_WINDOW_MS);
-}
-
 app.get('/health', (c) => c.json({ status: 'ok', app: 'interview' }));
 
 app.post('/api/auth/logout', (c) =>
@@ -98,13 +92,6 @@ app.post('/api/auth/logout', (c) =>
  * the token/credit budget on every model call.
  */
 app.post('/api/auth/google', async (c) => {
-  const limit = await allow(c, 'login', LOGIN_PER_MINUTE);
-  if (!limit.allowed) {
-    return json({ ok: false, error: 'Too many attempts. Try again shortly.' }, 429, {
-      'Retry-After': String(limit.retryAfter),
-    });
-  }
-
   const header = c.req.header('authorization') ?? '';
   if (!header.startsWith('Bearer ')) return error('Google sign-in required.', 401);
 
@@ -148,12 +135,6 @@ app.post('/api/jd/fetch', async (c) => {
   const session = await getInterviewSession(c.req.raw, c.env);
   if (!session) return error('Unauthorized — please sign in.', 401);
 
-  const limit = await allow(c, 'jd', FETCH_PER_MINUTE);
-  if (!limit.allowed) {
-    return json({ ok: false, error: 'Rate limited — try again in a minute.' }, 429, {
-      'Retry-After': String(limit.retryAfter),
-    });
-  }
   if (declaredTooLarge(c)) return error('Request body too large.', 413);
 
   const body = (await c.req.json().catch(() => null)) as { url?: unknown } | null;
@@ -348,7 +329,13 @@ app.post('/api/llm', async (c) => {
   const session = await getInterviewSession(c.req.raw, c.env);
   if (!session) return error('Unauthorized — please sign in.', 401);
 
-  const limit = await allow(c, 'llm', LLM_PER_MINUTE);
+  // Only the model call is throttled: it spends shared AI credits.
+  const limit = await limitRequest(
+    c.env,
+    `rl:interview:llm:${getClientIP(c.req.raw)}`,
+    LLM_PER_MINUTE,
+    RATE_WINDOW_MS,
+  );
   if (!limit.allowed) {
     return json({ ok: false, error: 'Rate limited — try again in a minute.' }, 429, {
       'Retry-After': String(limit.retryAfter),

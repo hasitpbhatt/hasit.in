@@ -13,8 +13,8 @@ import { getClientIP } from '../../lib/validator.ts';
  *
  * The browser app is entirely static. These three routes are the only
  * server-side surface: one model call, one page fetch, one book-summary
- * lookup. All three are rate limited per client IP and all three go through
- * the same shared outbound/AI code as every other app.
+ * lookup. Only the model call is rate limited (it spends AI credits); the
+ * page fetches rely on the outbound SSRF guard and host allowlist.
  *
  * The model call deliberately ignores the `model` the browser sends and uses
  * the pool alias pinned in `AI_APP_MODEL`. Keeping the client's provider config
@@ -24,7 +24,6 @@ import { getClientIP } from '../../lib/validator.ts';
 type AppEnv = { Bindings: Env };
 
 const CHAT_PER_MINUTE = 60;
-const FETCH_PER_MINUTE = 30;
 const RATE_WINDOW_MS = 60_000;
 const FETCH_TIMEOUT_MS = 8_000;
 const FETCH_MAX_BYTES = 2 * 1024 * 1024;
@@ -61,10 +60,6 @@ function aiError(reply: { status: number; message: string; retryAfter?: number }
   );
 }
 
-async function allow(c: { env: Env; req: { raw: Request } }, bucket: string, limit: number) {
-  return limitRequest(c.env, `rl:quizify:${bucket}:${getClientIP(c.req.raw)}`, limit, RATE_WINDOW_MS);
-}
-
 function parseMessages(raw: unknown): AiMessage[] | null {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_MESSAGES) return null;
   const messages: AiMessage[] = [];
@@ -87,7 +82,13 @@ app.post('/api/chat', authMiddleware<Env>('quizify'), async (c) => {
   const learner = c.get('user');
   if (!learner?.sub || !learner.email) return jsonError('A learner access token is required.', 401);
   const learnerToken = c.req.header('Authorization')!.slice('Bearer '.length);
-  const limit = await allow(c, 'chat', CHAT_PER_MINUTE);
+  // Only the model call is throttled: it spends shared AI credits.
+  const limit = await limitRequest(
+    c.env,
+    `rl:quizify:chat:${getClientIP(c.req.raw)}`,
+    CHAT_PER_MINUTE,
+    RATE_WINDOW_MS,
+  );
   if (!limit.allowed) {
     return jsonError('Rate limit exceeded. Try again shortly.', 429, {
       'Retry-After': String(limit.retryAfter),
@@ -170,13 +171,6 @@ app.post('/api/chat', authMiddleware<Env>('quizify'), async (c) => {
 });
 
 app.get('/api/fetch', async (c) => {
-  const limit = await allow(c, 'fetch', FETCH_PER_MINUTE);
-  if (!limit.allowed) {
-    return jsonError('Rate limit exceeded. Try again shortly.', 429, {
-      'Retry-After': String(limit.retryAfter),
-    });
-  }
-
   const target = c.req.query('url');
   if (!target) return jsonError('Missing url query param', 400);
 
@@ -233,13 +227,6 @@ async function searchExa(env: Env, title: string, author: string | null): Promis
 }
 
 app.get('/api/book-summary', async (c) => {
-  const limit = await allow(c, 'book', FETCH_PER_MINUTE);
-  if (!limit.allowed) {
-    return jsonError('Rate limit exceeded. Try again shortly.', 429, {
-      'Retry-After': String(limit.retryAfter),
-    });
-  }
-
   const title = c.req.query('title')?.trim();
   const author = c.req.query('author')?.trim() || null;
   if (!title) return jsonError('Missing title parameter', 400);

@@ -57,6 +57,37 @@ test('all first-party sites permit AdSense embeds without cross-origin isolation
   }
 });
 
+test('CSP permits the hosts AdSense and GA4 call after their loaders run', async () => {
+  // Regression: the policy allowed the AdSense loader and the ad frame hosts,
+  // but not the domains those scripts then call, so every slot resolved
+  // "unfilled" and GA4 recorded zero pageviews (a Chromium run showed
+  // connect-src violations on ep1.adtrafficquality.google and
+  // region1.google-analytics.com, and a script-src violation on the CMP).
+  const app = new Hono<{ Bindings: Env }>();
+  app.use('*', securityHeadersMiddleware());
+  app.get('/', (c) => c.text('ok'));
+
+  const response = await app.request('https://trx.hasit.in/');
+  const csp = response.headers.get('Content-Security-Policy') ?? '';
+
+  // AdSense fill + traffic-quality verification.
+  assert.match(csp, /connect-src[^;]*https:\/\/\*\.googlesyndication\.com/);
+  assert.match(csp, /connect-src[^;]*https:\/\/\*\.doubleclick\.net/);
+  assert.match(csp, /connect-src[^;]*https:\/\/\*\.adtrafficquality\.google/);
+  assert.match(csp, /script-src[^;]*https:\/\/fundingchoicesmessages\.google\.com/);
+
+  // GA4 sends beacons to the regional collector, never the apex host.
+  assert.match(csp, /connect-src[^;]*https:\/\/\*\.google-analytics\.com/);
+
+  // The faucet page loads Bootstrap from jsDelivr.
+  assert.match(csp, /style-src[^;]*https:\/\/cdn\.jsdelivr\.net/);
+
+  // Still a named-host policy: no bare wildcard, no bare https:.
+  const connect = (csp.match(/connect-src ([^;]*)/)?.[1] ?? '').split(/\s+/);
+  assert.ok(!connect.includes('*'), 'connect-src must name hosts, not *');
+  assert.ok(!connect.includes('https:'), 'connect-src must not allow bare https:');
+});
+
 test('CSP permits the CoinMarketCap TRX price widget', async () => {
   const app = new Hono<{ Bindings: Env }>();
   app.use('*', securityHeadersMiddleware());

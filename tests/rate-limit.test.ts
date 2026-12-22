@@ -1,12 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Context } from 'hono';
 
-import { rateLimitMiddleware } from '../src/middleware/rate-limit.ts';
+import { limitRequest } from '../src/lib/rate-limit.ts';
 import { FixedWindowLimiter, RateLimiter } from '../src/lib/rate-limiter.ts';
 import type { Env } from '../src/env.ts';
 
-type MiddlewareContext = Parameters<ReturnType<typeof rateLimitMiddleware>>[0];
+/**
+ * Rate limiting is reserved for LLM API calls: the shared AI gateway, the
+ * validator, Quizify chat and Interview /api/llm. Page and asset traffic is
+ * never throttled — when `run_worker_first` sent every static file through the
+ * claim limiter, one page load exhausted the 10/min budget and later assets
+ * came back 429. This test pins the limiter itself; the per-route limits live
+ * in their app tests.
+ */
 
 /** Minimal fake of the RATE_LIMITER namespace, delegating to a real RateLimiter DO. */
 class FakeRateLimiterNamespace {
@@ -24,22 +30,6 @@ class FakeRateLimiterNamespace {
       },
     };
   }
-}
-
-function contextFor(): MiddlewareContext {
-  const c = {
-    env: { RATE_LIMITER: new FakeRateLimiterNamespace() } as unknown as Env,
-    req: {
-      raw: new Request('https://trx.hasit.in/', {
-        headers: { 'CF-Connecting-IP': '198.51.100.7' },
-      }),
-    },
-    header() {},
-    json(body: unknown, status: number, headers?: Record<string, string>) {
-      return new Response(JSON.stringify(body), { status, headers });
-    },
-  };
-  return c as unknown as Context<{ Bindings: Env }>;
 }
 
 // --- Pure limiter (deterministic clock) ---
@@ -80,25 +70,21 @@ test('the limiter keeps separate windows per key', () => {
   assert.equal(limiter.consume('b', 1, 60).allowed, true);
 });
 
-// --- Middleware -> DO path ---
+// --- limitRequest -> DO path ---
 
-test('the middleware rejects requests over the limit and stops them reaching the app', async () => {
-  const middleware = rateLimitMiddleware('trx'); // 10 requests per minute
-  const ctx = contextFor();
-  let passed = 0;
-  const next = async () => {
-    passed += 1;
-  };
+test('limitRequest consumes through the DO and reports the remaining budget', async () => {
+  const env = { RATE_LIMITER: new FakeRateLimiterNamespace() } as unknown as Env;
 
-  for (let i = 0; i < 10; i += 1) await middleware(ctx, next);
-  assert.equal(passed, 10, 'first ten requests must pass');
+  const first = await limitRequest(env, 'rl:test:llm:198.51.100.7', 2, 60_000);
+  assert.equal(first.allowed, true);
+  assert.equal(first.remaining, 1);
 
-  const rejected = await middleware(ctx, next);
-  assert.equal(rejected?.status, 429, 'eleventh request in the window must be rejected');
-  assert.equal(passed, 10, 'rejected requests must not reach the app');
+  const second = await limitRequest(env, 'rl:test:llm:198.51.100.7', 2, 60_000);
+  assert.equal(second.allowed, true);
 
-  const retryAfter = Number(rejected?.headers.get('Retry-After'));
-  assert.ok(retryAfter >= 1 && retryAfter <= 60, `Retry-After ${retryAfter} out of range`);
+  const third = await limitRequest(env, 'rl:test:llm:198.51.100.7', 2, 60_000);
+  assert.equal(third.allowed, false);
+  assert.ok(third.retryAfter >= 1 && third.retryAfter <= 60);
 });
 
 test('the DO rejects invalid input and unsupported methods', async () => {

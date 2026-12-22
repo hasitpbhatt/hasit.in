@@ -10,6 +10,12 @@
  *
  * Adding a host is a deliberate act: it widens what an injected script could
  * reach on every subdomain at once. Add it here, regenerate, and explain why.
+ *
+ * Ad-serving hosts are grouped with their reason. A policy that permits the
+ * AdSense loader but not the hosts the loader then calls produces the worst
+ * outcome available: the script runs, the slots reserve space, and every
+ * fill/verification request is blocked, so the page shows "unfilled" forever
+ * while still costing the layout. AdSense has no mode that pays without these.
  */
 
 /** Directives in the order browsers see them. `default-src` must stay first. */
@@ -29,9 +35,19 @@ export const CSP_DIRECTIVES: ReadonlyArray<readonly [string, readonly string[]]>
       'https://fonts.gstatic.com',
       'https://ajax.googleapis.com',
       'https://files.coinmarketcap.com',
+      // AdSense serving + the CMP it injects. Without fundingchoicesmessages
+      // Google cannot record consent, so EEA/UK traffic gets no personalized
+      // ads and the rest of the world loses the consent signal too.
       'https://pagead2.googlesyndication.com',
       'https://*.googlesyndication.com',
       'https://*.doubleclick.net',
+      'https://googleads.g.doubleclick.net',
+      'https://fundingchoicesmessages.google.com',
+      // AdSense's traffic-quality (SODAR) script, served from a numbered host.
+      'https://*.adtrafficquality.google',
+      // Cloudflare Web Analytics: injected by the edge on every Worker
+      // response, so leaving it out only breaks our own RUM data.
+      'https://static.cloudflareinsights.com',
       'https://www.googletagmanager.com',
       'https://www.google-analytics.com',
       'https://apis.google.com',
@@ -45,10 +61,13 @@ export const CSP_DIRECTIVES: ReadonlyArray<readonly [string, readonly string[]]>
       "'unsafe-inline'",
       'https://cdn.tailwindcss.com',
       'https://cdnjs.cloudflare.com',
+      // The faucet page loads Bootstrap 3 from jsDelivr; without this the
+      // col-md-* and panel classes render unstyled on a live page.
+      'https://cdn.jsdelivr.net',
       'https://fonts.googleapis.com',
     ],
   ],
-  ['font-src', ["'self'", 'https://fonts.gstatic.com', 'https://cdnjs.cloudflare.com', 'data:']],
+  ['font-src', ["'self'", 'https://fonts.gstatic.com', 'https://cdnjs.cloudflare.com', 'https://cdn.jsdelivr.net', 'data:']],
   [
     'img-src',
     [
@@ -84,6 +103,22 @@ export const CSP_DIRECTIVES: ReadonlyArray<readonly [string, readonly string[]]>
       'https://accounts.google.com',
       'https://*.googleapis.com',
       'wss://*.googleapis.com',
+      // GA4 sends beacons to the regional collector, never to
+      // www.google-analytics.com, so this host is mandatory for any pageview
+      // to be recorded at all.
+      'https://*.google-analytics.com',
+      'https://*.analytics.google.com',
+      'https://www.googletagmanager.com',
+      // AdSense fill, click, and traffic-quality (SODAR) verification. The
+      // adtrafficquality domain is new enough that many policies miss it; when
+      // it is blocked AdSense marks the inventory unverifiable and stops
+      // serving on it.
+      'https://pagead2.googlesyndication.com',
+      'https://*.googlesyndication.com',
+      'https://*.doubleclick.net',
+      'https://*.adtrafficquality.google',
+      'https://fundingchoicesmessages.google.com',
+      'https://ep1.adtrafficquality.google',
     ],
   ],
   [
@@ -97,6 +132,9 @@ export const CSP_DIRECTIVES: ReadonlyArray<readonly [string, readonly string[]]>
       'https://tpc.googlesyndication.com',
       'https://*.googlesyndication.com',
       'https://*.doubleclick.net',
+      // SODAR renders its verification inside an iframe on a numbered host.
+      'https://*.adtrafficquality.google',
+      'https://fundingchoicesmessages.google.com',
     ],
   ],
   ['frame-ancestors', ["'none'"]],
