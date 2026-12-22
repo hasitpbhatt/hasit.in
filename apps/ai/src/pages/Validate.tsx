@@ -7,6 +7,33 @@ type ValidationResult = {
   status: number | null
   category: string
   message: string
+  upstreamError?: string
+}
+
+function RawDebug({ data, label }: { data: unknown; label: string }) {
+  const text = JSON.stringify(data, null, 2)
+  return (
+    <details className="group">
+      <summary className="flex items-center gap-2 cursor-pointer list-none text-xs text-muted select-none">
+        <span>{label}</span>
+        <span className="ml-auto text-xs text-muted opacity-60">({text.length} chars)</span>
+      </summary>
+      <div className="relative mt-2">
+        <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-surface-2 p-3 font-mono text-xs text-content select-all">{text}</pre>
+        <Button
+          variant="secondary"
+          size="sm"
+          className="absolute top-2 right-2"
+          onClick={() => {
+            void navigator.clipboard.writeText(text).catch(() => {})
+          }}
+          aria-label="Copy raw response"
+        >
+          Copy
+        </Button>
+      </div>
+    </details>
+  )
 }
 
 const DEFAULT_PROMPT = 'Reply with exactly: validation passed'
@@ -18,6 +45,7 @@ export default function Validate() {
   const [models, setModels] = useState<string[]>([])
   const [fetchingModels, setFetchingModels] = useState(false)
   const [modelMessage, setModelMessage] = useState('')
+  const [modelUpstreamError, setModelUpstreamError] = useState('')
   const [prompt, setPrompt] = useState(DEFAULT_PROMPT)
   const [result, setResult] = useState<ValidationResult | null>(null)
   const [busy, setBusy] = useState(false)
@@ -26,6 +54,7 @@ export default function Validate() {
   async function fetchModels() {
     setFetchingModels(true)
     setModelMessage('')
+    setModelUpstreamError('')
     try {
       const response = await fetch('/api/validate/models', {
         method: 'POST',
@@ -34,10 +63,11 @@ export default function Validate() {
         cache: 'no-store',
         body: JSON.stringify({ endpoint, apiKey }),
       })
-      const body = await response.json() as { models?: unknown; message?: unknown }
+      const body = await response.json() as { models?: unknown; message?: unknown; upstreamError?: unknown }
       if (!response.ok) throw new Error(typeof body.message === 'string' ? body.message : 'Could not fetch models.')
       const fetched = Array.isArray(body.models) ? body.models.filter((item): item is string => typeof item === 'string') : []
       setModels(fetched)
+      setModelUpstreamError(typeof body.upstreamError === 'string' ? body.upstreamError : '')
       setModelMessage(typeof body.message === 'string' ? body.message : fetched.length ? `Loaded ${fetched.length} models.` : 'No models found. You can enter a model name manually.')
       if (fetched.length) setModel((current) => current && fetched.includes(current) ? current : fetched[0])
     } catch (cause) {
@@ -112,6 +142,12 @@ export default function Validate() {
             <Button type="button" variant="secondary" onClick={() => void fetchModels()} disabled={fetchingModels || busy || !apiKey || !endpoint.trim()}>{fetchingModels ? 'Fetching models…' : 'Fetch models'}</Button>
             {modelMessage && <p className="text-xs text-muted" role="status">{modelMessage}</p>}
           </div>
+          {modelUpstreamError && (
+            <div>
+              <p className="text-xs font-medium uppercase tracking-wide text-muted">Upstream error</p>
+              <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-surface-2 p-3 font-mono text-xs text-content">{modelUpstreamError}</pre>
+            </div>
+          )}
           <p className="text-xs leading-relaxed text-muted">
           <strong>Before you continue:</strong> Fetch models sends your temporary key through Hasit to the endpoint above. Test connection sends the key and test prompt the same way. Hasit does not retain the key; the field is cleared after a test attempt (model discovery does not clear it). Only enter a key for an endpoint you trust.
           </p>
@@ -137,6 +173,13 @@ export default function Validate() {
             <div><dt className="text-muted">Credential storage</dt><dd className="mt-1 text-gain">Not stored</dd></div>
           </dl>
           <p className="mt-4 text-sm leading-relaxed text-muted">{result.message}</p>
+          {result.upstreamError && (
+            <div className="mt-4">
+              <p className="text-xs font-medium uppercase tracking-wide text-muted">Upstream error</p>
+              <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-surface-2 p-3 font-mono text-xs text-content">{result.upstreamError}</pre>
+            </div>
+          )}
+          <RawDebug data={result} label="Raw validation result" />
         </Card>
       )}
     </div>

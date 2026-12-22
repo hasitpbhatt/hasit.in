@@ -19,6 +19,12 @@ export type ValidationResult = {
   status: number | null
   category: string
   message: string
+  /**
+   * What the upstream actually said, when it failed. Extracted from the
+   * provider's error payload, with the caller's key redacted, control/HTML
+   * stripped, and length bounded. Absent on success.
+   */
+  upstreamError?: string
 }
 
 export type ModelListResult = {
@@ -26,6 +32,81 @@ export type ModelListResult = {
   status: number | null
   category: string
   message: string
+  /** Sanitized upstream error text, same rules as ValidationResult. */
+  upstreamError?: string
+}
+
+/** Longest upstream error text echoed back to the caller. */
+const MAX_UPSTREAM_ERROR_CHARS = 500;
+/** Most of an error response body we will read before extracting a message. */
+const MAX_UPSTREAM_ERROR_BYTES = 16 * 1024;
+
+/** Pull the human-readable message out of a provider's error JSON. */
+function extractErrorText(value: unknown, depth = 0): string {
+  if (depth > 4 || value === null || value === undefined) return '';
+  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (Array.isArray(value)) {
+    return value
+      .slice(0, 3)
+      .map((item) => extractErrorText(item, depth + 1))
+      .filter(Boolean)
+      .join('; ');
+  }
+  if (typeof value !== 'object') return '';
+
+  const record = value as Record<string, unknown>;
+  let message = '';
+  for (const key of ['message', 'detail', 'error', 'error_description', 'description', 'reason', 'errors']) {
+    if (!(key in record)) continue;
+    message = extractErrorText(record[key], depth + 1);
+    if (message) break;
+  }
+  const code = [record.code, record.type, record.status]
+    .find((item): item is string => typeof item === 'string' && item.trim().length > 0)
+    ?.trim() ?? '';
+  if (message && code && !message.includes(code)) return `${message} (${code})`;
+  return message || code;
+}
+
+/**
+ * Turn an upstream error payload into one safe line of debug text.
+ *
+ * The caller supplied the endpoint and the key, so showing them the provider's
+ * own error is not a disclosure — but arbitrary response text can still echo the
+ * credential or carry HTML, and this runs on a public anonymous route. Secrets
+ * are redacted, HTML is flattened, and the result is capped.
+ */
+export function sanitizeUpstreamError(raw: string, secrets: readonly string[] = []): string {
+  let text = raw;
+  for (const secret of secrets) {
+    if (secret) text = text.split(secret).join('[redacted]');
+  }
+  text = text.replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [redacted]');
+  if (/^\s*<(?:!doctype|html|head|body)\b/i.test(text)) {
+    text = text
+      .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<[^>]*>/g, ' ');
+  }
+  text = text.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (text.length > MAX_UPSTREAM_ERROR_CHARS) {
+    text = `${text.slice(0, MAX_UPSTREAM_ERROR_CHARS - 1)}…`;
+  }
+  return text;
+}
+
+/** Extract and sanitize the provider's own error message. */
+function upstreamErrorFrom(rawBody: string, apiKey: string): string {
+  const trimmed = rawBody.trim();
+  if (!trimmed) return '';
+  let extracted = trimmed;
+  try {
+    extracted = extractErrorText(JSON.parse(trimmed)) || trimmed;
+  } catch {
+    // Not JSON (HTML error page, plain text, empty proxy response).
+  }
+  return sanitizeUpstreamError(extracted, [apiKey]);
 }
 
 /** Discover model IDs from a bounded OpenAI-compatible `/models` response. */
@@ -67,9 +148,16 @@ export async function fetchOpenAiModels(input: {
 
   const status = opened.response.status
   if (!opened.response.ok) {
-    await opened.response.body?.cancel()
+    const errorBody = await readCapped(opened.response, MAX_UPSTREAM_ERROR_BYTES)
+    const upstreamError = errorBody.ok ? upstreamErrorFrom(errorBody.text, input.apiKey) : ''
     const category = status === 401 || status === 403 ? 'authentication_error' : status === 404 ? 'not_found' : 'upstream_error'
-    return { models: [], status, category, message: status === 401 || status === 403 ? 'Authentication failed. Check the API key and endpoint permissions.' : status === 404 ? 'The models endpoint was not found.' : 'The provider could not return its model list.' }
+    return {
+      models: [],
+      status,
+      category,
+      message: status === 401 || status === 403 ? 'Authentication failed. Check the API key and endpoint permissions.' : status === 404 ? 'The models endpoint was not found.' : 'The provider could not return its model list.',
+      ...(upstreamError ? { upstreamError } : {}),
+    }
   }
 
   const body = await readCapped(opened.response, 256 * 1024)
@@ -80,7 +168,14 @@ export async function fetchOpenAiModels(input: {
   try {
     parsed = JSON.parse(body.text)
   } catch {
-    return { models: [], status, category: 'invalid_response', message: 'The endpoint did not return valid JSON.' }
+    const upstreamError = sanitizeUpstreamError(body.text, [input.apiKey])
+    return {
+      models: [],
+      status,
+      category: 'invalid_response',
+      message: 'The endpoint did not return valid JSON.',
+      ...(upstreamError ? { upstreamError } : {}),
+    }
   }
   const data = parsed && typeof parsed === 'object' ? (parsed as { data?: unknown; models?: unknown }) : null
   const rows = Array.isArray(data?.data) ? data.data : Array.isArray(data?.models) ? data.models : []
@@ -90,14 +185,26 @@ export async function fetchOpenAiModels(input: {
     const item = row as { id?: unknown; name?: unknown }
     return typeof item.id === 'string' ? item.id : typeof item.name === 'string' ? item.name : ''
   }).filter((model) => model.length > 0 && model.length <= 256))].slice(0, 500)
-  if (!models.length) return { models: [], status, category: 'empty_model_list', message: 'No model IDs were found. You can still enter a model name manually.' }
+  if (!models.length) {
+    const upstreamError = upstreamErrorFrom(body.text, input.apiKey)
+    return {
+      models: [],
+      status,
+      category: 'empty_model_list',
+      message: 'No model IDs were found. You can still enter a model name manually.',
+      ...(upstreamError ? { upstreamError } : {}),
+    }
+  }
   return { models, status, category: 'success', message: `Loaded ${models.length} models.` }
 }
 
 /**
  * Perform one bounded OpenAI-compatible chat completion check. The result is
- * deliberately diagnostic only: response content, headers, endpoint, and the
- * caller's credential are never returned or persisted.
+ * deliberately diagnostic only: on success, response content, headers,
+ * endpoint, and the caller's credential are never returned or persisted. On
+ * failure, the provider's own error message is returned as `upstreamError`
+ * after redaction and truncation so the caller can see what actually went
+ * wrong; the rest of the response still never leaves this function.
  */
 export async function validateOpenAiEndpoint(input: {
   endpoint: string
@@ -166,16 +273,9 @@ export async function validateOpenAiEndpoint(input: {
   }
 
   const status = opened.response.status
-  const body = opened.response.ok
-    ? await readCapped(opened.response, 64 * 1024)
-    : { ok: true as const, text: '', truncated: false }
-  if (!body.ok) {
-    return { ok: false, latencyMs, status, category: body.code, message: body.message }
-  }
-  if (body.truncated) {
-    return { ok: false, latencyMs, status, category: 'response_too_large', message: 'The endpoint response exceeded the 64 KB validation limit.' }
-  }
   if (!opened.response.ok) {
+    const errorBody = await readCapped(opened.response, MAX_UPSTREAM_ERROR_BYTES)
+    const upstreamError = errorBody.ok ? upstreamErrorFrom(errorBody.text, input.apiKey) : ''
     const failure = status === 401 || status === 403
       ? ['authentication_error', 'Authentication failed. Check the API key and endpoint permissions.']
       : status === 404
@@ -185,19 +285,50 @@ export async function validateOpenAiEndpoint(input: {
           : status >= 500
             ? ['provider_error', 'The provider returned a server error. Try again later.']
             : ['request_rejected', 'The provider rejected the validation request. Check the endpoint settings.']
-    return { ok: false, latencyMs, status, category: failure[0], message: failure[1] }
+    return {
+      ok: false,
+      latencyMs,
+      status,
+      category: failure[0],
+      message: failure[1],
+      ...(upstreamError ? { upstreamError } : {}),
+    }
+  }
+
+  const body = await readCapped(opened.response, 64 * 1024)
+  if (!body.ok) {
+    return { ok: false, latencyMs, status, category: body.code, message: body.message }
+  }
+  if (body.truncated) {
+    return { ok: false, latencyMs, status, category: 'response_too_large', message: 'The endpoint response exceeded the 64 KB validation limit.' }
   }
 
   let parsed: unknown
   try {
     parsed = JSON.parse(body.text)
   } catch {
-    return { ok: false, latencyMs, status, category: 'invalid_response', message: 'The endpoint did not return valid JSON.' }
+    const upstreamError = sanitizeUpstreamError(body.text, [input.apiKey])
+    return {
+      ok: false,
+      latencyMs,
+      status,
+      category: 'invalid_response',
+      message: 'The endpoint did not return valid JSON.',
+      ...(upstreamError ? { upstreamError } : {}),
+    }
   }
   const content = (parsed as { choices?: Array<{ message?: { content?: unknown } }> } | null)
     ?.choices?.[0]?.message?.content
   if (typeof content !== 'string' || content.trim().length === 0) {
-    return { ok: false, latencyMs, status, category: 'invalid_response', message: 'The response was JSON but did not match the expected chat-completion format.' }
+    const upstreamError = upstreamErrorFrom(body.text, input.apiKey)
+    return {
+      ok: false,
+      latencyMs,
+      status,
+      category: 'invalid_response',
+      message: 'The response was JSON but did not match the expected chat-completion format.',
+      ...(upstreamError ? { upstreamError } : {}),
+    }
   }
 
   return { ok: true, latencyMs, status, category: 'success', message: 'Connection, authentication, model, and response format checks passed.' }

@@ -35,8 +35,105 @@ test('anonymous validation returns bounded diagnostics without provider content 
     })
     assert.equal(result.ok, true)
     assert.equal(result.category, 'success')
+    assert.equal('upstreamError' in result, false)
     assert.equal(JSON.stringify(result).includes('ephemeral-test-key'), false)
     assert.equal(JSON.stringify(result).includes('private completion text'), false)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test('validation surfaces the provider error message with the API key redacted', async () => {
+  const apiKey = 'sk-ephemeral-secret-1234'
+  globalThis.fetch = (async () => Response.json({
+    error: {
+      message: `Incorrect API key provided: ${apiKey}.`,
+      type: 'invalid_request_error',
+      code: 'invalid_api_key',
+    },
+  }, { status: 401 })) as typeof fetch
+  try {
+    const result = await validateOpenAiEndpoint({
+      endpoint: 'https://api.example.com/v1',
+      apiKey,
+      model: 'example-model',
+      prompt: 'test',
+    })
+    assert.equal(result.ok, false)
+    assert.equal(result.status, 401)
+    assert.equal(result.category, 'authentication_error')
+    // The generic line stays as the headline; the real provider text is extra.
+    assert.equal(result.message, 'Authentication failed. Check the API key and endpoint permissions.')
+    assert.ok(result.upstreamError, 'provider error message is missing')
+    assert.match(result.upstreamError, /Incorrect API key provided/)
+    assert.match(result.upstreamError, /invalid_api_key/)
+    assert.match(result.upstreamError, /\[redacted\]/)
+    assert.equal(result.upstreamError.includes(apiKey), false)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test('upstream error detail is flattened, stripped of HTML, and length-capped', async () => {
+  globalThis.fetch = (async () => new Response(
+    `<html><head><style>body{color:red}</style></head><body><h1>Bad Gateway</h1><p>${'x'.repeat(5000)}</p></body></html>`,
+    { status: 502, headers: { 'Content-Type': 'text/html' } },
+  )) as typeof fetch
+  try {
+    const result = await validateOpenAiEndpoint({
+      endpoint: 'https://api.example.com/v1',
+      apiKey: 'ephemeral-test-key',
+      model: 'example-model',
+      prompt: 'test',
+    })
+    assert.equal(result.ok, false)
+    assert.equal(result.status, 502)
+    assert.equal(result.category, 'provider_error')
+    assert.ok(result.upstreamError, 'HTML error page was dropped')
+    assert.match(result.upstreamError, /Bad Gateway/)
+    assert.equal(result.upstreamError.includes('<'), false)
+    assert.equal(result.upstreamError.includes('color:red'), false)
+    assert.ok(result.upstreamError.length <= 500, `expected <= 500 chars, got ${result.upstreamError.length}`)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test('model discovery surfaces provider errors with the key redacted', async () => {
+  const apiKey = 'sk-model-secret-5678'
+  globalThis.fetch = (async () => Response.json({
+    error: { message: `Unauthorized key ${apiKey}`, code: 'unauthorized' },
+  }, { status: 401 })) as typeof fetch
+  try {
+    const result = await fetchOpenAiModels({ endpoint: 'https://api.example.com/v1', apiKey })
+    assert.equal(result.category, 'authentication_error')
+    assert.ok(result.upstreamError, 'provider error message is missing')
+    assert.match(result.upstreamError, /Unauthorized key/)
+    assert.match(result.upstreamError, /unauthorized/)
+    assert.equal(result.upstreamError.includes(apiKey), false)
+    assert.match(result.upstreamError, /\[redacted\]/)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test('invalid JSON responses expose a bounded, redacted upstream excerpt', async () => {
+  globalThis.fetch = (async () => new Response(
+    `<html>sign in failed for key sk-ephemeral-secret-1234</html>`,
+    { status: 200, headers: { 'Content-Type': 'text/html' } },
+  )) as typeof fetch
+  try {
+    const result = await validateOpenAiEndpoint({
+      endpoint: 'https://api.example.com/v1',
+      apiKey: 'sk-ephemeral-secret-1234',
+      model: 'example-model',
+      prompt: 'test',
+    })
+    assert.equal(result.ok, false)
+    assert.equal(result.category, 'invalid_response')
+    assert.ok(result.upstreamError)
+    assert.match(result.upstreamError, /sign in failed/)
+    assert.equal(result.upstreamError.includes('sk-ephemeral-secret-1234'), false)
   } finally {
     globalThis.fetch = realFetch
   }
@@ -169,6 +266,13 @@ test('anonymous validation rejects oversized upstream responses without exposing
   }
 })
 
+test('Validate page renders upstream error details for tests and model discovery', () => {
+  const page = require('fs').readFileSync('./src/pages/Validate.tsx', 'utf8') as string
+  assert.ok(page.includes('result.upstreamError'), 'test result does not render upstreamError')
+  assert.ok(page.includes('modelUpstreamError'), 'model discovery does not render upstreamError')
+  assert.ok(page.includes('Upstream error'), 'the detail has no visible label')
+})
+
 function validationEnv(allowed: boolean): Env {
   const limiter = {
     fetch: async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -195,6 +299,27 @@ test('anonymous AI validation API requires neither session, API token, credits, 
     }, validationEnv(true), { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext)
     assert.equal(response.status, 200)
     assert.equal((await response.json() as { ok: boolean }).ok, true)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test('anonymous validation API includes the upstream error detail in its JSON', async () => {
+  globalThis.fetch = (async () => Response.json({
+    error: { message: 'model example-model does not exist', code: 'model_not_found' },
+  }, { status: 404 })) as typeof fetch
+  try {
+    const response = await aiApp.request('/api/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ endpoint: 'https://api.example.com/v1', apiKey: 'secret', model: 'example-model', prompt: 'test' }),
+    }, validationEnv(true), { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext)
+    assert.equal(response.status, 200)
+    const body = await response.json() as { ok: boolean; category: string; upstreamError?: string }
+    assert.equal(body.ok, false)
+    assert.equal(body.category, 'model_or_endpoint_not_found')
+    assert.match(body.upstreamError ?? '', /model example-model does not exist/)
+    assert.match(body.upstreamError ?? '', /model_not_found/)
   } finally {
     globalThis.fetch = realFetch
   }
