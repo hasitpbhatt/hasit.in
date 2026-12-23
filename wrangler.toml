@@ -43,9 +43,24 @@ html_handling = "none"
 # misses with an app shell before the Worker can pick the right app.
 not_found_handling = "none"
 
-# Route every path through the Worker first. Otherwise a matching asset in the
-# monorepo could shadow a proxied app's static file on another hostname.
-run_worker_first = true
+# Existing root static assets (theme.css, brand.css, books/*, images, ads.txt)
+# are served by Cloudflare directly so page loads no longer pay Worker
+# invocations for them. Paths the Worker must still own run first:
+#   /_spa/*          the private staged build root; isPrivatePath() answers
+#                    404 and the ASSETS fetch for SPA shells happens inside it.
+#   /assets/*        SPA bundles: only the Worker maps them to /_spa/<app>/…,
+#                    so bundle requests still consume invocations.
+#   /apps, /apps/*   private, 404 from isPrivatePath().
+#   /robots.txt,      per-app versions live in public/_spa/<app>/ and would be
+#   /sitemap.xml     shadowed by the root copies if assets answered first.
+# Everything else that is not a real file (pages, /api/*, /v1/*, scanner
+# probes) reaches src/index.ts. A missing path is not an asset, so the WAF
+# custom rule is what keeps scanners off the daily quota.
+# Trade-off accepted: any directly-served root asset (e.g. freellm.hasit.in/
+# theme.css, trx2.hasit.in/og.png, validate-llm.hasit.in/robots.txt) is served
+# as 200 instead of the 308 the Worker would emit; legacy page and API paths
+# still redirect.
+run_worker_first = ["/_spa/*", "/assets/*", "/apps", "/apps/*", "/robots.txt", "/sitemap.xml"]
 
 [[d1_databases]]
 binding = "DB"

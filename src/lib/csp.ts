@@ -1,12 +1,12 @@
 /**
  * Content-Security-Policy, defined once.
  *
- * Two layers can send this header: the Worker middleware (which is what
- * actually runs today, because `run_worker_first = true` sends every request
- * through `src/index.ts`) and Cloudflare's `public/_headers` file (a fallback
- * for static assets served without the Worker). Two hand-maintained copies had
- * already drifted, so the policy lives here as data and both layers are
- * generated from it — `tests/csp-parity.test.ts` fails if `_headers` diverges.
+ * Two layers can send this header: the Worker middleware (for anything the
+ * Worker answers in `src/index.ts`) and Cloudflare's `public/_headers` file
+ * (for static assets served directly, outside the `run_worker_first` array).
+ * Two hand-maintained copies had already drifted, so the policy lives here as
+ * data and both layers are generated from it — `tests/csp-parity.test.ts`
+ * fails if `_headers` diverges.
  *
  * Adding a host is a deliberate act: it widens what an injected script could
  * reach on every subdomain at once. Add it here, regenerate, and explain why.

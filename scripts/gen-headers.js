@@ -1,11 +1,12 @@
 /**
  * Generate `public/_headers` from `src/lib/csp.ts`.
  *
- * The Worker middleware is the live policy (`run_worker_first = true`), but
- * Cloudflare's `_headers` file is the safety net for assets served without the
- * Worker. Both must say the same thing, so this module is the only writer of
- * that file, and `tests/csp-parity.test.ts` imports `headersFile` to assert the
- * committed copy matches without touching the working tree.
+ * The Worker middleware is the live policy for Worker-answered requests, and
+ * Cloudflare's `_headers` file is what static assets get when served directly
+ * (paths outside the `run_worker_first` array). Both must say the same thing,
+ * so this module is the only writer of that file, and `tests/csp-parity.test.ts`
+ * imports `headersFile` to assert the committed copy matches without touching
+ * the working tree.
  *
  * Run with: npm run gen:headers
  */
@@ -19,17 +20,9 @@ const { CSP_DIRECTIVES, STATIC_SECURITY_HEADERS } = await import(
   pathToFileURL(path.join(root, 'src', 'lib', 'csp.ts')).href
 );
 
-// Header names that are safe to send as static headers. CORP/COOP are omitted
-// here because they are per-response decisions best left to the Worker; the
-// rest are literal values.
-const STATIC_NAMES = new Set([
-  'Strict-Transport-Security',
-  'X-Frame-Options',
-  'X-Content-Type-Options',
-  'Referrer-Policy',
-  'Permissions-Policy',
-]);
-
+// Every entry of STATIC_SECURITY_HEADERS, including COOP/CORP, is written
+// here. Direct-served assets no longer pass through securityHeadersMiddleware,
+// so `_headers` is the only place they can get the full header set.
 const csp = CSP_DIRECTIVES.map(([name, values]) =>
   values.length ? `${name} ${values.join(' ')}` : name,
 ).join('; ');
@@ -37,9 +30,7 @@ const csp = CSP_DIRECTIVES.map(([name, values]) =>
 export const headersFile = [
   '/*',
   `  Content-Security-Policy: ${csp}`,
-  ...STATIC_SECURITY_HEADERS.filter(([name]) => STATIC_NAMES.has(name)).map(
-    ([name, value]) => `  ${name}: ${value}`,
-  ),
+  ...STATIC_SECURITY_HEADERS.map(([name, value]) => `  ${name}: ${value}`),
   '',
   '/styles.css',
   '  Cache-Control: public, max-age=3600',

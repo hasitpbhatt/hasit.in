@@ -188,7 +188,7 @@ Prefer `.github/github-app.yml` with an `instructions:` block so agents auto-loa
 ## Performance Notes
 
 - Static assets served free via Cloudflare Assets (no Worker invocation)
-- SPA apps in `public/_spa/` with `run_worker_first` for API routes
+- SPA apps in `public/_spa/`; `run_worker_first` is an array keeping `/_spa/*`, `/assets/*` and `/apps*` behind the Worker, while root static assets are served directly from `public/_headers`
 - D1 queries use prepared statements
 - Rate limiter uses Durable Object for distributed counting
 - Security settings cached 5 minutes

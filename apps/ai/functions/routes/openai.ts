@@ -3,8 +3,11 @@
 //   GET  /v1/models              the catalog in OpenAI's shape (public)
 //   POST /v1/chat/completions    chat through The Pool, billed 1:1 on tokens
 //   POST /v1/responses           Responses API compatibility adapter
+//   POST /v1/messages            Anthropic Messages API compatibility adapter
+//   POST /v1/decisions           validated structured decision from a pool model
 //
-// Auth: session cookie OR `Authorization: Bearer fl_…` (see routes/apikeys.ts).
+// Auth: session cookie, `Authorization: Bearer fl_…`, or `x-api-key: fl_…`
+// (the Anthropic SDK shape; see routes/apikeys.ts and aiGatewayAuthMiddleware).
 // The wire contract is OpenAI's, so the OpenAI SDKs and every
 // OpenAI-compatible tool work unchanged with:
 //   new OpenAI({ baseURL: 'https://ai.hasit.in/v1', apiKey: 'fl_…' })
@@ -41,6 +44,9 @@ import {
   type ResponseTextFormat,
   type ResponsesChatRequest,
 } from '../lib/responses-compat'
+import { gatewayAuthHeader } from '../lib/gateway-auth'
+import { registerAnthropicRoutes } from './anthropic'
+import { registerDecisionRoutes } from './decisions'
 
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
 
@@ -262,7 +268,7 @@ async function runResponsesCompletion(
     const chatResponse = await app.request('/v1/chat/completions', {
       method: 'POST',
       headers: {
-        Authorization: c.req.header('Authorization') ?? '',
+        ...gatewayAuthHeader(c.req.raw.headers),
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
@@ -871,5 +877,10 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
     },
   })
 })
+
+// Both compatibility surfaces dispatch through the chat route above, so they
+// are registered on the same app.
+registerAnthropicRoutes(app)
+registerDecisionRoutes(app)
 
 export default app

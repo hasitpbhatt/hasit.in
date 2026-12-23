@@ -15,8 +15,8 @@ async function loadUser(db: D1Database, userId: string): Promise<UserRow | null>
 }
 
 /**
- * Resolves a `fl_…` API token (Bearer) to its user, refreshing last_used_at.
- * Returns null when the token is unknown or malformed.
+ * Resolves a `fl_…` API token (Bearer header or suffix) to its user, refreshing
+ * last_used_at. Returns null when the token is unknown or malformed.
  */
 async function loadUserByApiToken(db: D1Database, token: string): Promise<UserRow | null> {
   const row = await db
@@ -112,7 +112,11 @@ const SIGN_IN = { error: 'unauthorized', message: 'Sign in to continue.' } as co
  */
 export const aiGatewayAuthMiddleware = createMiddleware<Env>(async (c, next) => {
   const auth = c.req.header('Authorization') ?? ''
-  const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : ''
+  // Anthropic-shaped clients authenticate with `x-api-key` instead of a
+  // bearer token. Both are the same fl_ token / Hasit JWT.
+  const bearer = auth.startsWith('Bearer ')
+    ? auth.slice(7).trim()
+    : (c.req.header('x-api-key') ?? '').trim()
   if (!bearer) return c.json(SIGN_IN, 401)
 
   if (bearer.startsWith('fl_')) {

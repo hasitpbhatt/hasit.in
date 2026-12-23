@@ -125,6 +125,22 @@ test('gateway accepts a valid fl_ API token and attributes usage', async () => {
   assert.ok(row?.last_used_at, 'token last_used_at should be refreshed')
 })
 
+test('gateway accepts an x-api-key credential for Anthropic-shaped clients', async () => {
+  const response = await postChat({ 'x-api-key': TOKEN })
+  // Auth passed; the request only fails because the alias does not exist.
+  assert.equal(response.status, 404)
+  assert.equal((await response.json() as { error: { code: string } }).error.code, 'model_not_found')
+})
+
+test('gateway rejects an unknown x-api-key token', async () => {
+  const response = await postChat({ 'x-api-key': 'fl_ffffffffffffffffffffffffffffffff' })
+  assert.equal(response.status, 401)
+  assert.equal(
+    (await response.json() as { message: string }).message,
+    'That API token is not valid. Create one on /developers.',
+  )
+})
+
 test('gateway accepts a study-scoped Hasit JWT and provisions the central user', async () => {
   const response = await postChat({ Authorization: `Bearer ${jwt}` })
   assert.equal(response.status, 404)

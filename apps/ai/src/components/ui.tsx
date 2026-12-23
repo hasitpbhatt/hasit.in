@@ -160,6 +160,7 @@ export interface TabsProps {
 
 export interface TabsListProps {
   className?: string
+  'aria-label'?: string
   children: ReactNode
 }
 
@@ -188,8 +189,8 @@ export function Tabs({ value, onValueChange, className = '', children }: TabsPro
 
 const TabsContext = createContext<{ value: string; onValueChange: (value: string) => void } | null>(null)
 
-export function TabsList({ className = '', children }: TabsListProps) {
-  return <div className={className} role="tablist">{children}</div>
+export function TabsList({ className = '', 'aria-label': ariaLabel, children }: TabsListProps) {
+  return <div className={className} role="tablist" aria-label={ariaLabel}>{children}</div>
 }
 
 export function TabsTrigger({ value, className = '', children, disabled }: TabsTriggerProps) {

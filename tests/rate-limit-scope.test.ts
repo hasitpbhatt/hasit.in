@@ -8,13 +8,13 @@ import path from 'node:path';
  *
  * Regression this pins: the Worker ran every request through
  * `claimRoutes.use('*', rateLimitMiddleware('trx'))` at 10 requests per minute,
- * and `run_worker_first = true` in wrangler.toml sends static assets through
- * the Worker too. One page load fetches theme.css, brand.css, styles-trx.css,
- * theme.js, interactions.js, memory-game.js, payout-explorer.js and a couple of
- * images, so the tenth same-origin request in a minute got a 429 JSON body
- * instead of the asset. Browsers then render an unstyled, script-less page and
- * AdSense gets no usable inventory — while analytics and ad calls were being
- * blocked by the CSP on top of that.
+ * and wrangler.toml used to route every path through the Worker first, so
+ * static assets passed through it too. One page load fetches theme.css,
+ * brand.css, styles-trx.css, theme.js, interactions.js, memory-game.js,
+ * payout-explorer.js and a couple of images, so the tenth same-origin request
+ * in a minute got a 429 JSON body instead of the asset. Browsers then render
+ * an unstyled, script-less page and AdSense gets no usable inventory — while
+ * analytics and ad calls were being blocked by the CSP on top of that.
  *
  * The rule now: a limit may only guard a route that spends shared AI credits
  * (the `v1` gateway, the validator proxy, Quizify chat, Interview /api/llm).
@@ -73,16 +73,25 @@ test('the per-app page limiter middleware is gone', () => {
 });
 
 test('the static-asset fallthrough can never be throttled', () => {
-  // `run_worker_first` sends every asset through src/index.ts. If a limiter is
-  // ever reintroduced there, one page load exhausts it again.
+  // Existing root assets are served directly by Cloudflare, but misses, page
+  // routes and the private prefixes still pass through src/index.ts. A limiter
+  // here would throttle bots and humans alike.
   const code = read('src/index.ts');
   assert.ok(
     !/limitRequest|rateLimitMiddleware/.test(code),
     'src/index.ts must not throttle the asset path',
   );
-  assert.match(
-    read('wrangler.toml'),
-    /run_worker_first\s*=\s*true/,
-    'this test assumes assets flow through the Worker',
-  );
+});
+
+test('run_worker_first keeps the private and SPA-bundle paths behind the Worker', () => {
+  // Array form, not `false`: /_spa/** and /assets/** must still invoke the
+  // Worker or the isPrivatePath 404 guard and Vite bundle rewrite are bypassed.
+  const toml = read('wrangler.toml');
+  const line = toml.split(/\r?\n/).find((row) => /^\s*run_worker_first\s*=/.test(row)) ?? '';
+  assert.match(line, /^\s*run_worker_first\s*=\s*\[.*"\/_spa\/\*".*\]/, 'run_worker_first must be an array including /_spa/*');
+  assert.match(line, /"\/assets\/\*"/, 'Vite bundles under /assets/* need the Worker rewrite');
+  assert.match(line, /"\/apps"/, 'the /apps private prefix needs the Worker 404 guard');
+  assert.match(line, /"\/robots\.txt"/, 'ai.hasit.in robots.txt lives in public/_spa/ai/ and must beat the root copy');
+  assert.match(line, /"\/sitemap\.xml"/, 'ai.hasit.in sitemap.xml lives in public/_spa/ai/ and must beat the root copy');
+  assert.doesNotMatch(toml, /^\s*run_worker_first\s*=\s*true\b/m, 'every path must not run the Worker first anymore');
 });

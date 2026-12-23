@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { buildCsp, cspMap } from '../src/lib/csp.ts';
+import { STATIC_SECURITY_HEADERS, buildCsp, cspMap } from '../src/lib/csp.ts';
 
 /**
- * CSP has two delivery paths: the Worker middleware (live, because
- * `run_worker_first = true`) and Cloudflare's `public/_headers` (fallback for
- * assets served without the Worker). They had drifted. This test is the gate:
- * `_headers` must be the exact output of `scripts/gen-headers.js`.
+ * CSP has two delivery paths: the Worker middleware (for Worker-answered
+ * responses) and Cloudflare's `public/_headers` (for static assets served
+ * directly, outside the `run_worker_first` array). They had drifted. This test
+ * is the gate: `_headers` must be the exact output of `scripts/gen-headers.js`.
  */
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -39,6 +39,16 @@ test('_headers carries the canonical CSP', () => {
   const headerCsp = rootBlock.get('Content-Security-Policy');
   assert.ok(headerCsp, 'missing Content-Security-Policy');
   assert.deepEqual(cspMap(headerCsp), cspMap(buildCsp()));
+});
+
+test('_headers carries every static security header, not just the CSP', () => {
+  // Direct-served assets skip securityHeadersMiddleware, so a header dropped
+  // from the generated file silently disappears from those responses.
+  const rootBlock = parseHeadersFile(headers).get('/*');
+  assert.ok(rootBlock, 'missing /* block');
+  for (const [name, value] of STATIC_SECURITY_HEADERS) {
+    assert.equal(rootBlock.get(name), value, `_headers /* is missing ${name}`);
+  }
 });
 
 test('_headers is byte-identical to the generator output', async () => {
