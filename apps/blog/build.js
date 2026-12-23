@@ -118,7 +118,24 @@ async function main() {
     ...items.map(item => `<url><loc>https://blog.hasit.in/${item.slug}/</loc><lastmod>${item.date.slice(0, 10)}</lastmod></url>`),
   ].join('\n');
   await writeFile(path.join(output, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>\n`);
-  await writeFile(path.join(output, 'robots.txt'), 'User-agent: *\nAllow: /\nSitemap: https://blog.hasit.in/sitemap.xml\n');
+  // LLM crawlers may read the homepage only; search engines keep full access.
+  const llmCrawlers = [
+    'AI2Bot', 'Amazonbot', 'anthropic-ai', 'Applebot-Extended', 'Bytespider',
+    'CCBot', 'ChatGPT-User', 'Claude-SearchBot', 'Claude-User', 'Claude-Web',
+    'ClaudeBot', 'cohere-ai', 'cohere-training-data-crawler', 'Diffbot',
+    'DuckAssistBot', 'FacebookBot', 'Google-Extended', 'GPTBot',
+    'ImagesiftBot', 'Meta-ExternalAgent', 'Meta-ExternalFetcher',
+    'MistralAI-User', 'OAI-SearchBot', 'Omgilibot', 'Perplexity-User',
+    'PerplexityBot', 'Timpibot', 'Webzio-Extended', 'YouBot',
+  ];
+  const llmBlock = [
+    '# LLM crawlers: homepage only, nothing beyond.',
+    ...llmCrawlers.map((name) => `User-agent: ${name}`),
+    'Allow: /$',
+    'Disallow: /',
+    '',
+  ].join('\n');
+  await writeFile(path.join(output, 'robots.txt'), `${llmBlock}User-agent: *\nAllow: /\nSitemap: https://blog.hasit.in/sitemap.xml\n`);
   await writeFile(path.join(output, '_headers'), '/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  X-Frame-Options: DENY\n');
   console.log(`Built ${posts.length} posts and ${items.length - posts.length} pages into apps/blog/dist`);
 }
