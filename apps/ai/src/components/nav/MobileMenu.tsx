@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { NavLink, Link } from 'react-router-dom'
 import { useAuth } from '../../lib/useAuth'
 import { Credits } from '../ui'
@@ -14,11 +14,15 @@ const secondaryItems = [
 interface MobileMenuProps {
   open: boolean
   onClose: () => void
+  returnFocusRef?: RefObject<HTMLButtonElement | null>
 }
 
-export function MobileMenu({ open, onClose }: MobileMenuProps) {
+const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+export function MobileMenu({ open, onClose, returnFocusRef }: MobileMenuProps) {
   const { user, logout } = useAuth()
   const panelRef = useRef<HTMLDivElement>(null)
+  const wasOpenRef = useRef(false)
   const [mounted, setMounted] = useState(open)
 
   // Keep the panel mounted through the close transition, then unmount.
@@ -32,17 +36,55 @@ export function MobileMenu({ open, onClose }: MobileMenuProps) {
     return () => clearTimeout(t)
   }, [open])
 
-  // Escape closes the drawer; focus moves into it on open and back to the
-  // trigger on close so keyboard users never get stranded.
+  // Escape closes the drawer, focus moves into it on open and back to the
+  // trigger on close, Tab stays inside it, and background scrolling is locked.
   useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+    if (!open) {
+      if (wasOpenRef.current) {
+        wasOpenRef.current = false
+        returnFocusRef?.current?.focus()
+      }
+      return
     }
+    if (!mounted) return
+
+    wasOpenRef.current = true
+    const panel = panelRef.current
+    panel?.focus()
+
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose()
+        return
+      }
+      if (e.key !== 'Tab' || !panelRef.current) return
+      const focusable = Array.from(panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+        .filter((element) => element.offsetParent !== null)
+      if (focusable.length === 0) {
+        e.preventDefault()
+        panelRef.current.focus()
+        return
+      }
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === panelRef.current)) {
+        e.preventDefault()
+        last.focus()
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault()
+        first.focus()
+      }
+    }
+
     document.addEventListener('keydown', onKey)
-    panelRef.current?.focus()
-    return () => document.removeEventListener('keydown', onKey)
-  }, [open, onClose])
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.style.overflow = previousOverflow
+    }
+  }, [open, mounted, onClose, returnFocusRef])
 
   if (!mounted) return null
 

@@ -143,6 +143,14 @@
   }
 }
 
+@media (max-width: 767px) {
+  /* Keep the shared theme control at the mobile touch-target minimum. */
+  .theme-toggle {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 /* Earn page — reward pulse animations */
 @media (prefers-reduced-motion: no-preference) {
   .reward-checkin .today-card__earned { animation: pulse-gain 0.6s ease-out; }

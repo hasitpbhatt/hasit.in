@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { MAX_WIRE_IMAGES, streamChat, toWireMessages, type ChatSseEvent } from '../lib/chat'
+import { chatComposerPlaceholder, composerMaxHeight, shouldSubmitOnEnter } from '../lib/chat-mobile'
 import { api, normalizeCatalogModel, type CatalogModel } from '../lib/api'
 import { fileToImageDataUrl } from '../lib/image'
 import { useAuth } from '../lib/useAuth'
@@ -89,7 +90,10 @@ export default function Chat() {
   const lastInputRef = useRef('')
   const [retryAvailable, setRetryAvailable] = useState(false)
   const [failedDraft, setFailedDraft] = useState('')
+  const [modelDetailsOpen, setModelDetailsOpen] = useState(false)
+  const [lowBalanceDismissed, setLowBalanceDismissed] = useState(false)
   const scrollRef = useRef<HTMLDivElement | null>(null)
+  const inputRef = useRef<HTMLTextAreaElement | null>(null)
   const pendingRef = useRef('')
   const rafRef = useRef<number | null>(null)
   const stickRef = useRef(true)
@@ -145,6 +149,17 @@ export default function Chat() {
       // The editable composer remains available if storage is blocked.
     }
   }, [])
+
+  const resizeComposer = useCallback(() => {
+    const el = inputRef.current
+    if (!el || typeof window === 'undefined') return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, composerMaxHeight(window.innerWidth))}px`
+  }, [])
+
+  useEffect(() => {
+    resizeComposer()
+  }, [input, resizeComposer])
 
   const messageCount = messages.length
   useEffect(() => {
@@ -447,6 +462,11 @@ export default function Chat() {
     setRetryAvailable(false)
   }
 
+  function chooseSuggestion(prompt: string) {
+    setInput(prompt)
+    requestAnimationFrame(() => inputRef.current?.focus())
+  }
+
   useEffect(() => {
     if (!busy) return
     const onKey = (e: KeyboardEvent) => {
@@ -456,19 +476,23 @@ export default function Chat() {
     return () => window.removeEventListener('keydown', onKey)
   }, [busy])
 
-  if (authLoading) return <p className="py-12 text-center text-sm text-muted">Loading…</p>
+  if (authLoading) {
+    return <p className="px-4 py-12 text-center text-sm text-muted md:px-0">Loading…</p>
+  }
   if (!user) {
     return (
-      <Card className="mx-auto max-w-md p-8 text-center">
-        <h1 className="text-lg font-semibold">Chat</h1>
-        <p className="mt-2 text-sm text-muted">
-          Sign in to chat with The Pool. Credits spend 1:1 on tokens — earn them on the{' '}
-          <Link to="/earn" className="text-accent hover:underline">earn page</Link>.
-        </p>
-        <div className="mt-4 flex justify-center gap-3">
-          <Link to="/login"><Button>Sign in with Google</Button></Link>
-        </div>
-      </Card>
+      <div className="px-4 py-6 md:p-0">
+        <Card className="mx-auto max-w-md p-8 text-center">
+          <h1 className="text-lg font-semibold">Chat</h1>
+          <p className="mt-2 text-sm text-muted">
+            Sign in to chat with The Pool. Credits spend 1:1 on tokens — earn them on the{' '}
+            <Link to="/earn" className="text-accent hover:underline">earn page</Link>.
+          </p>
+          <div className="mt-4 flex justify-center gap-3">
+            <Link to="/login"><Button>Sign in with Google</Button></Link>
+          </div>
+        </Card>
+      </div>
     )
   }
 
@@ -490,228 +514,273 @@ export default function Chat() {
           : ''
 
   // Build dropdown options
-  interface PoolOption {
-    value: string
-    label: string
-    disabled: boolean
-    status: 'unknown' | 'live' | 'slow' | 'down'
-    tier: string
-    flatRate: number
-    vision: boolean
-    [key: string]: unknown
+  const poolOptions = models.map((m) => {
+    const locked = m.access_tier !== 'free' && user.role !== 'admin' && userTierRank < modelTierRank(m.access_tier)
+    const badges = [
+      m.status === 'down' ? 'unavailable' : '',
+      m.capabilities.includes('vision') ? 'vision' : '',
+      m.access_tier !== 'free' ? `${m.access_tier}${locked ? ' · locked' : ''}` : '',
+    ].filter(Boolean)
+    return {
+      value: m.slug,
+      // Native <option> elements cannot render JSX reliably on mobile browsers.
+      label: badges.length > 0 ? `${m.label} — ${badges.join(' · ')}` : m.label,
+      disabled: locked,
+    }
+  })
+
+  const messageScrollToLatest = () => {
+    stickRef.current = true
+    setPinned(true)
+    const el = scrollRef.current
+    if (el) el.scrollTop = el.scrollHeight
   }
 
-  const poolOptions: PoolOption[] = models.map((m) => ({
-    value: m.slug,
-    label: m.label,
-    disabled: m.access_tier !== 'free' && user.role !== 'admin' && userTierRank < modelTierRank(m.access_tier),
-    status: m.status,
-    tier: m.access_tier,
-    flatRate: m.flat_rate_credits,
-    vision: m.capabilities.includes('vision'),
-  }))
-
   return (
-    <div className="flex flex-col h-[calc(100vh-4rem)] lg:h-[calc(100vh-5rem)]">
+    <div className="flex min-h-0 flex-1 flex-col">
       {/* Header with model dropdown */}
-      <header className="flex flex-col gap-3 p-4 bg-surface border-b border-line lg:flex-row lg:items-center lg:justify-between lg:px-6">
-        <div className="flex items-center gap-3">
-          <h1 className="text-lg font-semibold">Chat</h1>
-          <div className="flex flex-col gap-1">
-            <p className="text-xs text-muted">Uses credits (1 credit = 1 token). Earn more on Earn.</p>
-          </div>
-        </div>
-
-        {/* Ad slot in header on mobile (auto-ads mode) */}
-        <div className="w-full lg:hidden" aria-label="Advertisement">
-          <AdSlot format="horizontal" className="mx-auto" />
-        </div>
-
-        <div className="flex items-center gap-3 lg:ml-auto">
-          <div className="w-full sm:w-64 lg:w-72">
+      <header className="flex shrink-0 items-center gap-2 border-b border-line bg-surface px-3 py-2 sm:px-4 lg:justify-between lg:px-6">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <h1 className="sr-only lg:not-sr-only lg:text-lg lg:font-semibold">Chat</h1>
+          <div className="min-w-0 flex-1 sm:w-64 sm:flex-none lg:w-72">
+            <label className="sr-only" htmlFor="chat-model-select">Model</label>
             <Select
+              id="chat-model-select"
+              className="w-full"
               value={selected}
               onChange={setSelected}
               placeholder="Select a model…"
               options={poolOptions}
-              renderOption={(opt) => (
-                <div className="flex items-center gap-2">
-                  <span className={`h-2 w-2 rounded-full ${statusDot[opt.status]}`} aria-hidden="true" />
-                  <span className="font-medium">{opt.label}</span>
-                  {opt.vision && (
-                    <span className="rounded bg-gain/10 px-1.5 py-0.5 text-2xs font-medium text-gain">
-                      vision
-                    </span>
-                  )}
-                  {opt.tier !== 'free' && (
-                    <span className="rounded bg-accent/10 px-1.5 py-0.5 text-2xs font-medium text-accent">
-                      🔒 {opt.tier}
-                    </span>
-                  )}
-                  {opt.disabled && <span className="text-xs text-muted ml-auto">locked</span>}
-                </div>
-              )}
             />
           </div>
         </div>
+        <p className="hidden text-xs text-muted lg:block">
+          Uses credits (1 credit = 1 token). Earn more on Earn.
+        </p>
       </header>
 
       {/* Main chat area */}
-      <main className="flex-1 flex flex-col overflow-hidden">
-        {/* Active model info banner */}
-        <div className="px-4 py-2 border-b border-line bg-surface-2/50 flex-shrink-0">
-          {model && (
-            <div className="flex flex-wrap items-center gap-3 text-sm">
-              <span className={`h-2 w-2 rounded-full ${statusDot[model.status]}`} />
-              <span className="font-semibold">{model.label}</span>
-              <span className="text-muted">The Pool</span>
+      <section className="flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Chat">
+        {model && (
+          <>
+            {/* Compact active-model status strip */}
+            <div className="flex shrink-0 items-center gap-2 border-b border-line bg-surface-2/50 px-3 py-0.5 sm:px-4">
+              <span className={`h-2 w-2 shrink-0 rounded-full ${statusDot[model.status]}`} aria-hidden="true" />
+              <span className="min-w-0 flex-1 truncate text-sm font-semibold">{model.label}</span>
+              <span className="hidden shrink-0 text-xs text-muted sm:inline">The Pool</span>
               {model.capabilities.includes('vision') && (
-                <span className="rounded bg-gain/10 px-1.5 py-0.5 text-xs font-medium text-gain">
-                  image input
+                <span className="shrink-0 rounded bg-gain/10 px-1.5 py-0.5 text-2xs font-medium text-gain">
+                  vision
                 </span>
               )}
-              <span className="num ml-auto text-muted">
-                flat {model.flat_rate_credits.toLocaleString('en-US')} cr if usage unreported
-              </span>
-              {modelLocked && (
-                <span className="text-warn">requires {model.access_tier} tier — upgrade not available yet</span>
-              )}
-              {model.scoped_only === 1 && (
-                <span className="text-muted">scoped credits only — global balance can't buy this model</span>
-              )}
-              {model.status === 'down' && (
-                <span className="text-warn">all configs down — requests will fail free</span>
-              )}
+              {modelLocked && <span className="shrink-0 text-xs text-warn">locked</span>}
+              {model.status === 'down' && <span className="shrink-0 text-xs text-warn">down</span>}
+              <button
+                type="button"
+                onClick={() => setModelDetailsOpen((open) => !open)}
+                className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md text-muted hover:bg-surface-2 hover:text-content lg:hidden"
+                aria-expanded={modelDetailsOpen}
+                aria-controls="chat-model-details"
+                aria-label={modelDetailsOpen ? 'Hide model details' : 'Show model details'}
+              >
+                <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M11.25 11.25h.75v5.25m-.75-8.25h.008v.008H11.25V8.25zm9.75 3.75a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+              </button>
             </div>
-          )}
-        </div>
+            <div
+              id="chat-model-details"
+              className={`${modelDetailsOpen ? 'block' : 'hidden'} shrink-0 border-b border-line bg-surface-2/30 px-3 py-2 text-xs text-muted sm:px-4 lg:block`}
+            >
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="num">
+                  flat {model.flat_rate_credits.toLocaleString('en-US')} cr if usage unreported
+                </span>
+                {model.capabilities.includes('vision') && <span>Image input supported</span>}
+                {modelLocked && (
+                  <span className="text-warn">requires {model.access_tier} tier — upgrade not available yet</span>
+                )}
+                {model.scoped_only === 1 && (
+                  <span>scoped credits only — global balance can&apos;t buy this model</span>
+                )}
+                {model.status === 'down' && (
+                  <span className="text-warn">all configs down — requests will fail free</span>
+                )}
+              </div>
+            </div>
+          </>
+        )}
 
         {/* Messages */}
-        <div
-          ref={scrollRef}
-          onScroll={handleScroll}
-          role="log"
-          aria-label="Chat messages"
-          aria-busy={busy}
-          tabIndex={0}
-          className="flex-1 overflow-y-auto p-4 space-y-4"
-        >
-          {messages.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center gap-4 text-center text-muted px-4">
-              <p className="text-sm max-w-md leading-relaxed">
-                A community-owned arena for indie AI models. Spend earned credits (1 cr = 1 token) on models in The Pool.
-              </p>
-              <p className="text-sm max-w-md">
-                Ask {model?.label ?? 'a model'} anything.
-              </p>
-              <div className="flex flex-wrap justify-center gap-2 mt-4 max-w-md">
-                {['Explain quantum entanglement simply', 'Write a Python quicksort', 'Summarize this in 3 bullets', 'Debug this code'].map((p) => (
-                  <button key={p} type="button" onClick={() => setInput(p)} className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs text-muted hover:text-content hover:bg-surface-2 transition-colors">{p}</button>
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div
+            ref={scrollRef}
+            onScroll={handleScroll}
+            role="log"
+            aria-label="Chat messages"
+            aria-busy={busy}
+            aria-live="polite"
+            tabIndex={0}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 sm:p-4"
+          >
+            {messages.length === 0 ? (
+              <div className="flex min-h-full flex-col items-center justify-center gap-3 px-2 text-center text-muted">
+                <p className="text-base font-medium text-content">What can I help with?</p>
+                <p className="max-w-md text-sm">Ask {model?.label ?? 'a model'} anything.</p>
+                <div className="grid w-full max-w-md grid-cols-1 gap-2 sm:grid-cols-2">
+                  {['Explain quantum entanglement simply', 'Write a Python quicksort', 'Summarize this in 3 bullets', 'Debug this code'].map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => chooseSuggestion(p)}
+                      className="flex min-h-[44px] items-center rounded-xl border border-line bg-surface px-3 py-2 text-left text-sm text-muted transition-colors hover:bg-surface-2 hover:text-content"
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-4">
+                {messages.map((m) => (
+                  <div key={m.id} className={m.role === 'user' ? 'flex justify-end' : 'flex justify-start'}>
+                    <div className={`flex min-w-0 flex-col gap-1 ${m.role === 'user' ? 'max-w-[88%] sm:max-w-[85%]' : 'max-w-[95%] sm:max-w-[85%]'}`}>
+                      {m.role === 'assistant' && (
+                        <p className="ml-1 text-xs font-semibold text-accent">
+                          {m.model ?? (model?.label ?? 'assistant')}
+                        </p>
+                      )}
+                      <div
+                        className={`inline-block min-w-0 max-w-full whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2.5 text-sm [overflow-wrap:anywhere] sm:px-4 ${
+                          m.role === 'user' ? 'bg-accent/15 rounded-tr-sm' : 'bg-surface-2 rounded-tl-sm'
+                        }`}
+                      >
+                        {m.images && m.images.length > 0 && (
+                          <div className="mb-2 grid grid-cols-2 gap-2">
+                            {m.images.map((src, index) => (
+                              <img
+                                key={index}
+                                src={src}
+                                alt={`Attachment ${index + 1}`}
+                                className="h-24 w-24 max-w-full rounded-lg border border-line object-cover sm:h-32 sm:w-32"
+                              />
+                            ))}
+                          </div>
+                        )}
+                        {m.content || (m.streaming ? <span role="status" className="text-muted">thinking…</span> : null)}
+                        {m.error && <span className="text-loss">{m.error}</span>}
+                      </div>
+                      {m.cost && (
+                        <p className="num ml-1 text-xs text-muted">
+                          {m.cost.credits == null
+                            ? 'billing pending'
+                            : `${m.cost.credits.toLocaleString('en-US')} cr`}
+                          <span className="sm:hidden">
+                            {m.cost.latencyMs != null ? ` · ${(m.cost.latencyMs / 1000).toFixed(2)}s` : ''}
+                          </span>
+                          <span className="hidden sm:inline">
+                            {m.cost.input != null && m.cost.output != null
+                              ? ` — ${m.cost.input.toLocaleString('en-US')} in · ${m.cost.output.toLocaleString('en-US')} out`
+                              : ''}
+                            {billingNote(m.cost)}
+                            {m.cost.latencyMs != null ? ` · ${(m.cost.latencyMs / 1000).toFixed(2)}s` : ''}
+                            {m.cost.firstTokenMs != null ? ` · first token ${(m.cost.firstTokenMs / 1000).toFixed(2)}s` : ''}
+                            {m.cost.tokensPerSec != null ? ` · ${Math.round(m.cost.tokensPerSec)} tok/s` : ''}
+                          </span>
+                        </p>
+                      )}
+                    </div>
+                  </div>
                 ))}
               </div>
-              <p className="num text-xs max-w-md mt-4">
-                Billing uses provider-reported token counts; flat rate applies only when usage is unreported or a stream is stopped early.
-              </p>
+            )}
+
+            {/* Ad slot between messages and composer - desktop (auto-ads mode) */}
+            <div className="hidden px-4 py-2 lg:block" aria-label="Advertisement">
+              <AdSlot format="horizontal" className="mx-auto max-w-2xl" />
             </div>
-          ) : (
-            <div className="flex flex-col gap-4">
-              {messages.map((m) => (
-                <div key={m.id} className={m.role === 'user' ? 'flex justify-end' : 'flex justify-start'}>
-                  <div className="flex flex-col gap-1 max-w-[85%]">
-                    {m.role === 'assistant' && (
-                      <p className="text-xs font-semibold text-accent ml-1">
-                        {m.model ?? (model?.label ?? 'assistant')}
-                      </p>
-                    )}
-                    <div
-                      className={`inline-block max-w-full whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-sm ${
-                        m.role === 'user' ? 'bg-accent/15 rounded-tr-sm' : 'bg-surface-2 rounded-tl-sm'
-                      }`}
-                    >
-                      {m.images && m.images.length > 0 && (
-                        <div className="mb-2 flex flex-wrap gap-2">
-                          {m.images.map((src, index) => (
-                            <img
-                              key={index}
-                              src={src}
-                              alt={`Attachment ${index + 1}`}
-                              className="h-32 w-32 rounded-lg border border-line object-cover"
-                            />
-                          ))}
-                        </div>
-                      )}
-                      {m.content || (m.streaming ? <span role="status" className="text-muted">thinking…</span> : null)}
-                      {m.error && <span className="text-loss">{m.error}</span>}
-                    </div>
-                    {m.cost && (
-                      <p className="num text-xs text-muted ml-1">
-                        {m.cost.credits == null
-                          ? 'billing pending — no charge recorded'
-                          : `${m.cost.credits.toLocaleString('en-US')} cr`}
-                        {m.cost.input != null && m.cost.output != null
-                          ? ` — ${m.cost.input.toLocaleString('en-US')} in · ${m.cost.output.toLocaleString('en-US')} out`
-                          : ''}
-                        {billingNote(m.cost)}
-                        {m.cost.latencyMs != null ? ` · ${(m.cost.latencyMs / 1000).toFixed(2)}s` : ''}
-                        {m.cost.firstTokenMs != null ? ` · first token ${(m.cost.firstTokenMs / 1000).toFixed(2)}s` : ''}
-                        {m.cost.tokensPerSec != null ? ` · ${Math.round(m.cost.tokensPerSec)} tok/s` : ''}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+          </div>
+
           {!pinned && messages.length > 0 && (
             <button
-              onClick={() => {
-                stickRef.current = true
-                setPinned(true)
-                const el = scrollRef.current
-                if (el) el.scrollTop = el.scrollHeight
-              }}
-              className="btn-secondary self-center shadow-lg"
+              type="button"
+              onClick={messageScrollToLatest}
+              className="btn-secondary absolute bottom-3 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap shadow-lg"
             >
               Jump to latest ↓
             </button>
           )}
-
-          {/* Ad slot between messages and composer - desktop (auto-ads mode) */}
-          <div className="hidden lg:block px-4 py-2" aria-label="Advertisement">
-            <AdSlot format="horizontal" className="mx-auto max-w-2xl" />
-          </div>
         </div>
 
         {/* Banner */}
         {banner && (
-          <div className={`flex flex-wrap items-center gap-2 px-4 py-2 border-t border-line ${banner.kind === 'err' ? 'text-loss' : 'text-warn'} bg-surface/50 flex-shrink-0`}>
-            <span className="flex-1 text-sm">{banner.text}</span>
-            {banner.action && (
-              <Link to={banner.action.to} className="text-accent hover:underline">{banner.action.label}</Link>
-            )}
-            {!busy && retryAvailable && (
-              <button onClick={restoreFailedDraft} className="text-accent hover:underline text-sm">
-                Restore failed prompt
+          <div
+            role="alert"
+            className={`flex shrink-0 flex-col gap-1 border-t border-line px-3 py-2 text-xs sm:px-4 sm:text-sm ${banner.kind === 'err' ? 'text-loss' : 'text-warn'} bg-surface/50`}
+          >
+            <div className="flex items-start gap-2">
+              <span className="min-w-0 flex-1 break-words leading-relaxed">{banner.text}</span>
+              <button
+                type="button"
+                onClick={() => setBanner(null)}
+                className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md text-muted hover:bg-surface-2 hover:text-content"
+                aria-label="Dismiss message"
+              >
+                <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
               </button>
+            </div>
+            {(banner.action || (!busy && retryAvailable)) && (
+              <div className="-mt-2 flex flex-wrap items-center gap-2">
+                {banner.action && (
+                  <Link to={banner.action.to} className="inline-flex min-h-[44px] items-center px-1 text-accent hover:underline">
+                    {banner.action.label}
+                  </Link>
+                )}
+                {!busy && retryAvailable && (
+                  <button type="button" onClick={restoreFailedDraft} className="inline-flex min-h-[44px] items-center px-1 text-accent hover:underline">
+                    Restore failed prompt
+                  </button>
+                )}
+              </div>
             )}
-            <button onClick={() => setBanner(null)} className="min-h-[44px] px-2 text-muted hover:text-content" aria-label="Dismiss message">
-              Dismiss
-            </button>
           </div>
         )}
 
         {/* Low balance warning */}
-        {user.balance_credits < 100_000 && (
-          <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-t border-line text-warn text-sm bg-surface/50 flex-shrink-0">
-            <span>Low balance: <Credits value={user.balance_credits} /> cr — your streak check-in gives +50,000 cr.</span>
-            <Link to="/earn" className="text-accent hover:underline">Earn more</Link>
+        {user.balance_credits < 100_000 && !lowBalanceDismissed && (
+          <div
+            role="status"
+            className="flex shrink-0 items-center gap-1 border-t border-line bg-surface/50 px-3 text-xs text-warn sm:px-4 sm:text-sm"
+          >
+            <span className="min-w-0 flex-1 py-2">
+              Low balance: <Credits value={user.balance_credits} /> cr
+              <span className="hidden sm:inline"> — your streak check-in gives +50,000 cr.</span>
+            </span>
+            <Link to="/earn" className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center px-1 text-accent hover:underline">
+              Earn
+            </Link>
+            <button
+              type="button"
+              onClick={() => setLowBalanceDismissed(true)}
+              className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md text-muted hover:bg-surface-2 hover:text-content"
+              aria-label="Dismiss low balance warning"
+            >
+              <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
           </div>
         )}
 
-        {/* Composer - sticky at bottom */}
-        <form className="flex flex-col gap-2 p-4 border-t border-line bg-surface/50 flex-shrink-0" onSubmit={send}>
+        {/* Composer */}
+        <form
+          className="flex shrink-0 flex-col gap-2 border-t border-line bg-surface/50 px-3 pt-2 pb-[calc(0.5rem_+_env(safe-area-inset-bottom))] sm:px-4 sm:py-3"
+          onSubmit={send}
+        >
           {attachments.length > 0 && (
-            <div className="flex flex-wrap items-end gap-2">
+            <div className="flex flex-wrap items-center gap-3">
               {attachments.map((src, index) => (
                 <div key={index} className="relative">
                   <img
@@ -723,10 +792,12 @@ export default function Chat() {
                     type="button"
                     onClick={() => removeAttachment(index)}
                     disabled={busy}
-                    className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-line bg-surface text-xs text-muted hover:text-content disabled:opacity-40"
+                    className="absolute -right-3 -top-3 flex h-11 w-11 items-center justify-center rounded-full disabled:opacity-40"
                     aria-label={`Remove attachment ${index + 1}`}
                   >
-                    ✕
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full border border-line bg-surface text-xs text-muted hover:text-content">
+                      ✕
+                    </span>
                   </button>
                 </div>
               ))}
@@ -735,69 +806,78 @@ export default function Chat() {
               </span>
             </div>
           )}
-          <div className="flex items-end gap-2">
+          <div>
             <label className="sr-only" htmlFor="chat-input">Message</label>
             <textarea
+              ref={inputRef}
               id="chat-input"
-              className="input min-h-[48px] max-h-[200px] flex-1 resize-none text-[16px] sm:text-sm"
+              className="input max-h-[160px] min-h-[44px] w-full resize-none overflow-y-auto text-[16px] sm:max-h-[200px] sm:text-sm"
               rows={1}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault()
-                  void send(e as unknown as FormEvent)
-                }
+                if (e.key !== 'Enter' || typeof window === 'undefined') return
+                if (!shouldSubmitOnEnter(window.innerWidth, e.shiftKey)) return
+                e.preventDefault()
+                void send(e as unknown as FormEvent)
               }}
-              placeholder={
-                model
-                  ? modelHasVision
-                    ? `Ask ${model.label} or attach an image…`
-                    : `Ask ${model.label}…`
-                  : 'Ask anything…'
-              }
-              style={{ height: 'auto' }}
+              placeholder={chatComposerPlaceholder(modelHasVision)}
             />
-            {failedDraft && !retryAvailable && (
-              <button type="button" onClick={restoreFailedDraft} disabled={busy} className="text-accent hover:underline text-sm">
-                Restore draft
-              </button>
-            )}
-            {modelHasVision && (
-              <>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  className="hidden"
-                  onChange={(event) => void attachImages(event)}
-                />
-                <Button
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-1">
+              {modelHasVision && (
+                <>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={(event) => void attachImages(event)}
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="shrink-0 px-3"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={busy || attaching || attachments.length >= MAX_ATTACHMENTS}
+                    title="Attach images (this model accepts image input)"
+                    aria-label="Attach images"
+                  >
+                    {attaching ? 'Reading…' : 'Attach'}
+                  </Button>
+                </>
+              )}
+              {failedDraft && !retryAvailable && (
+                <button
                   type="button"
-                  variant="secondary"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={busy || attaching || attachments.length >= MAX_ATTACHMENTS}
-                  title="Attach images (this model accepts image input)"
+                  onClick={restoreFailedDraft}
+                  disabled={busy}
+                  className="min-h-[44px] min-w-0 truncate px-1 text-sm text-accent hover:underline disabled:opacity-50"
                 >
-                  {attaching ? 'Reading…' : 'Attach'}
-                </Button>
-              </>
-            )}
-            {busy ? (
-              <Button type="button" variant="secondary" onClick={stop} title="Stop (Esc)">Stop</Button>
-            ) : (
-              <>
-                <span className="num text-xs text-muted">{user.balance_credits.toLocaleString('en-US')} cr</span>
-                <Button type="submit" disabled={!canSend} title={canSend ? 'Send (Enter)' : sendBlockReason}>Send</Button>
-              </>
-            )}
+                  <span className="sm:hidden">Restore</span>
+                  <span className="hidden sm:inline">Restore draft</span>
+                </button>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="num hidden text-xs text-muted min-[360px]:inline">
+                {user.balance_credits.toLocaleString('en-US')} cr
+              </span>
+              {busy ? (
+                <Button type="button" variant="secondary" onClick={stop} title="Stop (Esc)">Stop</Button>
+              ) : (
+                <Button type="submit" disabled={!canSend} title={canSend ? 'Send message' : sendBlockReason}>Send</Button>
+              )}
+            </div>
           </div>
         </form>
-        <p className="num text-xs text-muted px-4 pb-4 flex-shrink-0">
+        <p className="num hidden shrink-0 px-4 pb-3 text-xs text-muted sm:block">
           spendable: <Credits value={user.balance_credits} /> cr · Enter sends, Shift+Enter for a new line · Esc stops
         </p>
-      </main>
+      </section>
     </div>
   )
 }
