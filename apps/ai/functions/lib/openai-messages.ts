@@ -10,8 +10,10 @@ export type TextPart = { type: 'text'; text: string }
 export type ImagePart = { type: 'image_url'; image_url: { url: string; detail?: string } }
 export type ChatContentPart = TextPart | ImagePart
 
+export type ChatRole = 'system' | 'user' | 'assistant'
+
 export type ChatMessage = {
-  role: 'system' | 'user' | 'assistant'
+  role: ChatRole
   content: string | ChatContentPart[]
 }
 
@@ -31,8 +33,46 @@ export const MAX_IMAGES_PER_REQUEST = 8
 /** Aggregate payload ceiling so many individually valid images cannot add up to an unbounded body. */
 export const MAX_TOTAL_IMAGE_URL_CHARS = 20_000_000
 
-const ROLES = new Set<string>(['system', 'user', 'assistant'])
+/**
+ * OpenAI's wire roles vs the canonical roles forwarded to pool upstreams.
+ * `developer` replaces `system` in newer OpenAI models/SDKs, but most
+ * OpenAI-compatible upstreams still accept only system/user/assistant, so
+ * normalize it centrally before routing. Unsupported tool roles are never
+ * mapped because doing so would silently discard tool-call semantics.
+ */
+const ROLE_ALIASES: Record<string, ChatRole> = {
+  system: 'system',
+  developer: 'system',
+  user: 'user',
+  assistant: 'assistant',
+}
+const UNSUPPORTED_TOOL_ROLES = new Set<string>(['tool', 'function'])
+const MAX_ROLE_ERROR_CHARS = 64
 const IMAGE_DETAILS = new Set<string>(['auto', 'low', 'high'])
+
+export type RoleNormalizationResult =
+  | { ok: true; role: ChatRole }
+  | { ok: false; error: string }
+
+/** Maps one protocol's message role into the canonical pool chat role. */
+export function normalizeChatRole(role: unknown, index: number, label = 'messages'): RoleNormalizationResult {
+  if (typeof role !== 'string') {
+    return { ok: false, error: `${label}[${index}].role must be system, developer, user, or assistant.` }
+  }
+  const canonical = ROLE_ALIASES[role]
+  if (canonical) return { ok: true, role: canonical }
+  const shown = JSON.stringify(role.length > MAX_ROLE_ERROR_CHARS ? `${role.slice(0, MAX_ROLE_ERROR_CHARS - 1)}…` : role)
+  if (UNSUPPORTED_TOOL_ROLES.has(role)) {
+    return {
+      ok: false,
+      error: `${label}[${index}].role ${shown} is not supported: this gateway does not support tools or function calling.`,
+    }
+  }
+  return {
+    ok: false,
+    error: `${label}[${index}].role ${shown} is not supported; expected system, developer, user, or assistant.`,
+  }
+}
 const DATA_IMAGE = /^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i
 
 type ImageBudget = { remaining: number; remainingChars: number }
@@ -161,9 +201,20 @@ export function parseOpenAiMessages(raw: unknown): ParseMessagesResult {
     if (!item || typeof item !== 'object') {
       return { ok: false, error: `messages[${index}] must be an object.` }
     }
-    const role = (item as { role?: unknown }).role
-    if (typeof role !== 'string' || !ROLES.has(role)) {
-      return { ok: false, error: `messages[${index}].role must be system, user, or assistant.` }
+    const roleResult = normalizeChatRole((item as { role?: unknown }).role, index)
+    if (!roleResult.ok) return roleResult
+    const role = roleResult.role
+
+    const toolCalls = (item as { tool_calls?: unknown }).tool_calls
+    const functionCall = (item as { function_call?: unknown }).function_call
+    const hasToolCalls =
+      (Array.isArray(toolCalls) && toolCalls.length > 0) ||
+      (toolCalls != null && !Array.isArray(toolCalls))
+    if (hasToolCalls || functionCall != null) {
+      return {
+        ok: false,
+        error: `messages[${index}] uses tool_calls or function_call, but this gateway does not support tools or function calling.`,
+      }
     }
 
     const rawContent = (item as { content?: unknown }).content
@@ -181,7 +232,7 @@ export function parseOpenAiMessages(raw: unknown): ParseMessagesResult {
       return { ok: false, error: `messages[${index}].content is invalid or exceeds the size limit.${detail}` }
     }
 
-    messages.push({ role: role as ChatMessage['role'], content })
+    messages.push({ role, content })
   }
 
   return { ok: true, messages }

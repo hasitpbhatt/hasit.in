@@ -64,6 +64,14 @@ function messagesRequest(body: Record<string, unknown>) {
   }, env)
 }
 
+function chatCompletionsRequest(body: Record<string, unknown>) {
+  return openAiRoutes.request('/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'x-api-key': API_TOKEN, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: 'test-model', ...body }),
+  }, env)
+}
+
 test('/v1/messages returns an Anthropic message for a non-streaming pool call', async () => {
   await addProvider('prov-anthropic-json', 1)
   const originalFetch = globalThis.fetch
@@ -208,6 +216,101 @@ test('/v1/responses forwards an x-api-key credential to the inner chat route', a
   }, env)
   assert.equal(response.status, 404)
   assert.equal((await response.json() as { error: { code: string } }).error.code, 'model_not_found')
+})
+
+test('/v1/chat/completions normalizes a developer message at index 3 before calling upstream', async () => {
+  await addProvider('prov-chat-developer', 1)
+  const originalFetch = globalThis.fetch
+  const captured: { messages?: Array<{ role: string; content: unknown }> } = {}
+  const encoder = new TextEncoder()
+  globalThis.fetch = (async (_input, init) => {
+    const parsed = JSON.parse(String(init?.body)) as { messages?: Array<{ role: string; content: unknown }> }
+    captured.messages = parsed.messages
+    return new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"ok"}}]}\n\n'))
+        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":1,"total_tokens":6}}\n\n'))
+        controller.enqueue(encoder.encode('data: [DONE]\n\n'))
+        controller.close()
+      },
+    }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+  }) as typeof fetch
+  try {
+    const response = await chatCompletionsRequest({
+      // An empty tools array is a common SDK default and stays accepted.
+      tools: [],
+      messages: [
+        { role: 'system', content: 'rules' },
+        { role: 'user', content: 'question' },
+        { role: 'assistant', content: 'answer' },
+        { role: 'developer', content: 'newer instructions' },
+      ],
+      stream: false,
+    })
+    assert.equal(response.status, 200)
+    assert.deepEqual(captured.messages?.map((message) => message.role), ['system', 'user', 'assistant', 'system'])
+    assert.equal(captured.messages?.[3].content, 'newer instructions')
+    const body = await response.json() as { choices: Array<{ message: { content: string } }> }
+    assert.equal(body.choices[0].message.content, 'ok')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('/v1/chat/completions rejects tool roles before calling upstream', async () => {
+  const originalFetch = globalThis.fetch
+  let called = false
+  globalThis.fetch = (async () => {
+    called = true
+    throw new Error('upstream should not be called for an unsupported role')
+  }) as typeof fetch
+  try {
+    const response = await chatCompletionsRequest({
+      messages: [
+        { role: 'user', content: 'hi' },
+        { role: 'tool', content: 'tool result', tool_call_id: 'call_1' },
+      ],
+      stream: false,
+    })
+    assert.equal(response.status, 400)
+    const body = await response.json() as { error: { code: string; message: string } }
+    assert.equal(body.error.code, 'invalid_messages')
+    assert.match(body.error.message, /messages\[1\]\.role/)
+    assert.match(body.error.message, /does not support tools or function calling/)
+    assert.equal(called, false)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('/v1/chat/completions rejects tool request fields before calling upstream', async () => {
+  const originalFetch = globalThis.fetch
+  let called = false
+  globalThis.fetch = (async () => {
+    called = true
+    throw new Error('upstream should not be called when tools are requested')
+  }) as typeof fetch
+  try {
+    for (const extra of [
+      { tools: [{ type: 'function', function: { name: 'lookup', parameters: { type: 'object' } } }] },
+      { tool_choice: 'auto' },
+      { functions: [{ name: 'lookup' }] },
+      { function_call: 'auto' },
+    ]) {
+      const response = await chatCompletionsRequest({
+        messages: [{ role: 'user', content: 'hi' }],
+        stream: false,
+        ...extra,
+      })
+      assert.equal(response.status, 400)
+      const body = await response.json() as { error: { code: string; message: string } }
+      assert.equal(body.error.code, 'unsupported_option')
+      assert.match(body.error.message, /tools or function calling/)
+    }
+    assert.equal(called, false)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })
 
 test('/v1 CORS preflight allows the Anthropic headers', async () => {

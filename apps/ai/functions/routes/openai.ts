@@ -412,6 +412,10 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
     frequency_penalty?: unknown
     n?: unknown
     request_id?: unknown
+    tools?: unknown
+    tool_choice?: unknown
+    functions?: unknown
+    function_call?: unknown
   }>(c.req.raw)
   if (!parsed.ok) {
     return c.json(openAiBody('invalid_request_error', 'Request body is too large.', 'payload_too_large'), 413)
@@ -421,6 +425,21 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
   if (payload?.stop !== undefined || payload?.presence_penalty !== undefined ||
       payload?.frequency_penalty !== undefined || (payload?.n !== undefined && payload.n !== 1)) {
     return c.json(openAiBody('invalid_request_error', 'The request uses unsupported chat-completions options.', 'unsupported_option'), 400)
+  }
+  const hasTools =
+    (payload?.tools !== undefined && !(Array.isArray(payload.tools) && payload.tools.length === 0)) ||
+    (payload?.functions !== undefined && !(Array.isArray(payload.functions) && payload.functions.length === 0)) ||
+    payload?.tool_choice !== undefined ||
+    payload?.function_call !== undefined
+  if (hasTools) {
+    return c.json(
+      openAiBody(
+        'invalid_request_error',
+        'The request uses tools or function calling, which this gateway does not support.',
+        'unsupported_option',
+      ),
+      400,
+    )
   }
   const responseFormat = payload?.response_format === undefined
     ? null

@@ -36,7 +36,8 @@
 // time so concurrent traffic spreads across keys.
 
 import { decryptSecret } from './crypto'
-import type { ChatContentPart } from './openai-messages'
+import type { ChatMessage } from './openai-messages'
+export type { ChatMessage }
 import { pickProxy, markProxyCooldown } from './proxy'
 import type { Bindings, ModelProviderRow, ModelRow, UpstreamKeyRow, UpstreamProviderRow, UpstreamProviderWithModel } from './types'
 import { assertSafeBaseUrl } from './validate'
@@ -372,11 +373,6 @@ export function selectProviderKey(keys: UpstreamKeyRow[], now: number): Upstream
   return [...pool].sort(
     (a, b) => a.priority - b.priority || (a.last_used_at ?? 0) - (b.last_used_at ?? 0),
   )[0]
-}
-
-export type ChatMessage = {
-  role: 'system' | 'user' | 'assistant'
-  content: string | ChatContentPart[]
 }
 
 export type UpstreamCall = {

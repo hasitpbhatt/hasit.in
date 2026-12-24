@@ -32,8 +32,11 @@ const SURFACES: Surface[] = [
         OpenAI request/response. Accepts <code className="num">model</code>, <code className="num">messages</code>,{' '}
         <code className="num">max_tokens</code>, <code className="num">temperature</code>,{' '}
         <code className="num">top_p</code>, <code className="num">stream</code>,{' '}
-        <code className="num">stream_options.include_usage</code>. Requests draw from The Pool and are
-        charged in credits.
+        <code className="num">stream_options.include_usage</code>. Message roles are{' '}
+        <code className="num">system</code>, <code className="num">developer</code> (normalized to{' '}
+        <code className="num">system</code>), <code className="num">user</code>, and{' '}
+        <code className="num">assistant</code>. Tools and function calling are not supported and are
+        rejected with a 400. Requests draw from The Pool and are charged in credits.
       </>
     ),
     recommended: true,
@@ -49,8 +52,11 @@ const SURFACES: Surface[] = [
         Non-streaming only. Accepts <code className="num">input</code>, <code className="num">instructions</code>,{' '}
         <code className="num">max_output_tokens</code>, <code className="num">temperature</code>,{' '}
         <code className="num">top_p</code> and <code className="num">text.format</code> (text, json_object, or a
-        named json_schema). Tools, <code className="num">previous_response_id</code> and stored responses are
-        rejected with a 400. Send an <code className="num">Idempotency-Key</code> to replay a response for 24h.
+        named json_schema). Input roles are <code className="num">system</code>,{' '}
+        <code className="num">developer</code> (normalized to <code className="num">system</code>),{' '}
+        <code className="num">user</code>, and <code className="num">assistant</code>. Tools,{' '}
+        <code className="num">previous_response_id</code> and stored responses are rejected with a 400. Send an{' '}
+        <code className="num">Idempotency-Key</code> to replay a response for 24h.
       </>
     ),
   },

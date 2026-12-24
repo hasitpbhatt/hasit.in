@@ -1,4 +1,4 @@
-import { parseOpenAiMessages, type ChatMessage } from './openai-messages.ts'
+import { normalizeChatRole, parseOpenAiMessages, type ChatMessage } from './openai-messages.ts'
 
 export type ChatResponseFormat =
   | { type: 'json_object' }
@@ -91,10 +91,9 @@ function toInputMessages(input: unknown): { ok: true; messages: ChatMessage[] } 
   const messages: unknown[] = []
   for (const [index, item] of input.entries()) {
     if (!isRecord(item)) return { ok: false, error: `input[${index}] must be an object.` }
-    const role = item.role === 'developer' ? 'system' : item.role
-    if (role !== 'system' && role !== 'user' && role !== 'assistant') {
-      return { ok: false, error: `input[${index}].role must be system, developer, user, or assistant.` }
-    }
+    const roleResult = normalizeChatRole(item.role, index, 'input')
+    if (!roleResult.ok) return roleResult
+    const role = roleResult.role
 
     let content: unknown = item.content
     if (Array.isArray(content)) {

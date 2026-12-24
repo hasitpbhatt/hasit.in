@@ -69,6 +69,35 @@ test('Responses instructions, developer role, and output token limit map to chat
   ]);
 });
 
+test('Responses accepts a developer message at index 3 and rejects tool roles explicitly', () => {
+  const result = parseResponsesRequest({
+    model: 'study-fast',
+    input: [
+      { role: 'system', content: 'rules' },
+      { role: 'user', content: 'question' },
+      { role: 'assistant', content: 'answer' },
+      { role: 'developer', content: 'newer instructions' },
+    ],
+  });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.deepEqual(result.request.messages.map((message) => message.role), ['system', 'user', 'assistant', 'system']);
+  assert.equal(result.request.messages[3].content, 'newer instructions');
+
+  const toolResult = parseResponsesRequest({
+    model: 'study-fast',
+    input: [
+      { role: 'user', content: 'hello' },
+      { role: 'tool', content: 'tool output' },
+    ],
+  });
+  assert.equal(toolResult.ok, false);
+  if (!toolResult.ok) {
+    assert.match(toolResult.error, /input\[1\]\.role/);
+    assert.match(toolResult.error, /does not support tools or function calling/);
+  }
+});
+
 test('Responses structured output maps json_object and json_schema safely', () => {
   assert.deepEqual(parseChatResponseFormat({ type: 'json_object' }), { type: 'json_object' });
   assert.deepEqual(

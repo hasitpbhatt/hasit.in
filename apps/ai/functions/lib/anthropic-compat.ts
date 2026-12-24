@@ -162,6 +162,12 @@ export function parseAnthropicRequest(value: unknown): AnthropicParseResult {
 
   const system = systemText(value.system)
   if (system === false) return { ok: false, error: 'system must be a string or an array of text blocks.' }
+  if (system !== null && system.length > MAX_MESSAGE_TEXT_CHARS) {
+    return {
+      ok: false,
+      error: `system exceeds ${MAX_MESSAGE_TEXT_CHARS.toLocaleString('en-US')} text characters.`,
+    }
+  }
 
   if (!Array.isArray(value.messages) || value.messages.length === 0) {
     return { ok: false, error: 'messages must be a non-empty array.' }

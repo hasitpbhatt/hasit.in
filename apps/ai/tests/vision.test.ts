@@ -78,13 +78,81 @@ test('parseOpenAiMessages: an empty image URL rejects the request', () => {
   assert.equal(result.ok, false)
 })
 
-test('parseOpenAiMessages: an unsupported role rejects the request', () => {
+test('parseOpenAiMessages: developer role maps to system in place', () => {
+  const messages = parse([
+    { role: 'system', content: 'base rules' },
+    { role: 'user', content: 'question' },
+    { role: 'assistant', content: 'answer' },
+    { role: 'developer', content: 'newer developer instructions' },
+  ])
+  assert.deepEqual(messages.map((message) => message.role), ['system', 'user', 'assistant', 'system'])
+  assert.equal(messages[3].content, 'newer developer instructions')
+})
+
+test('parseOpenAiMessages: developer role keeps multimodal content', () => {
+  const messages = parse([
+    {
+      role: 'developer',
+      content: [{ type: 'text', text: 'look closely' }, imagePart('data:image/png;base64,AAAA')],
+    },
+  ])
+  assert.equal(messages[0].role, 'system')
+  assert.deepEqual(messages[0].content, [
+    { type: 'text', text: 'look closely' },
+    { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } },
+  ])
+})
+
+test('parseOpenAiMessages: developer content errors report the original message index', () => {
   const result = parseOpenAiMessages([
-    { role: 'user', content: 'ok' },
-    { role: 'tool', content: 'dropped role' },
+    { role: 'system', content: 'ok' },
+    { role: 'developer', content: null },
   ])
   assert.equal(result.ok, false)
-  if (!result.ok) assert.match(result.error, /messages\[1\]\.role/)
+  if (!result.ok) assert.match(result.error, /messages\[1\]\.content/)
+})
+
+test('parseOpenAiMessages: unsupported tool roles reject with a clear tools-unsupported error', () => {
+  for (const role of ['tool', 'function']) {
+    const result = parseOpenAiMessages([
+      { role: 'user', content: 'ok' },
+      { role, content: 'tool result' },
+    ])
+    assert.equal(result.ok, false)
+    if (!result.ok) {
+      assert.match(result.error, /messages\[1\]\.role/)
+      assert.match(result.error, /does not support tools or function calling/)
+    }
+  }
+})
+
+test('parseOpenAiMessages: unknown and case-varied roles are rejected with the received role', () => {
+  for (const role of ['System', 'USER', 'assistant ', '', 42, undefined]) {
+    const result = parseOpenAiMessages([{ role, content: 'ok' }])
+    assert.equal(result.ok, false)
+    if (!result.ok) {
+      assert.match(result.error, /messages\[0\]\.role/)
+      if (typeof role === 'string') assert.ok(result.error.includes(JSON.stringify(role)))
+    }
+  }
+})
+
+test('parseOpenAiMessages: assistant tool call fields are rejected instead of silently dropped', () => {
+  const withToolCalls = parseOpenAiMessages([
+    {
+      role: 'assistant',
+      content: null,
+      tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'lookup', arguments: '{}' } }],
+    },
+  ])
+  assert.equal(withToolCalls.ok, false)
+  if (!withToolCalls.ok) assert.match(withToolCalls.error, /tool_calls or function_call/)
+
+  const withFunctionCall = parseOpenAiMessages([
+    { role: 'assistant', content: null, function_call: { name: 'lookup', arguments: '{}' } },
+  ])
+  assert.equal(withFunctionCall.ok, false)
+  if (!withFunctionCall.ok) assert.match(withFunctionCall.error, /messages\[0\].*tool_calls or function_call/)
 })
 
 test('parseOpenAiMessages: requests exceeding the image budget are rejected', () => {
