@@ -603,6 +603,8 @@ try {
     await signOut.waitFor({ timeout: 3000 })
     assert.equal(await account.isVisible(), true)
     assert.equal(await signOut.isVisible(), true)
+    assert.equal(await dialog.getByRole('link', { name: /Providers/ }).isVisible(), true)
+    assert.equal(await dialog.getByRole('link', { name: /Trust/ }).isVisible(), true)
   })
   await page.locator('button[aria-label="Close menu"]').click()
   await page.waitForTimeout(250)
@@ -611,7 +613,7 @@ try {
   await page.waitForSelector('#chat-input')
 
   await check('chat shows the starter-credit banner and the cost estimate hint', async () => {
-    assert.equal(await page.getByText(/You have 100,000 starter credits/).isVisible(), true)
+    assert.equal(await page.getByText(/You have 10,000 credits/).isVisible(), true)
     await page.fill('#chat-input', 'hello')
     await page.waitForFunction(
       () => document.querySelector('#chat-cost-hint')?.textContent?.includes('1,234 cr'),
@@ -685,7 +687,7 @@ try {
 
     await page.getByRole('button', { name: 'New chat' }).click()
     await dialog.getByRole('button', { name: 'Start new chat' }).click()
-    await page.getByText(/You have 100,000 starter credits/).waitFor({ timeout: 3000 })
+    await page.getByText(/You have 10,000 credits/).waitFor({ timeout: 3000 })
     assert.equal(await page.getByText('Hello history', { exact: true }).count(), 0)
     assert.equal(
       await page.evaluate(() => localStorage.getItem('freellm:chat:history:v1:user_smoke')),

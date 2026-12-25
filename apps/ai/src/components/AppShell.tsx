@@ -5,7 +5,7 @@ import { useAuth } from '../lib/useAuth'
 import { loginHref, SIGNED_OUT_ROUTE } from '../lib/login-redirect'
 import { MobileBottomNav } from './nav/MobileBottomNav'
 import { MobileMenu } from './nav/MobileMenu'
-import { PRIMARY_NAV, SECONDARY_NAV } from './nav/nav-config'
+import { DASHBOARD_NAV, PRIMARY_NAV, SECONDARY_NAV } from './nav/nav-config'
 import ThemeToggle from './ThemeToggle'
 
 const navClass = (isActive: boolean) =>
@@ -58,6 +58,9 @@ export default function AppShell() {
             </a>
           </div>
           <nav aria-label="Primary" className="-mx-1 hidden max-w-full flex-1 items-center gap-1 overflow-x-auto whitespace-nowrap px-1 text-sm [scrollbar-width:thin] md:flex">
+            <NavLink to={DASHBOARD_NAV.to} title={DASHBOARD_NAV.hint} className={({ isActive }) => navClass(isActive)}>
+              {DASHBOARD_NAV.label}
+            </NavLink>
             {PRIMARY_NAV.map((item) => (
               <NavLink key={item.to} to={item.to} title={item.hint} className={({ isActive }) => navClass(isActive)}>
                 {item.label}

@@ -72,3 +72,16 @@ test('audienceForUser defaults to the broadest audience', () => {
 test('helpers remain loadable (fixture guard)', () => {
   assert.ok(typicalQuestions(100_000) >= 10)
 })
+
+
+test('the starter greeting states the balance the account actually has', () => {
+  const legacy = starterGreeting(10_000)
+  assert.match(legacy, /10,000/, 'a 10k account is told 10,000')
+  assert.ok(!/100,000/.test(legacy), 'a 10k account is never told it has 100,000')
+  assert.match(legacy, /question/, 'still translates into task terms')
+})
+
+test('Chat greets with the user balance, not the headline starter constant', () => {
+  assert.ok(chat.includes('starterGreeting(user.balance_credits)'), 'greeting uses the real balance')
+  assert.ok(!chat.includes('starterGreeting(STARTER_CREDITS)'), 'no hard-coded 100k greeting')
+})

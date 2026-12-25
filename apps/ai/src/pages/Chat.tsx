@@ -11,7 +11,7 @@ import {
 } from '../lib/chat'
 import { getClientToolDefinitions, runClientToolCalls } from '../lib/tools'
 import { chatComposerPlaceholder, composerMaxHeight, formatChatCostHint, shouldSubmitOnEnter, type ChatCostEstimate } from '../lib/chat-mobile'
-import { hasStarterCredits, requiresBalanceWarning, STARTER_CREDITS } from '../lib/starter'
+import { hasStarterCredits, requiresBalanceWarning } from '../lib/starter'
 import { audienceForUser, starterGreeting, taskSuggestions } from '../lib/onboarding'
 import { loginHref } from '../lib/login-redirect'
 import {
@@ -1036,7 +1036,7 @@ export default function Chat() {
               <div className="flex min-h-full flex-col items-center justify-center gap-3 px-2 text-center text-muted">
                 {isStarterAccount && (
                   <div className="w-full max-w-md rounded-xl border border-accent/30 bg-accent/10 px-3 py-2 text-xs text-content">
-                    {starterGreeting(STARTER_CREDITS)}
+                    {starterGreeting(user.balance_credits)}
                   </div>
                 )}
                 <p className="text-base font-medium text-content">What can I help with?</p>

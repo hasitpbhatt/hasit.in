@@ -10,7 +10,7 @@ export default function Trust() {
         <title>Trust and data handling — Hasit AI</title>
         <meta
           name="description"
-          content="How Hasit AI handles your prompts: no message storage on our servers, no training on your data, encrypted keys, and what to do about account deletion."
+          content="How Hasit AI handles your prompts: chat history stays in your browser, API answers are cached for at most 24 hours for Idempotency-Key retries, no training on your data, encrypted upstream keys, and what to do about account deletion."
         />
       </Helmet>
 

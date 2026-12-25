@@ -61,7 +61,7 @@ export function audienceForUser(user: { role?: string } | null | undefined): Aud
  * The one line a brand-new account reads. States the grant and what it is
  * worth in the unit people actually think in, with no token arithmetic.
  */
-export function starterGreeting(starterCredits: number): string {
-  const questions = typicalQuestions(starterCredits)
-  return `You have ${starterCredits.toLocaleString('en-US')} starter credits — roughly ${questions} questions. Checking in daily earns 50,000 more.`
+export function starterGreeting(credits: number): string {
+  const questions = typicalQuestions(credits)
+  return `You have ${credits.toLocaleString('en-US')} credits — roughly ${questions} questions. Checking in daily earns 50,000 more.`
 }

@@ -5,6 +5,7 @@
 
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { DESKTOP_NAV, SECONDARY_NAV, PUBLIC_NAV } from "../src/components/nav/nav-config"
 
 const read = (p: string) => require("fs").readFileSync(p, "utf8")
 
@@ -39,9 +40,13 @@ test("mobile bottom nav: hidden for signed-out visitors", () => {
 })
 
 test("mobile drawer: secondary destinations and account controls", () => {
-  for (const to of ["/validate", "/developers", "/usage", "/admin"]) {
-    assert.ok(mobileMenu.includes(to), "drawer links to " + to)
+  assert.ok(mobileMenu.includes("SECONDARY_NAV"), "drawer renders secondary destinations from shared config")
+  assert.ok(mobileMenu.includes("MOBILE_TABS"), "drawer primary grid reuses the mobile tabs")
+  assert.ok(!/to: '\/[a-z]/.test(mobileMenu), "no hard-coded destination literals in the drawer")
+  for (const to of ["/validate", "/developers"]) {
+    assert.ok(SECONDARY_NAV.some((item) => item.to === to), "signed-in drawer keeps " + to)
   }
+  assert.ok(mobileMenu.includes('to="/admin"'), "drawer keeps the admin entry")
   assert.ok(mobileMenu.includes("help@hasit.in"), "drawer surfaces support email")
   assert.ok(mobileMenu.includes("logout"), "drawer can sign out")
   assert.ok(mobileMenu.includes("user.balance_credits"), "drawer shows the credit balance")
@@ -63,9 +68,10 @@ test("mobile drawer: touch targets meet the 44px minimum", () => {
 
 test("signed-out mobile drawer exposes public destinations and sign-in", () => {
   assert.ok(mobileMenu.includes("if (!mounted) return null"))
-  for (const to of ["/models", "/providers", "/validate", "/developers"]) {
-    assert.ok(mobileMenu.includes(`to: '${to}'`), "public drawer includes " + to)
+  for (const to of ["/models", "/providers", "/validate", "/developers", "/trust"]) {
+    assert.ok(navConfig.includes(`to: '${to}'`), "public drawer includes " + to)
   }
+  assert.ok(mobileMenu.includes("PUBLIC_NAV"), "public drawer renders from shared config")
   assert.ok(mobileMenu.includes("Sign in with Google"), "public drawer offers sign-in")
 })
 
@@ -93,6 +99,8 @@ test("app shell: still renders every primary destination on desktop", () => {
 test("app shell: header exposes Validate only once (primary nav on desktop, drawer on mobile)", () => {
   const utilityRow = appShell.slice(appShell.indexOf('<div className="ml-auto flex min-h-[44px]'))
   assert.equal((utilityRow.match(/to="\/validate"/g) ?? []).length, 0, "no duplicate utility Validate link")
-  assert.equal((navConfig.match(/to: '\/validate'/g) ?? []).length, 1, "nav config contains Validate once")
+  assert.equal(DESKTOP_NAV.filter((item) => item.to === '/validate').length, 1, "desktop renders Validate once")
+  assert.equal(SECONDARY_NAV.filter((item) => item.to === '/validate').length, 1, "signed-in drawer lists Validate once")
+  assert.equal(PUBLIC_NAV.filter((item) => item.to === '/validate').length, 1, "signed-out drawer lists Validate once")
   assert.ok(appShell.includes("aria-label=\"Open menu\""), "mobile drawer remains available in every auth state")
 })

@@ -5,6 +5,8 @@
 
 export type NavItem = { to: string; label: string; hint?: string }
 
+export const DASHBOARD_NAV: NavItem = { to: '/dashboard', label: 'Home', hint: 'Your account and balance' }
+
 export const PRIMARY_NAV: readonly NavItem[] = [
   { to: '/chat', label: 'Chat', hint: 'Start using models' },
   { to: '/models', label: 'Models', hint: 'Discover and compare models' },
@@ -26,8 +28,16 @@ export const MOBILE_TABS: readonly NavItem[] = [
   { to: '/earn', label: 'Credits' },
 ]
 
-export const ALL_DESTINATIONS: readonly NavItem[] = [
-  ...PRIMARY_NAV,
-  ...SECONDARY_NAV,
-  ...MOBILE_TABS.filter((tab) => !PRIMARY_NAV.some((p) => p.to === tab.to) && !SECONDARY_NAV.some((s) => s.to === tab.to)),
+/** Every desktop header destination, including the Home anchor. */
+export const DESKTOP_NAV: readonly NavItem[] = [DASHBOARD_NAV, ...PRIMARY_NAV, ...SECONDARY_NAV]
+
+/** Signed-out drawer destinations: everything public, nothing behind auth. */
+export const PUBLIC_NAV: readonly NavItem[] = [
+  { to: '/models', label: 'Models', hint: 'Browse the pool and capabilities' },
+  { to: '/providers', label: 'Providers', hint: 'Upstream models and gateways' },
+  { to: '/validate', label: 'Validate', hint: 'Test an endpoint without signing in' },
+  { to: '/developers', label: 'API', hint: 'OpenAI-compatible endpoint docs' },
+  { to: '/trust', label: 'Trust', hint: 'How your data is handled' },
 ]
+
+export const ALL_DESTINATIONS: readonly NavItem[] = DESKTOP_NAV

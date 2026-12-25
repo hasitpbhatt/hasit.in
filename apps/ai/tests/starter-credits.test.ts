@@ -49,9 +49,12 @@ test('a first-day starter with a full grant never sees the low-balance warning',
   assert.equal(requiresBalanceWarning(99_400, hasStarterCredits(user, now)), false)
 })
 
-test('the low-balance warning uses a 200,000 cutoff', () => {
-  assert.equal(requiresBalanceWarning(199_999, false), true)
-  assert.equal(requiresBalanceWarning(200_000, false), false)
+test('the low-balance warning keeps the 100,000 cutoff for established accounts', () => {
+  // 150k is 60 typical questions: not low, so no warning. Widening the cutoff
+  // to 200k would nudge accounts that previously had headroom off-banner.
+  assert.equal(requiresBalanceWarning(150_000, false), false)
+  assert.equal(requiresBalanceWarning(100_000, false), false)
+  assert.equal(requiresBalanceWarning(99_999, false), true)
   assert.equal(requiresBalanceWarning(500_000, false), false)
 })
 

@@ -10,11 +10,11 @@ export const STARTER_WINDOW_MS = 24 * 60 * 60 * 1000
 const STARTER_FLOOR_RATIO = 0.1
 
 /**
- * Below this, a chat footer warning is fair. Set above the starter grant so a
- * brand-new account can never trip it on its first exchange, and so a returning
- * user has real headroom before the nudge appears.
+ * Below this, a chat footer warning is fair. Starter accounts are excluded by
+ * `hasStarterCredits` regardless of grant size, so a brand-new account never
+ * trips it; existing accounts keep the same 100k headroom they had before.
  */
-export const BALANCE_WARNING_THRESHOLD = 200_000
+export const BALANCE_WARNING_THRESHOLD = 100_000
 
 /** True for a fresh account that is still inside its one-time starter window. */
 export function hasStarterCredits(

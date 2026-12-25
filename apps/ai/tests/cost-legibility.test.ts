@@ -44,3 +44,11 @@ test('the chat footer renders the task-based hint', () => {
   const chat = read('./src/pages/Chat.tsx')
   assert.ok(chat.includes('formatChatCostHint('), 'footer uses the tested seam')
 })
+
+
+test('an insufficient balance counts questions from the spendable amount, not the larger balance', () => {
+  const hint = formatChatCostHint(100_000, { estimated_credits: 4_200, sufficient: false, spendable: 300 })
+  assert.match(hint, /300 cr spendable/)
+  assert.match(hint, /≈ 0 questions left/, 'a 300 cr spendable cap cannot buy 40 questions')
+  assert.ok(!/≈ 40 questions/.test(hint))
+})

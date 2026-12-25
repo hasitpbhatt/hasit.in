@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { PRIMARY_NAV, SECONDARY_NAV, MOBILE_TABS, ALL_DESTINATIONS } from '../src/components/nav/nav-config'
+import { PRIMARY_NAV, SECONDARY_NAV, MOBILE_TABS, ALL_DESTINATIONS, DESKTOP_NAV } from '../src/components/nav/nav-config'
 
 const read = (p: string) => require('fs').readFileSync(p, 'utf8')
 const shell = read('./src/components/AppShell.tsx')
@@ -39,11 +39,16 @@ test('mobile tabs fit a thumb-reachable bar', () => {
   assert.ok(targets.includes('/models'), 'models is in the mobile bar')
 })
 
-test('every mobile tab is reachable on desktop (nav or the brand lockup)', () => {
-  const desktop = new Set([...ALL_DESTINATIONS.map((i) => i.to), '/dashboard'])
+test('every mobile tab also has a desktop entry point in the shared nav', () => {
+  const desktop = new Set(DESKTOP_NAV.map((i) => i.to))
   for (const tab of MOBILE_TABS) {
-    assert.ok(desktop.has(tab.to), `${tab.to} is mobile-only`)
+    assert.ok(desktop.has(tab.to), `${tab.to} has no desktop destination`)
   }
+})
+
+test('dashboard stays reachable from desktop navigation', () => {
+  const desktop = new Set(DESKTOP_NAV.map((i) => i.to))
+  assert.ok(desktop.has('/dashboard'), 'desktop header links Home/Dashboard')
 })
 
 test('the mobile bar keeps a Home tab so the dashboard never loses its anchor', () => {
