@@ -61,6 +61,11 @@ export function registerAnthropicRoutes(app: App): void {
         max_tokens: request.max_tokens,
         ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
         ...(request.top_p !== undefined ? { top_p: request.top_p } : {}),
+        ...(request.tools && request.tools.length > 0 ? { tools: request.tools } : {}),
+        ...(request.tool_choice !== undefined ? { tool_choice: request.tool_choice } : {}),
+        ...(request.parallel_tool_calls !== undefined
+          ? { parallel_tool_calls: request.parallel_tool_calls }
+          : {}),
         stream: request.stream,
         ...(request.stream ? { stream_options: { include_usage: true } } : {}),
         request_id: requestId,

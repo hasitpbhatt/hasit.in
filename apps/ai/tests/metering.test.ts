@@ -46,6 +46,21 @@ test('estimateReserve: input estimate (chars/4 + 4/msg) + max output', () => {
   assert.equal(estimateReserve([{ content: 'x'.repeat(400) }], 100), 100 + 4 + 100)
 })
 
+test('estimateReserve: tool definitions and tool-call arguments count toward the reserve', () => {
+  const tools = [{ type: 'function', function: { name: 'lookup', parameters: { type: 'object' } } }]
+  const base = estimateReserve([{ content: 'abcd' }], 4096)
+  const withTools = estimateReserve([{ content: 'abcd' }], 4096, tools)
+  assert.equal(withTools, base + Math.ceil(JSON.stringify(tools).length / 4))
+
+  const call = { function: { name: 'lookup', arguments: '{"q":"x"}' } }
+  const callChars = 'lookup'.length + '{"q":"x"}'.length + 16
+  assert.equal(
+    estimateReserve([{ content: '', tool_calls: [call] }], 100),
+    Math.ceil(callChars / 4) + 4 + 100,
+  )
+  assert.equal(estimateReserve([{ content: 'abcd' }], 4096, []), base)
+})
+
 // ------------------------------------------------------------ computeSpendable
 
 test('computeSpendable: global + scoped, minus outstanding holds', async () => {

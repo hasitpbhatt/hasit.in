@@ -92,16 +92,149 @@ test('parseAnthropicRequest: base64 and URL images become image_url parts', () =
 test('parseAnthropicRequest: unsupported Anthropic features fail explicitly', () => {
   const base = { model: 'm', max_tokens: 1, messages: [{ role: 'user', content: 'hi' }] }
   for (const extra of [
-    { tools: [{ name: 'x' }] },
-    { tool_choice: { type: 'auto' } },
     { thinking: { type: 'enabled', budget_tokens: 10 } },
     { top_k: 5 },
     { stop_sequences: ['\n'] },
+    { mcp_servers: [{ type: 'url', url: 'https://example.com' }] },
   ]) {
     assert.match(errorOf({ ...base, ...extra }), /not supported/)
   }
   // An explicit empty tools array is what Anthropic SDKs send by default.
   assert.doesNotThrow(() => parse({ ...base, tools: [] }))
+})
+
+test('parseAnthropicRequest: tools and tool_choice convert to canonical OpenAI tools', () => {
+  const request = parse({
+    model: 'm',
+    max_tokens: 64,
+    tools: [
+      {
+        name: 'get_current_time',
+        description: 'Get the current time.',
+        input_schema: { type: 'object', properties: { timezone: { type: 'string' } } },
+      },
+    ],
+    tool_choice: { type: 'any', disable_parallel_tool_use: true },
+    messages: [{ role: 'user', content: 'what time is it?' }],
+  })
+  assert.deepEqual(request.tools, [
+    {
+      type: 'function',
+      function: {
+        name: 'get_current_time',
+        description: 'Get the current time.',
+        parameters: { type: 'object', properties: { timezone: { type: 'string' } } },
+      },
+    },
+  ])
+  assert.equal(request.tool_choice, 'required')
+  assert.equal(request.parallel_tool_calls, false)
+
+  const named = parse({
+    model: 'm',
+    max_tokens: 64,
+    tools: [{ name: 'lookup', input_schema: { type: 'object' } }],
+    tool_choice: { type: 'tool', name: 'lookup' },
+    messages: [{ role: 'user', content: 'hi' }],
+  })
+  assert.deepEqual(named.tool_choice, { type: 'function', function: { name: 'lookup' } })
+
+  const auto = parse({
+    model: 'm',
+    max_tokens: 64,
+    tools: [{ name: 'lookup', input_schema: { type: 'object' } }],
+    tool_choice: { type: 'auto' },
+    messages: [{ role: 'user', content: 'hi' }],
+  })
+  assert.equal(auto.tool_choice, 'auto')
+})
+
+test('parseAnthropicRequest: malformed tools and tool_choice are rejected', () => {
+  const base = { model: 'm', max_tokens: 1, messages: [{ role: 'user', content: 'hi' }] }
+  assert.match(errorOf({ ...base, tools: 'lookup' }), /tools must be an array/)
+  assert.match(errorOf({ ...base, tools: [{ name: 'bad name' }] }), /tools\[0\]\.name/)
+  assert.match(errorOf({ ...base, tools: [{ name: 'x', type: 'web_search_20250305' }] }), /only custom tools/)
+  assert.match(
+    errorOf({ ...base, tools: [{ name: 'x' }], tool_choice: { type: 'tool', name: 'missing' } }),
+    /not in tools/,
+  )
+  assert.match(errorOf({ ...base, tool_choice: 'auto' }), /tool_choice must be an object/)
+})
+
+test('parseAnthropicRequest: assistant tool_use blocks and user tool_result blocks map to tool turns', () => {
+  const request = parse({
+    model: 'm',
+    max_tokens: 64,
+    tools: [{ name: 'get_current_time', input_schema: { type: 'object' } }],
+    messages: [
+      { role: 'user', content: 'What time is it in UTC?' },
+      {
+        role: 'assistant',
+        content: [
+          { type: 'text', text: 'Checking the clock.' },
+          { type: 'tool_use', id: 'toolu_1', name: 'get_current_time', input: { timezone: 'UTC' } },
+        ],
+      },
+      {
+        role: 'user',
+        content: [
+          { type: 'tool_result', tool_use_id: 'toolu_1', content: '{"iso":"2026-01-01T00:00:00.000Z"}' },
+          { type: 'text', text: 'Summarize it.' },
+        ],
+      },
+    ],
+  })
+  assert.equal(request.messages.length, 4)
+  assert.deepEqual(request.messages[0], { role: 'user', content: 'What time is it in UTC?' })
+  assert.deepEqual(request.messages[1], {
+    role: 'assistant',
+    content: 'Checking the clock.',
+    tool_calls: [
+      {
+        id: 'toolu_1',
+        type: 'function',
+        function: { name: 'get_current_time', arguments: '{"timezone":"UTC"}' },
+      },
+    ],
+  })
+  assert.deepEqual(request.messages[2], {
+    role: 'tool',
+    content: '{"iso":"2026-01-01T00:00:00.000Z"}',
+    tool_call_id: 'toolu_1',
+  })
+  assert.deepEqual(request.messages[3], { role: 'user', content: 'Summarize it.' })
+})
+
+test('parseAnthropicRequest: malformed tool blocks are rejected', () => {
+  const base = { model: 'm', max_tokens: 1 }
+  assert.match(
+    errorOf({
+      ...base,
+      messages: [{ role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_1', name: 'x', input: [] }] }],
+    }),
+    /input is not a JSON object/,
+  )
+  assert.match(
+    errorOf({
+      ...base,
+      messages: [{ role: 'assistant', content: [{ type: 'tool_use', name: 'x', input: {} }] }],
+    }),
+    /without a valid id/,
+  )
+  assert.match(
+    errorOf({
+      ...base,
+      messages: [{ role: 'user', content: [{ type: 'tool_result', content: 'x' }] }],
+    }),
+    /without a valid tool_use_id/,
+  )
+  assert.match(
+    errorOf({
+      ...base,
+      messages: [{ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: [{ type: 'image' }] }] }],
+    }),
+    /unsupported content/,
+  )
 })
 
 test('parseAnthropicRequest: malformed fields are rejected with the field name', () => {
@@ -163,6 +296,50 @@ test('toAnthropicMessage maps text, usage, stop reason and the billing receipt',
   })
   assert.equal(toAnthropicMessage({ choices: [] }, 'm', 'msg_1'), null)
   assert.equal(toAnthropicMessage({ choices: [{ message: { content: 42 } }] }, 'm', 'msg_1'), null)
+})
+
+test('toAnthropicMessage maps tool calls into tool_use blocks with stop_reason tool_use', () => {
+  const message = toAnthropicMessage({
+    choices: [{
+      message: {
+        role: 'assistant',
+        content: null,
+        tool_calls: [
+          { id: 'call_1', type: 'function', function: { name: 'get_current_time', arguments: '{"timezone":"UTC"}' } },
+        ],
+      },
+      finish_reason: 'tool_calls',
+    }],
+    usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+  }, 'test-model', 'msg_1')
+  assert.deepEqual(message, {
+    id: 'msg_1',
+    type: 'message',
+    role: 'assistant',
+    model: 'test-model',
+    content: [{ type: 'tool_use', id: 'call_1', name: 'get_current_time', input: { timezone: 'UTC' } }],
+    stop_reason: 'tool_use',
+    stop_sequence: null,
+    usage: { input_tokens: 10, output_tokens: 5 },
+  })
+})
+
+test('toAnthropicMessage keeps max_tokens when a tool_use was truncated', () => {
+  const message = toAnthropicMessage({
+    choices: [{
+      message: {
+        role: 'assistant',
+        content: null,
+        tool_calls: [
+          { id: 'call_1', type: 'function', function: { name: 'get_current_time', arguments: '{"time' } },
+        ],
+      },
+      finish_reason: 'length',
+    }],
+  }, 'test-model', 'msg_1')
+  assert.ok(message)
+  assert.equal(message.stop_reason, 'max_tokens')
+  assert.equal((message.content as Array<{ type: string }>)[0].type, 'tool_use')
 })
 
 test('anthropicError maps statuses onto Anthropic error types', () => {
@@ -229,6 +406,66 @@ test('toAnthropicSseStream emits Anthropic events for OpenAI chunks', async () =
   const start = events[0].data as { message: { usage: Record<string, number>; model: string } }
   assert.equal(start.message.model, 'test-model')
   assert.deepEqual(start.message.usage, { input_tokens: 0, output_tokens: 0 })
+})
+
+test('toAnthropicSseStream emits tool_use blocks from fragmented OpenAI tool-call chunks', async () => {
+  const sse = await collect(toAnthropicSseStream(sourceOf([
+    'data: {"choices":[{"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"get_","arguments":""}}]},"finish_reason":null}]}\n\n',
+    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"current_time","arguments":"{\\"timezone\\":"}}]},"finish_reason":null}]}\n\n',
+    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\\"UTC\\"}"}}]},"finish_reason":"tool_calls"}]}\n\n',
+    'data: {"choices":[],"usage":{"prompt_tokens":7,"completion_tokens":3,"total_tokens":10}}\n\n',
+    'data: [DONE]\n\n',
+  ]), { model: 'test-model', messageId: 'msg_tools' }))
+
+  const events = [...sse.matchAll(/event: (\w+)\ndata: (.+)\n/g)].map(([, name, data]) => ({ name, data: JSON.parse(data) }))
+  assert.deepEqual(events.map((e) => e.name), [
+    'message_start',
+    'content_block_start',
+    'content_block_delta',
+    'content_block_stop',
+    'message_delta',
+    'message_stop',
+  ])
+  assert.deepEqual(events[1].data.content_block, {
+    type: 'tool_use',
+    id: 'call_1',
+    name: 'get_current_time',
+    input: {},
+  })
+  assert.equal(events[1].data.index, 0)
+  assert.deepEqual(events[2].data.delta, {
+    type: 'input_json_delta',
+    partial_json: '{"timezone":"UTC"}',
+  })
+  assert.equal(events[3].data.index, 0)
+  assert.equal(events[4].data.delta.stop_reason, 'tool_use')
+  assert.deepEqual(events[4].data.usage, { output_tokens: 3, input_tokens: 7 })
+})
+
+test('toAnthropicSseStream keeps max_tokens when a streamed tool call was truncated', async () => {
+  const sse = await collect(toAnthropicSseStream(sourceOf([
+    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"get_current_time","arguments":"{\\"time"}}]},"finish_reason":"length"}]}\n\n',
+    'data: [DONE]\n\n',
+  ]), { model: 'm', messageId: 'msg_truncated' }))
+  assert.match(sse, /"stop_reason":"max_tokens"/)
+})
+
+test('toAnthropicSseStream numbers text and multiple tool_use blocks in one stream', async () => {
+  const sse = await collect(toAnthropicSseStream(sourceOf([
+    'data: {"choices":[{"delta":{"content":"Checking."},"finish_reason":null}]}\n\n',
+    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"get_current_time","arguments":"{}"}}]},"finish_reason":null}]}\n\n',
+    'data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"call_2","type":"function","function":{"name":"get_current_page","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}\n\n',
+    'data: [DONE]\n\n',
+  ]), { model: 'm', messageId: 'msg_multi' }))
+  const events = [...sse.matchAll(/event: (\w+)\ndata: (.+)\n/g)].map(([, name, data]) => ({ name, data: JSON.parse(data) }))
+  const starts = events.filter((event) => event.name === 'content_block_start')
+  assert.deepEqual(starts.map((event) => event.data.index), [0, 1, 2])
+  assert.deepEqual(starts.map((event) => event.data.content_block.type), ['text', 'tool_use', 'tool_use'])
+  const stops = events.filter((event) => event.name === 'content_block_stop')
+  assert.deepEqual(stops.map((event) => event.data.index), [0, 1, 2])
+  const messageDelta = events.find((event) => event.name === 'message_delta')
+  assert.ok(messageDelta)
+  assert.equal(messageDelta.data.delta.stop_reason, 'tool_use')
 })
 
 test('toAnthropicSseStream reports an empty stream as an error, not end_turn', async () => {

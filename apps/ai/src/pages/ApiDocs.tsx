@@ -32,11 +32,17 @@ const SURFACES: Surface[] = [
         OpenAI request/response. Accepts <code className="num">model</code>, <code className="num">messages</code>,{' '}
         <code className="num">max_tokens</code>, <code className="num">temperature</code>,{' '}
         <code className="num">top_p</code>, <code className="num">stream</code>,{' '}
-        <code className="num">stream_options.include_usage</code>. Message roles are{' '}
-        <code className="num">system</code>, <code className="num">developer</code> (normalized to{' '}
-        <code className="num">system</code>), <code className="num">user</code>, and{' '}
-        <code className="num">assistant</code>. Tools and function calling are not supported and are
-        rejected with a 400. Requests draw from The Pool and are charged in credits.
+        <code className="num">stream_options.include_usage</code>, <code className="num">tools</code>,{' '}
+        <code className="num">tool_choice</code>, <code className="num">parallel_tool_calls</code>. Message
+        roles are <code className="num">system</code>, <code className="num">developer</code> (normalized to{' '}
+        <code className="num">system</code>), <code className="num">user</code>,{' '}
+        <code className="num">assistant</code>, and <code className="num">tool</code> (with{' '}
+        <code className="num">tool_call_id</code>). Caller-defined function tools work on models whose catalog
+        entry includes <code className="num">tools</code>: the model returns{' '}
+        <code className="num">tool_calls</code>, you execute them, and send the results back as{' '}
+        <code className="num">role: &quot;tool&quot;</code> messages. The gateway never executes tools itself.
+        Legacy <code className="num">functions</code>/<code className="num">function_call</code> are rejected
+        with a 400. Requests draw from The Pool and are charged in credits.
       </>
     ),
     recommended: true,
@@ -45,7 +51,7 @@ const SURFACES: Surface[] = [
     id: 'responses',
     label: 'Responses',
     endpoint: 'POST /v1/responses',
-    bestFor: 'OpenAI SDK Responses-style clients sending plain text or JSON (no tools).',
+    bestFor: 'OpenAI SDK Responses-style clients sending plain text, JSON, or function tools.',
     auth: 'Bearer fl_… key or x-api-key.',
     details: (
       <>
@@ -54,9 +60,15 @@ const SURFACES: Surface[] = [
         <code className="num">top_p</code> and <code className="num">text.format</code> (text, json_object, or a
         named json_schema). Input roles are <code className="num">system</code>,{' '}
         <code className="num">developer</code> (normalized to <code className="num">system</code>),{' '}
-        <code className="num">user</code>, and <code className="num">assistant</code>. Tools,{' '}
-        <code className="num">previous_response_id</code> and stored responses are rejected with a 400. Send an{' '}
-        <code className="num">Idempotency-Key</code> to replay a response for 24h.
+        <code className="num">user</code>, and <code className="num">assistant</code>. Function tools use the
+        Responses shape (<code className="num">type: &quot;function&quot;</code>,{' '}
+        <code className="num">name</code>, <code className="num">description</code>,{' '}
+        <code className="num">parameters</code>), with <code className="num">tool_choice</code> and{' '}
+        <code className="num">parallel_tool_calls</code>. Prior turns are sent as{' '}
+        <code className="num">function_call</code> and <code className="num">function_call_output</code> input
+        items; the reply carries <code className="num">function_call</code> output items. The caller executes
+        tools. <code className="num">previous_response_id</code> and stored responses are rejected with a 400.
+        Send an <code className="num">Idempotency-Key</code> to replay a response for 24h.
       </>
     ),
   },
@@ -64,18 +76,25 @@ const SURFACES: Surface[] = [
     id: 'anthropic',
     label: 'Anthropic Messages',
     endpoint: 'POST /v1/messages',
-    bestFor: 'Claude SDKs and clients sending plain text or image messages (no tool use).',
+    bestFor: 'Claude SDKs and clients sending plain text, image, or tool-use messages.',
     auth: 'x-api-key: fl_… or Bearer.',
     details: (
       <>
         Anthropic Messages API shape: <code className="num">system</code>, text and image content blocks,{' '}
         <code className="num">max_tokens</code>, <code className="num">temperature</code>,{' '}
-        <code className="num">top_p</code>, <code className="num">stream</code>. Tool use,{' '}
-        <code className="num">thinking</code>, <code className="num">top_k</code> and{' '}
+        <code className="num">top_p</code>, <code className="num">stream</code>. Custom tools use{' '}
+        <code className="num">tools</code> with <code className="num">input_schema</code> and{' '}
+        <code className="num">tool_choice</code> (<code className="num">auto</code>,{' '}
+        <code className="num">any</code>, <code className="num">tool</code>,{' '}
+        <code className="num">none</code>); prior turns use <code className="num">tool_use</code> blocks on
+        assistant messages and <code className="num">tool_result</code> blocks on user messages. The caller
+        executes tools. <code className="num">thinking</code>, <code className="num">top_k</code> and{' '}
         <code className="num">stop_sequences</code> are rejected with a 400. In streams,{' '}
         <code className="num">message_start</code> reports <code className="num">input_tokens: 0</code>; the
-        final <code className="num">message_delta</code> carries the real usage. Failures arrive as an SSE{' '}
-        <code className="num">error</code> event. Errors use Anthropic&apos;s envelope.
+        final <code className="num">message_delta</code> carries the real usage. Tool use streams as{' '}
+        <code className="num">tool_use</code> blocks with <code className="num">input_json_delta</code>{' '}
+        deltas. Failures arrive as an SSE <code className="num">error</code> event. Errors use Anthropic&apos;s
+        envelope.
       </>
     ),
   },
@@ -792,16 +811,22 @@ print(res.json()['decision'])`,
             <span className="text-sm">
               Responses-style clients: <code className="num">input</code>,{' '}
               <code className="num">instructions</code>, <code className="num">max_output_tokens</code>,{' '}
-              <code className="num">text.format</code>. Non-streaming only; tools and stored responses are
-              rejected. Send an <code className="num">Idempotency-Key</code> to replay for 24h. Auth: Bearer
-              key or <code className="num">x-api-key</code>. Errors: OpenAI envelope.
+              <code className="num">text.format</code>, <code className="num">tools</code>,{' '}
+              <code className="num">tool_choice</code>. Non-streaming only. Function tools return{' '}
+              <code className="num">function_call</code> output items; caller-executed outputs go back as{' '}
+              <code className="num">function_call_output</code> input items. Stored responses are rejected.
+              Send an <code className="num">Idempotency-Key</code> to replay for 24h. Auth: Bearer key or{' '}
+              <code className="num">x-api-key</code>. Errors: OpenAI envelope.
             </span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-x-4 gap-y-1 py-2.5">
             <code className="num text-xs text-accent">POST /v1/messages</code>
             <span className="text-sm">
               Claude SDKs and clients: <code className="num">system</code>, text and image content blocks,{' '}
-              <code className="num">max_tokens</code>, <code className="num">stream</code>. Tool use,{' '}
+              <code className="num">max_tokens</code>, <code className="num">stream</code>, and custom{' '}
+              <code className="num">tools</code> (<code className="num">input_schema</code>,{' '}
+              <code className="num">tool_choice</code>). Tool results go back as{' '}
+              <code className="num">tool_result</code> blocks; the caller executes tools.{' '}
               <code className="num">thinking</code>, <code className="num">top_k</code> and{' '}
               <code className="num">stop_sequences</code> are rejected. Auth:{' '}
               <code className="num">x-api-key: fl_…</code> or Bearer. Errors: Anthropic envelope; stream

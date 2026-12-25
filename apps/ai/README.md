@@ -32,6 +32,17 @@ The provider-attempt schema is root-owned migration `migrations/017_ai_provider_
 
 Root-owned runtime code lives in `src/apps/ai/` and `migrations/` at the repository root. Root `migrations/013_freellm_remove_user_credentials.sql` retires personal vault rows.
 
+## Tool calling
+
+Caller-defined function tools are supported on `/api/chat`, `/v1/chat/completions`,
+`/v1/responses` (non-streaming), and `/v1/messages`, plus the Chat UI's local
+browser tool registry. The gateway validates and forwards tools but never executes
+them; callers run tools and send results back. Tool requests require the existing
+`tools` capability on a serving upstream model, and the public catalogs advertise
+`tools` only when such a config is available. See
+[`docs/tool-calling-contract.md`](../../docs/tool-calling-contract.md) for exact
+shapes, limits, and billing behavior.
+
 ## Local development
 
 From repository root:

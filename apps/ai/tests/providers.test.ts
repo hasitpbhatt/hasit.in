@@ -5,7 +5,9 @@ import {
   FAILED_PROVIDER_COOLDOWN_MS,
   LATENCY_WEIGHTED_EXPLORATION_RATE,
   MAX_PROVIDER_COOLDOWN_MS,
+  aliasSupportsTools,
   aliasSupportsVision,
+  callProvider,
   cooldownForAttempt,
   configServesNow,
   openCall,
@@ -855,5 +857,181 @@ test('openCall records accepted streaming attempt once, without lifecycle succes
     assert.deepEqual(rows.results, [{ outcome: 'success', error_category: 'success' }])
   } finally {
     globalThis.fetch = realFetch
+  }
+})
+
+// ------------------------------------------------------------- tool calling
+
+test('aliasSupportsTools requires a live-capable config tagged tools', () => {
+  assert.equal(
+    aliasSupportsTools({ model: testModel, providers: [visionProvider(['tools'])] }),
+    true,
+  )
+  assert.equal(
+    aliasSupportsTools({
+      model: testModel,
+      providers: [visionProvider(['tools'], { keyStatus: 'disabled' })],
+    }),
+    false,
+    'a config with no usable key cannot serve tools',
+  )
+  assert.equal(
+    aliasSupportsTools({
+      model: testModel,
+      providers: [visionProvider(['tools'], { upstreamStatus: 'disabled' })],
+    }),
+    false,
+    'a disabled upstream cannot serve tools',
+  )
+  assert.equal(
+    aliasSupportsTools({ model: testModel, providers: [visionProvider(['vision'])] }),
+    false,
+  )
+})
+
+test('resolveCandidates filters to configs that support every required capability', async () => {
+  const withTools = { ...visionProvider(['tools', 'vision']), id: 'mp-tools' }
+  const withoutTools = {
+    ...visionProvider(['vision']),
+    id: 'mp-no-tools',
+    upstream: { ...visionProvider(['vision']).upstream, id: 'up-no-tools' },
+  }
+  const alias = {
+    model: { ...testModel, routing: 'failover' as const },
+    providers: [withoutTools, withTools],
+  }
+  const plain = await resolveCandidates({ DB: db } as unknown as Bindings, alias, Date.now())
+  assert.deepEqual(plain.map((candidate) => candidate.id), ['mp-no-tools', 'mp-tools'])
+  const toolOnly = await resolveCandidates({ DB: db } as unknown as Bindings, alias, Date.now(), {
+    requiredCapabilities: ['tools'],
+  })
+  assert.deepEqual(toolOnly.map((candidate) => candidate.id), ['mp-tools'])
+})
+
+test('openCall forwards tools, tool_choice, and parallel_tool_calls on streaming calls', async () => {
+  const key = Buffer.alloc(32, 9).toString('base64')
+  const encrypted = await encryptSecret('tools-test-key', key)
+  const provider = visionProvider(['tools'])
+  provider.upstream.base_url = 'https://tools.example/v1'
+  provider.upstream.keys[0].api_key_ciphertext = encrypted.ciphertext
+  provider.upstream.keys[0].api_key_iv = encrypted.iv
+  const env = {
+    DB: db,
+    ENCRYPTION_KEY: key,
+    freellm_sessions: { get: async () => null, put: async () => undefined, delete: async () => undefined },
+  } as unknown as Bindings
+  const tools = [{
+    type: 'function' as const,
+    function: { name: 'get_current_time', parameters: { type: 'object', properties: {} } },
+  }]
+  const originalFetch = globalThis.fetch
+  let upstreamBody: Record<string, unknown> = {}
+  globalThis.fetch = (async (_input, init) => {
+    upstreamBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+    return new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\n', {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream' },
+    })
+  }) as typeof fetch
+  try {
+    const opened = await openCall(
+      env,
+      { model: { ...testModel, routing: 'failover' }, providers: [provider] },
+      [{ role: 'user', content: 'what time is it?' }],
+      {
+        maxTokens: 32,
+        tools,
+        toolChoice: 'auto',
+        parallelToolCalls: false,
+        requiredCapabilities: ['tools'],
+      },
+    )
+    assert.equal('error' in opened, false)
+    if ('error' in opened) return
+    assert.equal(opened.streaming, true)
+    assert.deepEqual(upstreamBody.tools, tools)
+    assert.equal(upstreamBody.tool_choice, 'auto')
+    assert.equal(upstreamBody.parallel_tool_calls, false)
+    await opened.response.body?.cancel()
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('openCall forwards tools on the non-streaming fallback path', async () => {
+  const key = Buffer.alloc(32, 9).toString('base64')
+  const encrypted = await encryptSecret('tools-test-key', key)
+  const provider = visionProvider(['tools'])
+  provider.upstream.base_url = 'https://tools.example/v1'
+  provider.upstream.supports_streaming = 0
+  provider.upstream.keys[0].api_key_ciphertext = encrypted.ciphertext
+  provider.upstream.keys[0].api_key_iv = encrypted.iv
+  const env = {
+    DB: db,
+    ENCRYPTION_KEY: key,
+    freellm_sessions: { get: async () => null, put: async () => undefined, delete: async () => undefined },
+  } as unknown as Bindings
+  const tools = [{
+    type: 'function' as const,
+    function: { name: 'get_current_time', parameters: { type: 'object', properties: {} } },
+  }]
+  const originalFetch = globalThis.fetch
+  let upstreamBody: Record<string, unknown> = {}
+  globalThis.fetch = (async (_input, init) => {
+    upstreamBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+    return new Response(JSON.stringify({
+      choices: [{
+        message: {
+          role: 'assistant',
+          content: null,
+          tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'get_current_time', arguments: '{}' } }],
+        },
+        finish_reason: 'tool_calls',
+      }],
+      usage: { prompt_tokens: 10, completion_tokens: 3, total_tokens: 13 },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }) as typeof fetch
+  try {
+    const opened = await openCall(
+      env,
+      { model: { ...testModel, routing: 'failover' }, providers: [provider] },
+      [{ role: 'user', content: 'what time is it?' }],
+      {
+        maxTokens: 32,
+        tools,
+        toolChoice: 'required',
+        requiredCapabilities: ['tools'],
+      },
+    )
+    assert.equal('error' in opened, false)
+    if ('error' in opened) return
+    assert.equal(opened.streaming, false)
+    assert.deepEqual(upstreamBody.tools, tools)
+    assert.equal(upstreamBody.tool_choice, 'required')
+    assert.deepEqual(opened.usage, { input: 10, output: 3, total: 13 })
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('callProvider omits tool fields when no tools were supplied', async () => {
+  const originalFetch = globalThis.fetch
+  let upstreamBody: Record<string, unknown> = {}
+  globalThis.fetch = (async (_input, init) => {
+    upstreamBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+    return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }) as typeof fetch
+  try {
+    await callProvider(
+      { id: 'p', base_url: 'https://tools.example/v1', upstream_model: 'm' },
+      'secret-key',
+      [{ role: 'user', content: 'hi' }],
+      { maxTokens: 8, stream: false, tools: [] },
+    )
+    assert.equal('tools' in upstreamBody, false)
+    assert.equal('tool_choice' in upstreamBody, false)
+    assert.equal('parallel_tool_calls' in upstreamBody, false)
+  } finally {
+    globalThis.fetch = originalFetch
   }
 })

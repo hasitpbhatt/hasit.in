@@ -389,21 +389,36 @@ export async function readModelMetrics(
 }
 
 export function estimateReserve(
-  messages: { content: string | Array<{ type: string; text?: string }> }[],
+  messages: {
+    content: string | Array<{ type: string; text?: string }>
+    tool_calls?: Array<{ function?: { name?: string; arguments?: string } }>
+  }[],
   maxOutputTokens: number,
+  tools?: unknown,
 ): number {
   let chars = 0
   let images = 0
   for (const message of messages) {
     if (typeof message.content === 'string') {
       chars += message.content.length
-      continue
+    } else {
+      for (const part of message.content) {
+        if (part.type === 'text') chars += part.text?.length ?? 0
+        else if (part.type === 'image_url') images += 1
+      }
     }
-    for (const part of message.content) {
-      if (part.type === 'text') chars += part.text?.length ?? 0
-      else if (part.type === 'image_url') images += 1
+    // Tool-call arguments are sent back to the model on every follow-up turn.
+    if (Array.isArray(message.tool_calls)) {
+      for (const call of message.tool_calls) {
+        chars += (call?.function?.name?.length ?? 0) + (call?.function?.arguments?.length ?? 0) + 16
+      }
     }
   }
+  // Tool definitions are part of every prompt too, and can be several KB.
+  const serializedTools = tools === undefined || (Array.isArray(tools) && tools.length === 0)
+    ? ''
+    : JSON.stringify(tools)
+  chars += typeof serializedTools === 'string' ? serializedTools.length : 0
   const inputEstimate = Math.ceil(chars / 4) + messages.length * 4 + images * IMAGE_RESERVE_TOKENS
   return inputEstimate + maxOutputTokens
 }

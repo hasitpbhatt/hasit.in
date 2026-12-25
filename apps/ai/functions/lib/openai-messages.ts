@@ -5,16 +5,29 @@
 // array of content parts for vision-capable models. Unknown part types are
 // rejected rather than forwarded, and image payloads are capped so a single
 // request cannot balloon into an unbounded (and expensive) upload.
+//
+// Tool conversations are supported as well: assistant turns may carry
+// `tool_calls`, and `role: "tool"` turns carry the caller-executed result
+// keyed by `tool_call_id`. The gateway only validates and forwards them.
+
+import {
+  MAX_TOOL_RESULT_CHARS,
+  TOOL_CALL_ID_PATTERN,
+  parseToolCalls,
+  type ToolCall,
+} from './tools.ts'
 
 export type TextPart = { type: 'text'; text: string }
 export type ImagePart = { type: 'image_url'; image_url: { url: string; detail?: string } }
 export type ChatContentPart = TextPart | ImagePart
 
-export type ChatRole = 'system' | 'user' | 'assistant'
+export type ChatRole = 'system' | 'user' | 'assistant' | 'tool'
 
 export type ChatMessage = {
   role: ChatRole
   content: string | ChatContentPart[]
+  tool_calls?: ToolCall[]
+  tool_call_id?: string
 }
 
 /** Per-message text budget (same cap the text-only route always enforced). */
@@ -37,16 +50,18 @@ export const MAX_TOTAL_IMAGE_URL_CHARS = 20_000_000
  * OpenAI's wire roles vs the canonical roles forwarded to pool upstreams.
  * `developer` replaces `system` in newer OpenAI models/SDKs, but most
  * OpenAI-compatible upstreams still accept only system/user/assistant, so
- * normalize it centrally before routing. Unsupported tool roles are never
- * mapped because doing so would silently discard tool-call semantics.
+ * normalize it centrally before routing. `tool` messages are kept as `tool`
+ * (keyed by `tool_call_id`); the legacy `function` role is rejected because
+ * using it would silently discard tool-call semantics.
  */
 const ROLE_ALIASES: Record<string, ChatRole> = {
   system: 'system',
   developer: 'system',
   user: 'user',
   assistant: 'assistant',
+  tool: 'tool',
 }
-const UNSUPPORTED_TOOL_ROLES = new Set<string>(['tool', 'function'])
+const UNSUPPORTED_TOOL_ROLES = new Set<string>(['function'])
 const MAX_ROLE_ERROR_CHARS = 64
 const IMAGE_DETAILS = new Set<string>(['auto', 'low', 'high'])
 
@@ -57,7 +72,7 @@ export type RoleNormalizationResult =
 /** Maps one protocol's message role into the canonical pool chat role. */
 export function normalizeChatRole(role: unknown, index: number, label = 'messages'): RoleNormalizationResult {
   if (typeof role !== 'string') {
-    return { ok: false, error: `${label}[${index}].role must be system, developer, user, or assistant.` }
+    return { ok: false, error: `${label}[${index}].role must be system, developer, user, assistant, or tool.` }
   }
   const canonical = ROLE_ALIASES[role]
   if (canonical) return { ok: true, role: canonical }
@@ -65,12 +80,12 @@ export function normalizeChatRole(role: unknown, index: number, label = 'message
   if (UNSUPPORTED_TOOL_ROLES.has(role)) {
     return {
       ok: false,
-      error: `${label}[${index}].role ${shown} is not supported: this gateway does not support tools or function calling.`,
+      error: `${label}[${index}].role ${shown} is not supported: use role "tool" with tool_call_id instead of the legacy function role.`,
     }
   }
   return {
     ok: false,
-    error: `${label}[${index}].role ${shown} is not supported; expected system, developer, user, or assistant.`,
+    error: `${label}[${index}].role ${shown} is not supported; expected system, developer, user, assistant, or tool.`,
   }
 }
 const DATA_IMAGE = /^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i
@@ -201,38 +216,80 @@ export function parseOpenAiMessages(raw: unknown): ParseMessagesResult {
     if (!item || typeof item !== 'object') {
       return { ok: false, error: `messages[${index}] must be an object.` }
     }
-    const roleResult = normalizeChatRole((item as { role?: unknown }).role, index)
+    const record = item as Record<string, unknown>
+    const roleResult = normalizeChatRole(record.role, index)
     if (!roleResult.ok) return roleResult
     const role = roleResult.role
 
-    const toolCalls = (item as { tool_calls?: unknown }).tool_calls
-    const functionCall = (item as { function_call?: unknown }).function_call
-    const hasToolCalls =
-      (Array.isArray(toolCalls) && toolCalls.length > 0) ||
-      (toolCalls != null && !Array.isArray(toolCalls))
-    if (hasToolCalls || functionCall != null) {
+    if (record.function_call != null) {
       return {
         ok: false,
-        error: `messages[${index}] uses tool_calls or function_call, but this gateway does not support tools or function calling.`,
+        error: `messages[${index}].function_call is not supported; use tool_calls.`,
       }
     }
 
-    const rawContent = (item as { content?: unknown }).content
-    // OpenAI histories carry `content: null` (or an empty parts array) on
-    // assistant turns that only made tool calls or produced no text.
-    // Rejecting those turned a valid conversation into a 400 on a later message.
-    const emptyAssistantContent = rawContent == null || (Array.isArray(rawContent) && rawContent.length === 0)
-    const content = emptyAssistantContent && role === 'assistant'
-      ? ''
-      : parseContent(rawContent, budget)
-    if (content === null || contentTextLength(content) > MAX_MESSAGE_TEXT_CHARS) {
-      const detail = typeof rawContent === 'string'
-        ? ` The text is ${rawContent.length.toLocaleString('en-US')} characters; the limit is ${MAX_MESSAGE_TEXT_CHARS.toLocaleString('en-US')}.`
-        : ` Limits: ${MAX_MESSAGE_TEXT_CHARS.toLocaleString('en-US')} text characters per message, ${MAX_IMAGES_PER_REQUEST} images per request, ${MAX_IMAGE_URL_CHARS.toLocaleString('en-US')} characters per image URL.`
-      return { ok: false, error: `messages[${index}].content is invalid or exceeds the size limit.${detail}` }
+    let toolCalls: ToolCall[] | undefined
+    if (record.tool_calls !== undefined && record.tool_calls !== null) {
+      if (role !== 'assistant') {
+        return { ok: false, error: `messages[${index}].tool_calls is only valid on assistant messages.` }
+      }
+      const parsedCalls = parseToolCalls(record.tool_calls, `messages[${index}].tool_calls`)
+      if (!parsedCalls.ok) return parsedCalls
+      toolCalls = parsedCalls.toolCalls
     }
 
-    messages.push({ role, content })
+    let toolCallId: string | undefined
+    if (role === 'tool') {
+      const rawId = record.tool_call_id
+      if (typeof rawId !== 'string' || !TOOL_CALL_ID_PATTERN.test(rawId)) {
+        return {
+          ok: false,
+          error: `messages[${index}].tool_call_id is required for tool messages.`,
+        }
+      }
+      toolCallId = rawId
+    } else if (record.tool_call_id !== undefined) {
+      return { ok: false, error: `messages[${index}].tool_call_id is only valid on tool messages.` }
+    }
+
+    const rawContent = record.content
+    let content: string | ChatContentPart[] | null
+    if (role === 'tool') {
+      if (rawContent == null) {
+        return { ok: false, error: `messages[${index}].content is required for tool messages.` }
+      }
+      content = parseContent(rawContent, budget)
+      if (content === null) {
+        return { ok: false, error: `messages[${index}].content is invalid or exceeds the size limit.` }
+      }
+      if (contentTextLength(content) > MAX_TOOL_RESULT_CHARS) {
+        return {
+          ok: false,
+          error: `messages[${index}].content is ${contentTextLength(content).toLocaleString('en-US')} characters; the tool-result limit is ${MAX_TOOL_RESULT_CHARS.toLocaleString('en-US')}.`,
+        }
+      }
+    } else {
+      // OpenAI histories carry `content: null` (or an empty parts array) on
+      // assistant turns that only made tool calls or produced no text.
+      // Rejecting those turned a valid conversation into a 400 on a later message.
+      const emptyAssistantContent = rawContent == null || (Array.isArray(rawContent) && rawContent.length === 0)
+      content = emptyAssistantContent && role === 'assistant'
+        ? ''
+        : parseContent(rawContent, budget)
+      if (content === null || contentTextLength(content) > MAX_MESSAGE_TEXT_CHARS) {
+        const detail = typeof rawContent === 'string'
+          ? ` The text is ${rawContent.length.toLocaleString('en-US')} characters; the limit is ${MAX_MESSAGE_TEXT_CHARS.toLocaleString('en-US')}.`
+          : ` Limits: ${MAX_MESSAGE_TEXT_CHARS.toLocaleString('en-US')} text characters per message, ${MAX_IMAGES_PER_REQUEST} images per request, ${MAX_IMAGE_URL_CHARS.toLocaleString('en-US')} characters per image URL.`
+        return { ok: false, error: `messages[${index}].content is invalid or exceeds the size limit.${detail}` }
+      }
+    }
+
+    messages.push({
+      role,
+      content,
+      ...(toolCalls ? { tool_calls: toolCalls } : {}),
+      ...(toolCallId ? { tool_call_id: toolCallId } : {}),
+    })
   }
 
   return { ok: true, messages }

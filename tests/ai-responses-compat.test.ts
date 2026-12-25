@@ -84,18 +84,205 @@ test('Responses accepts a developer message at index 3 and rejects tool roles ex
   assert.deepEqual(result.request.messages.map((message) => message.role), ['system', 'user', 'assistant', 'system']);
   assert.equal(result.request.messages[3].content, 'newer instructions');
 
-  const toolResult = parseResponsesRequest({
+  const toolRoleWithoutId = parseResponsesRequest({
     model: 'study-fast',
     input: [
       { role: 'user', content: 'hello' },
       { role: 'tool', content: 'tool output' },
     ],
   });
-  assert.equal(toolResult.ok, false);
-  if (!toolResult.ok) {
-    assert.match(toolResult.error, /input\[1\]\.role/);
-    assert.match(toolResult.error, /does not support tools or function calling/);
+  assert.equal(toolRoleWithoutId.ok, false);
+  if (!toolRoleWithoutId.ok) {
+    assert.match(toolRoleWithoutId.error, /tool_call_id/);
   }
+});
+
+test('Responses tools and function_call items map to canonical chat tools', () => {
+  const result = parseResponsesRequest({
+    model: 'study-fast',
+    input: [
+      { role: 'user', content: 'what time is it?' },
+      {
+        type: 'function_call',
+        call_id: 'call_1',
+        name: 'get_current_time',
+        arguments: '{"timezone":"UTC"}',
+      },
+      {
+        type: 'function_call_output',
+        call_id: 'call_1',
+        output: '{"iso":"2026-01-01T00:00:00.000Z"}',
+      },
+    ],
+    tools: [
+      {
+        type: 'function',
+        name: 'get_current_time',
+        description: 'Get the current time.',
+        parameters: { type: 'object', properties: { timezone: { type: 'string' } } },
+      },
+    ],
+    tool_choice: { type: 'function', name: 'get_current_time' },
+    parallel_tool_calls: false,
+  });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.deepEqual(result.request.tools, [
+    {
+      type: 'function',
+      function: {
+        name: 'get_current_time',
+        description: 'Get the current time.',
+        parameters: { type: 'object', properties: { timezone: { type: 'string' } } },
+      },
+    },
+  ]);
+  assert.deepEqual(result.request.tool_choice, {
+    type: 'function',
+    function: { name: 'get_current_time' },
+  });
+  assert.equal(result.request.parallel_tool_calls, false);
+  assert.equal(result.request.messages.length, 3);
+  assert.deepEqual(result.request.messages[1], {
+    role: 'assistant',
+    content: '',
+    tool_calls: [
+      {
+        id: 'call_1',
+        type: 'function',
+        function: { name: 'get_current_time', arguments: '{"timezone":"UTC"}' },
+      },
+    ],
+  });
+  assert.deepEqual(result.request.messages[2], {
+    role: 'tool',
+    content: '{"iso":"2026-01-01T00:00:00.000Z"}',
+    tool_call_id: 'call_1',
+  });
+});
+
+test('Responses accepts assistant output_text parts in tool follow-up input', () => {
+  const result = parseResponsesRequest({
+    model: 'study-fast',
+    input: [
+      { role: 'user', content: 'what time is it?' },
+      {
+        type: 'message',
+        role: 'assistant',
+        content: [{ type: 'output_text', text: 'Let me check.' }],
+      },
+      {
+        type: 'function_call',
+        call_id: 'call_1',
+        name: 'get_current_time',
+        arguments: '{"timezone":"UTC"}',
+      },
+      {
+        type: 'function_call_output',
+        call_id: 'call_1',
+        output: [{ type: 'output_text', text: '{"iso":"2026-01-01T00:00:00.000Z"}' }],
+      },
+    ],
+    tools: [{ type: 'function', name: 'get_current_time', parameters: { type: 'object' } }],
+  });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.deepEqual(result.request.messages.map((message) => message.role), [
+    'user',
+    'assistant',
+    'assistant',
+    'tool',
+  ]);
+  assert.deepEqual(result.request.messages[1], {
+    role: 'assistant',
+    content: [{ type: 'text', text: 'Let me check.' }],
+  });
+  assert.deepEqual(result.request.messages[3], {
+    role: 'tool',
+    content: [{ type: 'text', text: '{"iso":"2026-01-01T00:00:00.000Z"}' }],
+    tool_call_id: 'call_1',
+  });
+});
+
+test('Responses output maps tool calls to function_call items', () => {
+  const result = toResponseObject({
+    id: 'chatcmpl-tools',
+    model: 'study-fast',
+    choices: [{
+      message: {
+        role: 'assistant',
+        content: null,
+        tool_calls: [
+          {
+            id: 'call_1',
+            type: 'function',
+            function: { name: 'get_current_time', arguments: '{"timezone":"UTC"}' },
+          },
+        ],
+      },
+      finish_reason: 'tool_calls',
+    }],
+  }, { instructions: null, textFormat: null });
+  assert.equal(result?.output_text, '');
+  const output = result?.output as Array<Record<string, unknown>>;
+  assert.equal(output.length, 1);
+  assert.equal(output[0].type, 'function_call');
+  assert.equal(output[0].call_id, 'call_1');
+  assert.equal(output[0].name, 'get_current_time');
+  assert.equal(output[0].arguments, '{"timezone":"UTC"}');
+});
+
+test('Responses output echoes tools and defaults tool_choice to auto when tools are present', () => {
+  const tools = [{
+    type: 'function' as const,
+    function: { name: 'lookup', parameters: { type: 'object' } },
+  }];
+  const completion = {
+    id: 'chatcmpl-echo',
+    model: 'study-fast',
+    choices: [{ message: { role: 'assistant', content: 'hi' }, finish_reason: 'stop' }],
+  };
+  const defaulted = toResponseObject(completion, { instructions: null, textFormat: null, tools });
+  assert.deepEqual(defaulted?.tools, tools);
+  assert.equal(defaulted?.tool_choice, 'auto');
+  assert.equal(defaulted?.parallel_tool_calls, true, 'OpenAI defaults parallel tool calls to true when tools are present');
+
+  const named = toResponseObject(completion, {
+    instructions: null,
+    textFormat: null,
+    tools,
+    toolChoice: { type: 'function', function: { name: 'lookup' } },
+  });
+  assert.deepEqual(named?.tool_choice, { type: 'function', function: { name: 'lookup' } });
+
+  const serial = toResponseObject(completion, {
+    instructions: null,
+    textFormat: null,
+    tools,
+    parallelToolCalls: false,
+  });
+  assert.equal(serial?.parallel_tool_calls, false);
+});
+
+test('Responses output marks a truncated function_call incomplete', () => {
+  const result = toResponseObject({
+    id: 'chatcmpl-truncated-tools',
+    model: 'study-fast',
+    choices: [{
+      message: {
+        role: 'assistant',
+        content: null,
+        tool_calls: [
+          { id: 'call_1', type: 'function', function: { name: 'lookup', arguments: '{"q":' } },
+        ],
+      },
+      finish_reason: 'length',
+    }],
+  }, { instructions: null, textFormat: null });
+  assert.equal(result?.status, 'incomplete');
+  const output = result?.output as Array<Record<string, unknown>>;
+  assert.equal(output[0].type, 'function_call');
+  assert.equal(output[0].status, 'incomplete');
 });
 
 test('Responses structured output maps json_object and json_schema safely', () => {

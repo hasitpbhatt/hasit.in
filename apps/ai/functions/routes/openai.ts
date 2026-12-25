@@ -22,7 +22,19 @@ import { cors } from 'hono/cors'
 import { GATEWAY_CORS_OPTIONS } from '../lib/gateway-cors'
 import { computeSpendable, estimateReserve, placeHold, settleRequest, IMAGE_RESERVE_TOKENS, type Usage } from '../lib/metering'
 import { contentImageCount, contentTextLength, parseOpenAiMessages } from '../lib/openai-messages'
-import { aliasSupportsVision, loadAlias, openCall, recordOutcome } from '../lib/providers'
+import { aliasSupportsTools, aliasSupportsVision, loadAlias, openCall, recordOutcome } from '../lib/providers'
+import {
+  addToolCapability,
+  finalizeToolCalls,
+  finishReasonForToolCalls,
+  mergeToolCallDelta,
+  messagesUseTools,
+  normalizeUpstreamToolCalls,
+  parseParallelToolCalls,
+  parseToolChoice,
+  parseTools,
+  type ToolCall,
+} from '../lib/tools'
 import { newId } from '../lib/crypto'
 import { readJsonBody } from '../lib/request-body'
 import { allowRequest } from '../lib/ratelimit'
@@ -139,6 +151,7 @@ app.get('/v1/models', async (c) => {
       description?: string
       capabilities: Set<string>
       visionServable: boolean
+      toolsServable: boolean
     }
   >()
 
@@ -156,6 +169,7 @@ app.get('/v1/models', async (c) => {
         ...(row.description ? { description: row.description } : {}),
         capabilities: new Set(parseCapabilities(row.capabilities)),
         visionServable: false,
+        toolsServable: false,
       }
       bySlug.set(row.slug, entry)
     }
@@ -167,6 +181,7 @@ app.get('/v1/models', async (c) => {
     if (configServes) {
       for (const capability of parseCapabilities(row.um_capabilities)) {
         if (capability === 'vision') entry.visionServable = true
+        if (capability === 'tools') entry.toolsServable = true
         entry.capabilities.add(capability)
       }
     }
@@ -174,10 +189,11 @@ app.get('/v1/models', async (c) => {
 
   return c.json({
     object: 'list',
-    data: Array.from(bySlug.values()).map(({ capabilities, visionServable, ...entry }) => ({
+    data: Array.from(bySlug.values()).map(({ capabilities, visionServable, toolsServable, ...entry }) => ({
       ...entry,
       capabilities: Array.from(capabilities)
         .filter((capability) => capability !== 'vision' || visionServable)
+        .filter((capability) => capability !== 'tools' || toolsServable)
         .sort(),
     })),
   })
@@ -283,6 +299,11 @@ async function runResponsesCompletion(
             ? { type: 'json_object' }
             : request.response_format
           : undefined,
+        ...(request.tools && request.tools.length > 0 ? { tools: request.tools } : {}),
+        ...(request.tool_choice !== undefined ? { tool_choice: request.tool_choice } : {}),
+        ...(request.parallel_tool_calls !== undefined
+          ? { parallel_tool_calls: request.parallel_tool_calls }
+          : {}),
         request_id: requestId,
       }),
     }, c.env)
@@ -319,6 +340,9 @@ async function runResponsesCompletion(
       textFormat: options.textFormat,
       temperature: request.temperature,
       top_p: request.top_p,
+      tools: request.tools,
+      toolChoice: request.tool_choice,
+      parallelToolCalls: request.parallel_tool_calls,
     })
     if (!result) {
       return c.json(openAiBody('server_error', 'The AI gateway returned an invalid completion.', 'invalid_upstream_response'), 502)
@@ -414,6 +438,7 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
     request_id?: unknown
     tools?: unknown
     tool_choice?: unknown
+    parallel_tool_calls?: unknown
     functions?: unknown
     function_call?: unknown
   }>(c.req.raw)
@@ -426,20 +451,31 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
       payload?.frequency_penalty !== undefined || (payload?.n !== undefined && payload.n !== 1)) {
     return c.json(openAiBody('invalid_request_error', 'The request uses unsupported chat-completions options.', 'unsupported_option'), 400)
   }
-  const hasTools =
-    (payload?.tools !== undefined && !(Array.isArray(payload.tools) && payload.tools.length === 0)) ||
+  const hasLegacyFunctions =
     (payload?.functions !== undefined && !(Array.isArray(payload.functions) && payload.functions.length === 0)) ||
-    payload?.tool_choice !== undefined ||
     payload?.function_call !== undefined
-  if (hasTools) {
+  if (hasLegacyFunctions) {
     return c.json(
       openAiBody(
         'invalid_request_error',
-        'The request uses tools or function calling, which this gateway does not support.',
+        'Legacy functions/function_call are not supported; use tools or tool_choice instead.',
         'unsupported_option',
       ),
       400,
     )
+  }
+  const parsedTools = parseTools(payload?.tools)
+  if (!parsedTools.ok) {
+    return c.json(openAiBody('invalid_request_error', parsedTools.error, 'invalid_tools'), 400)
+  }
+  const tools = parsedTools.tools
+  const parsedToolChoice = parseToolChoice(payload?.tool_choice, tools)
+  if (!parsedToolChoice.ok) {
+    return c.json(openAiBody('invalid_request_error', parsedToolChoice.error, 'invalid_tool_choice'), 400)
+  }
+  const parsedParallelToolCalls = parseParallelToolCalls(payload?.parallel_tool_calls)
+  if (!parsedParallelToolCalls.ok) {
+    return c.json(openAiBody('invalid_request_error', parsedParallelToolCalls.error, 'invalid_tool_choice'), 400)
   }
   const responseFormat = payload?.response_format === undefined
     ? null
@@ -466,6 +502,7 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
     ? payload.required_capabilities.filter((c): c is string => typeof c === 'string')
     : []
   if (imageCount > 0 && !requiredCapabilities.includes('vision')) requiredCapabilities.push('vision')
+  addToolCapability(requiredCapabilities, tools, messages)
 
   if (!slug || messages.length === 0) {
     return c.json(openAiBody('invalid_request_error', 'model and a non-empty messages array are required.'), 400)
@@ -504,6 +541,16 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
         'invalid_request_error',
         `${alias.model.label} doesn't accept images — pick a vision model from GET /v1/models.`,
         'vision_unsupported',
+      ),
+      400,
+    )
+  }
+  if ((tools.length > 0 || messagesUseTools(messages)) && !aliasSupportsTools(alias)) {
+    return c.json(
+      openAiBody(
+        'invalid_request_error',
+        `${alias.model.label} doesn't support tool calling — pick a tool-capable model from GET /v1/models.`,
+        'tools_unsupported',
       ),
       400,
     )
@@ -550,7 +597,7 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
         .bind(requestId, user.id).run()
     }
   }
-  const reserve = estimateReserve(messages, maxTokens)
+  const reserve = estimateReserve(messages, maxTokens, tools)
   const spendable = await computeSpendable(c.env.DB, user.id, user.balance_credits, alias.model.id, requestId)
   // Scoped-only aliases spend this alias's grant balance only — global
   // credits cannot buy into scarce provider capacity.
@@ -582,6 +629,9 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
     maxTokens,
     sampling,
     responseFormat: upstreamResponseFormat,
+    tools,
+    toolChoice: parsedToolChoice.toolChoice,
+    parallelToolCalls: parsedParallelToolCalls.parallelToolCalls,
     requiredCapabilities,
     telemetry: { modelId: alias.model.id },
     deadlineMs: requestedDeadlineMs ?? (stream ? undefined : V1_NON_STREAM_DEADLINE_MS),
@@ -657,6 +707,8 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
     let content = ''
     let finishReason: string | null = null
     let usage: Usage | null = preUsage ?? null
+    const streamedToolCalls: ToolCall[] = []
+    let completeToolCalls: ToolCall[] = []
 
     if (streaming) {
       // Upstream returned a streaming response (SSE), parse it
@@ -666,8 +718,14 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
           const parsed = parseSseLine(line)
           if (!parsed) continue
           usage = usageFromChunk(parsed) ?? usage
-          const choice = (parsed.choices as Array<{ delta?: { content?: unknown }; finish_reason?: unknown }> | undefined)?.[0]
+          const choice = (
+            parsed.choices as Array<{
+              delta?: { content?: unknown; tool_calls?: unknown }
+              finish_reason?: unknown
+            }> | undefined
+          )?.[0]
           if (typeof choice?.delta?.content === 'string') content += choice.delta.content
+          if (choice?.delta?.tool_calls !== undefined) mergeToolCallDelta(streamedToolCalls, choice.delta.tool_calls)
           if (typeof choice?.finish_reason === 'string') finishReason = choice.finish_reason
         }
       } catch (err) {
@@ -685,9 +743,16 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
       // Upstream returned a non-streaming JSON response - parse it directly
       try {
         const data = (await response.json().catch(() => ({} as Record<string, unknown>))) as Record<string, unknown>
-        const choices = data.choices as Array<{ message?: { content?: string }; finish_reason?: string }> | undefined
+        const choices = data.choices as Array<{
+          message?: { content?: string | null; tool_calls?: unknown }
+          finish_reason?: string
+        }> | undefined
         const choice = choices?.[0]
-        if (choice?.message?.content) content = choice.message.content
+        if (typeof choice?.message?.content === 'string') content = choice.message.content
+        completeToolCalls = normalizeUpstreamToolCalls(
+          choice?.message?.tool_calls,
+          `call_${requestId.replace(/-/g, '').slice(0, 16)}`,
+        )
         if (choice?.finish_reason) finishReason = choice.finish_reason
         // usage is already in preUsage from openCall
         usage = preUsage ?? null
@@ -704,10 +769,15 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
       }
     }
 
+    const toolCalls = completeToolCalls.length > 0
+      ? completeToolCalls
+      : finalizeToolCalls(streamedToolCalls, `call_${requestId.replace(/-/g, '').slice(0, 16)}`)
+
     // An empty body is never a usable completion: it happens when the upstream
     // stops at the caller's token budget before emitting the answer. The caller
-    // gets nothing, so it must not be charged for it.
-    if (!isBillableCompletion(content)) {
+    // gets nothing, so it must not be charged for it. A tool-call-only turn is
+    // a real answer and stays billable.
+    if (!isBillableCompletion(content, toolCalls)) {
       if (streaming) recordProviderStreamLifecycleFailure(c.env, {
         providerId: provider.upstream.id,
         modelId: alias.model.id,
@@ -732,7 +802,15 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
       object: 'chat.completion',
       created,
       model: alias.model.slug,
-      choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: finishReason ?? 'stop' }],
+      choices: [{
+        index: 0,
+        message: {
+          role: 'assistant',
+          content: toolCalls.length > 0 && content.length === 0 ? null : content,
+          ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
+        },
+        finish_reason: finishReasonForToolCalls(finishReason, toolCalls.length > 0),
+      }],
       usage: usage
         ? { prompt_tokens: usage.input, completion_tokens: usage.output, total_tokens: usage.total }
         : undefined,
@@ -767,6 +845,7 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
   let finishReason: string | null = null
   let settled = false
   let sawContent = false
+  let sawToolCall = false
   let lifecycleTelemetryRecorded = false
 
   const recordLifecycleFailure = (kind: 'completed' | 'aborted' | 'failed') => {
@@ -790,7 +869,7 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
     }
     controller.enqueue(
       encoder.encode(
-        sse([{ index: 0, delta: {}, finish_reason: finishReason ?? 'stop' }], includeUsage ? {} : usage ? { usage: { prompt_tokens: usage.input, completion_tokens: usage.output, total_tokens: usage.total } } : {}),
+        sse([{ index: 0, delta: {}, finish_reason: finishReasonForToolCalls(finishReason, sawToolCall) }], includeUsage ? {} : usage ? { usage: { prompt_tokens: usage.input, completion_tokens: usage.output, total_tokens: usage.total } } : {}),
       ),
     )
     if (includeUsage) {
@@ -821,11 +900,28 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
         if (!parsed) continue
         usage = usageFromChunk(parsed) ?? usage
         const choice = (
-          parsed.choices as Array<{ delta?: { role?: unknown; content?: unknown }; finish_reason?: unknown }> | undefined
+          parsed.choices as Array<{
+            delta?: { role?: unknown; content?: unknown; tool_calls?: unknown }
+            finish_reason?: unknown
+          }> | undefined
         )?.[0]
         if (!choice) continue
 
-        if (!roleSent && (typeof choice.delta?.role === 'string' || typeof choice.delta?.content === 'string')) {
+        const rawToolCalls = choice.delta?.tool_calls
+        const toolCallsDelta: unknown[] | null = Array.isArray(rawToolCalls)
+          ? rawToolCalls.length > 0
+            ? rawToolCalls
+            : null
+          : rawToolCalls && typeof rawToolCalls === 'object'
+            ? [rawToolCalls]
+            : null
+
+        if (
+          !roleSent &&
+          (typeof choice.delta?.role === 'string' ||
+            typeof choice.delta?.content === 'string' ||
+            toolCallsDelta !== null)
+        ) {
           roleSent = true
           controller.enqueue(
             encoder.encode(sse([{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }])),
@@ -837,6 +933,13 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
             encoder.encode(sse([{ index: 0, delta: { content: choice.delta.content }, finish_reason: null }])),
           )
         }
+        if (toolCallsDelta !== null) {
+          sawContent = true
+          sawToolCall = true
+          controller.enqueue(
+            encoder.encode(sse([{ index: 0, delta: { tool_calls: toolCallsDelta }, finish_reason: null }])),
+          )
+        }
         if (typeof choice.finish_reason === 'string' && finishReason === null) {
           finishReason = choice.finish_reason
         }
@@ -846,9 +949,9 @@ app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
       if (settled) return
       settled = true
       try {
-        // No text ever reached the caller: that is not a completion, so it must
-        // not be billed. The upstream usually ran out of the caller's token
-        // budget before it emitted anything.
+        // Nothing ever reached the caller (no text and no tool calls): that is
+        // not a completion, so it must not be billed. The upstream usually ran
+        // out of the caller's token budget before it emitted anything.
         if (sawContent) await settle('completed', usage)
         else {
           recordLifecycleFailure('failed')

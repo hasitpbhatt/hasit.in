@@ -1,4 +1,12 @@
 import { normalizeChatRole, parseOpenAiMessages, type ChatMessage } from './openai-messages.ts'
+import {
+  normalizeUpstreamToolCalls,
+  parseParallelToolCalls,
+  parseToolChoice,
+  parseTools,
+  type ToolChoice,
+  type ToolDefinition,
+} from './tools.ts'
 
 export type ChatResponseFormat =
   | { type: 'json_object' }
@@ -16,6 +24,9 @@ export type ResponsesChatRequest = {
   temperature?: number
   top_p?: number
   response_format?: ChatResponseFormat
+  tools?: ToolDefinition[]
+  tool_choice?: ToolChoice
+  parallel_tool_calls?: boolean
 }
 
 export type ResponsesParseResult =
@@ -80,6 +91,34 @@ function toChatFormat(format: ResponseTextFormat): ChatResponseFormat {
   }
 }
 
+/**
+ * Responses API function tools are flat ({type, name, description, parameters});
+ * the gateway's canonical shape nests them under `function`.
+ */
+function parseResponsesTools(raw: unknown): { ok: true; tools: ToolDefinition[] } | { ok: false; error: string } {
+  if (raw === undefined) return { ok: true, tools: [] }
+  if (!Array.isArray(raw)) return { ok: false, error: 'tools must be an array of function tools.' }
+  const converted: unknown[] = []
+  for (const [index, item] of raw.entries()) {
+    if (!isRecord(item)) return { ok: false, error: `tools[${index}] must be an object.` }
+    if (item.type !== 'function') {
+      return { ok: false, error: `tools[${index}].type must be "function".` }
+    }
+    converted.push({
+      type: 'function',
+      function: {
+        name: item.name,
+        ...(item.description !== undefined ? { description: item.description } : {}),
+        ...(item.parameters !== undefined ? { parameters: item.parameters } : {}),
+        ...(item.strict !== undefined ? { strict: item.strict } : {}),
+      },
+    })
+  }
+  const parsed = parseTools(converted)
+  if (!parsed.ok) return { ok: false, error: parsed.error.replace(/tools\[(\d+)\]\.function\./g, 'tools[$1].') }
+  return parsed
+}
+
 function toInputMessages(input: unknown): { ok: true; messages: ChatMessage[] } | { ok: false; error: string } {
   if (typeof input === 'string') {
     return { ok: true, messages: [{ role: 'user', content: input }] }
@@ -91,6 +130,42 @@ function toInputMessages(input: unknown): { ok: true; messages: ChatMessage[] } 
   const messages: unknown[] = []
   for (const [index, item] of input.entries()) {
     if (!isRecord(item)) return { ok: false, error: `input[${index}] must be an object.` }
+
+    // Responses tool-conversation items: a prior call by the model and its output.
+    if (item.type === 'function_call') {
+      if (typeof item.call_id !== 'string' || typeof item.name !== 'string') {
+        return { ok: false, error: `input[${index}] function_call requires call_id and name.` }
+      }
+      if (typeof item.arguments !== 'string') {
+        return { ok: false, error: `input[${index}] function_call.arguments must be a JSON string.` }
+      }
+      messages.push({
+        role: 'assistant',
+        content: null,
+        tool_calls: [{
+          id: item.call_id,
+          type: 'function',
+          function: { name: item.name, arguments: item.arguments },
+        }],
+      })
+      continue
+    }
+    if (item.type === 'function_call_output') {
+      if (typeof item.call_id !== 'string') {
+        return { ok: false, error: `input[${index}] function_call_output requires call_id.` }
+      }
+      let output: unknown = item.output
+      if (Array.isArray(output)) {
+        output = output.map((part) => {
+          if (!isRecord(part)) return part
+          if (part.type === 'input_text' || part.type === 'output_text') return { type: 'text', text: part.text }
+          return part
+        })
+      }
+      messages.push({ role: 'tool', tool_call_id: item.call_id, content: output })
+      continue
+    }
+
     const roleResult = normalizeChatRole(item.role, index, 'input')
     if (!roleResult.ok) return roleResult
     const role = roleResult.role
@@ -99,7 +174,8 @@ function toInputMessages(input: unknown): { ok: true; messages: ChatMessage[] } 
     if (Array.isArray(content)) {
       content = content.map((part) => {
         if (!isRecord(part)) return part
-        if (part.type === 'input_text') return { type: 'text', text: part.text }
+        // Assistant history echoes output_text parts; user turns use input_text.
+        if (part.type === 'input_text' || part.type === 'output_text') return { type: 'text', text: part.text }
         if (part.type === 'input_image' && isRecord(part.image_url)) {
           return { type: 'image_url', image_url: part.image_url }
         }
@@ -131,14 +207,30 @@ export function parseResponsesRequest(value: unknown): ResponsesParseResult {
   if (value.stream !== undefined && typeof value.stream !== 'boolean') {
     return { ok: false, error: 'stream must be a boolean.' }
   }
-  for (const unsupported of ['background', 'conversation', 'prompt', 'reasoning', 'tool_choice', 'parallel_tool_calls', 'truncation']) {
+  for (const unsupported of ['background', 'conversation', 'prompt', 'reasoning', 'truncation']) {
     if (value[unsupported] !== undefined) {
       return { ok: false, error: `${unsupported} is not supported by this Responses endpoint.` }
     }
   }
-  if (value.tools !== undefined && (!Array.isArray(value.tools) || value.tools.length > 0)) {
-    return { ok: false, error: 'Tools are not supported by this Responses endpoint.' }
+
+  const parsedTools = parseResponsesTools(value.tools)
+  if (!parsedTools.ok) return parsedTools
+  const tools = parsedTools.tools
+
+  // Responses tool_choice names a tool flat: {type: "function", name: "…"}.
+  let canonicalToolChoice = value.tool_choice
+  if (
+    isRecord(canonicalToolChoice) &&
+    canonicalToolChoice.type === 'function' &&
+    typeof canonicalToolChoice.name === 'string' &&
+    canonicalToolChoice.function === undefined
+  ) {
+    canonicalToolChoice = { type: 'function', function: { name: canonicalToolChoice.name } }
   }
+  const parsedToolChoice = parseToolChoice(canonicalToolChoice, tools)
+  if (!parsedToolChoice.ok) return parsedToolChoice
+  const parsedParallelToolCalls = parseParallelToolCalls(value.parallel_tool_calls)
+  if (!parsedParallelToolCalls.ok) return parsedParallelToolCalls
 
   const model = typeof value.model === 'string' ? value.model.trim() : ''
   if (!model) return { ok: false, error: 'model is required.' }
@@ -192,6 +284,11 @@ export function parseResponsesRequest(value: unknown): ResponsesParseResult {
       ...(typeof value.temperature === 'number' ? { temperature: value.temperature } : {}),
       ...(typeof value.top_p === 'number' ? { top_p: value.top_p } : {}),
       ...(textFormat ? { response_format: toChatFormat(textFormat) } : {}),
+      ...(tools.length > 0 ? { tools } : {}),
+      ...(parsedToolChoice.toolChoice !== undefined ? { tool_choice: parsedToolChoice.toolChoice } : {}),
+      ...(parsedParallelToolCalls.parallelToolCalls !== undefined
+        ? { parallel_tool_calls: parsedParallelToolCalls.parallelToolCalls }
+        : {}),
     },
   }
 }
@@ -203,14 +300,19 @@ export function toResponseObject(
     textFormat: ResponseTextFormat | null
     temperature?: number
     top_p?: number
+    tools?: ToolDefinition[]
+    toolChoice?: ToolChoice
+    parallelToolCalls?: boolean
   },
 ): Record<string, unknown> | null {
   const choice = (completion.choices as Array<{
-    message?: { content?: unknown }
+    message?: { content?: unknown; tool_calls?: unknown }
     finish_reason?: unknown
   }> | undefined)?.[0]
-  const text = choice?.message?.content
-  if (typeof text !== 'string') return null
+  const rawText = choice?.message?.content
+  const toolCalls = normalizeUpstreamToolCalls(choice?.message?.tool_calls, 'call')
+  if (typeof rawText !== 'string' && toolCalls.length === 0) return null
+  const text = typeof rawText === 'string' ? rawText : ''
   const incomplete = choice?.finish_reason === 'length'
 
   const usage = completion.usage as
@@ -229,6 +331,27 @@ export function toResponseObject(
   const outputId = `msg_${responseId.slice('resp_'.length)}`
   const createdAt = typeof completion.created === 'number' ? completion.created : Math.floor(Date.now() / 1000)
 
+  const output: Record<string, unknown>[] = []
+  if (text.length > 0 || toolCalls.length === 0) {
+    output.push({
+      id: outputId,
+      type: 'message',
+      status: incomplete ? 'incomplete' : 'completed',
+      role: 'assistant',
+      content: [{ type: 'output_text', text, annotations: [] }],
+    })
+  }
+  toolCalls.forEach((call, index) => {
+    output.push({
+      id: `fc_${responseId.slice('resp_'.length)}_${index}`,
+      type: 'function_call',
+      status: incomplete ? 'incomplete' : 'completed',
+      call_id: call.id,
+      name: call.function.name,
+      arguments: call.function.arguments,
+    })
+  })
+
   return {
     id: responseId,
     object: 'response',
@@ -237,13 +360,7 @@ export function toResponseObject(
     error: null,
     incomplete_details: incomplete ? { reason: 'max_output_tokens' } : null,
     model: completion.model,
-    output: [{
-      id: outputId,
-      type: 'message',
-      status: incomplete ? 'incomplete' : 'completed',
-      role: 'assistant',
-      content: [{ type: 'output_text', text, annotations: [] }],
-    }],
+    output,
     output_text: text,
     usage: hasUsage ? {
       input_tokens: inputTokens,
@@ -255,9 +372,11 @@ export function toResponseObject(
     metadata: {},
     temperature: params.temperature ?? null,
     top_p: params.top_p ?? null,
-    tool_choice: 'none',
-    tools: [],
-    parallel_tool_calls: false,
+    tool_choice: params.toolChoice ?? (params.tools && params.tools.length > 0 ? 'auto' : 'none'),
+    tools: params.tools ?? [],
+    // OpenAI defaults parallel tool calls to true when tools are present.
+    parallel_tool_calls:
+      params.parallelToolCalls ?? (params.tools !== undefined && params.tools.length > 0),
     text: {
       format: params.textFormat ?? { type: 'text' },
     },

@@ -1,4 +1,4 @@
-// A completion is only billable when the caller actually received text.
+// A completion is only billable when the caller actually received something.
 //
 // An upstream that stops at the caller's token budget can answer with a body
 // that carries no content at all. The caller gets nothing usable, so the
@@ -6,10 +6,19 @@
 // practice with vision models: a full meal estimate needs well over 2,000
 // output tokens, and a smaller budget makes the upstream cut off before it
 // emits anything.
+//
+// A tool-call-only turn is a real answer too: the model asked the caller to
+// run a tool, which is the whole point of the request.
+
+import type { ToolCall } from './tools'
 
 export const EMPTY_COMPLETION_REASON = 'upstream returned an empty completion'
 
-/** True when there is real content to bill for. */
-export function isBillableCompletion(content: string | null | undefined): boolean {
+/** True when there is real content (text or tool calls) to bill for. */
+export function isBillableCompletion(
+  content: string | null | undefined,
+  toolCalls?: readonly ToolCall[] | null,
+): boolean {
+  if (Array.isArray(toolCalls) && toolCalls.length > 0) return true
   return typeof content === 'string' && content.trim().length > 0
 }

@@ -112,18 +112,23 @@ test('parseOpenAiMessages: developer content errors report the original message 
   if (!result.ok) assert.match(result.error, /messages\[1\]\.content/)
 })
 
-test('parseOpenAiMessages: unsupported tool roles reject with a clear tools-unsupported error', () => {
-  for (const role of ['tool', 'function']) {
-    const result = parseOpenAiMessages([
-      { role: 'user', content: 'ok' },
-      { role, content: 'tool result' },
-    ])
-    assert.equal(result.ok, false)
-    if (!result.ok) {
-      assert.match(result.error, /messages\[1\]\.role/)
-      assert.match(result.error, /does not support tools or function calling/)
-    }
+test('parseOpenAiMessages: legacy function role is rejected and tool role requires tool_call_id', () => {
+  const legacy = parseOpenAiMessages([
+    { role: 'user', content: 'ok' },
+    { role: 'function', content: 'tool result' },
+  ])
+  assert.equal(legacy.ok, false)
+  if (!legacy.ok) {
+    assert.match(legacy.error, /messages\[1\]\.role/)
+    assert.match(legacy.error, /legacy function role/)
   }
+
+  const missingId = parseOpenAiMessages([
+    { role: 'user', content: 'ok' },
+    { role: 'tool', content: 'tool result' },
+  ])
+  assert.equal(missingId.ok, false)
+  if (!missingId.ok) assert.match(missingId.error, /messages\[1\]\.tool_call_id/)
 })
 
 test('parseOpenAiMessages: unknown and case-varied roles are rejected with the received role', () => {
@@ -137,22 +142,48 @@ test('parseOpenAiMessages: unknown and case-varied roles are rejected with the r
   }
 })
 
-test('parseOpenAiMessages: assistant tool call fields are rejected instead of silently dropped', () => {
+test('parseOpenAiMessages: assistant tool calls normalize and legacy function_call is rejected', () => {
   const withToolCalls = parseOpenAiMessages([
+    { role: 'user', content: 'what time is it?' },
     {
       role: 'assistant',
       content: null,
-      tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'lookup', arguments: '{}' } }],
+      tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'get_current_time', arguments: '{}' } }],
     },
+    { role: 'tool', tool_call_id: 'call_1', content: '{"iso":"2026-01-01T00:00:00.000Z"}' },
   ])
-  assert.equal(withToolCalls.ok, false)
-  if (!withToolCalls.ok) assert.match(withToolCalls.error, /tool_calls or function_call/)
+  assert.equal(withToolCalls.ok, true)
+  if (withToolCalls.ok) {
+    assert.equal(withToolCalls.messages[1].content, '')
+    assert.deepEqual(withToolCalls.messages[1].tool_calls, [
+      { id: 'call_1', type: 'function', function: { name: 'get_current_time', arguments: '{}' } },
+    ])
+    assert.deepEqual(withToolCalls.messages[2], {
+      role: 'tool',
+      content: '{"iso":"2026-01-01T00:00:00.000Z"}',
+      tool_call_id: 'call_1',
+    })
+  }
 
   const withFunctionCall = parseOpenAiMessages([
     { role: 'assistant', content: null, function_call: { name: 'lookup', arguments: '{}' } },
   ])
   assert.equal(withFunctionCall.ok, false)
-  if (!withFunctionCall.ok) assert.match(withFunctionCall.error, /messages\[0\].*tool_calls or function_call/)
+  if (!withFunctionCall.ok) assert.match(withFunctionCall.error, /messages\[0\]\.function_call/)
+})
+
+test('parseOpenAiMessages: tool_calls and tool_call_id are rejected on the wrong roles', () => {
+  const toolCallsOnUser = parseOpenAiMessages([
+    { role: 'user', content: 'hi', tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'x', arguments: '{}' } }] },
+  ])
+  assert.equal(toolCallsOnUser.ok, false)
+  if (!toolCallsOnUser.ok) assert.match(toolCallsOnUser.error, /only valid on assistant messages/)
+
+  const toolCallIdOnAssistant = parseOpenAiMessages([
+    { role: 'assistant', content: 'hi', tool_call_id: 'call_1' },
+  ])
+  assert.equal(toolCallIdOnAssistant.ok, false)
+  if (!toolCallIdOnAssistant.ok) assert.match(toolCallIdOnAssistant.error, /only valid on tool messages/)
 })
 
 test('parseOpenAiMessages: requests exceeding the image budget are rejected', () => {

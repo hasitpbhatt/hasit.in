@@ -38,6 +38,7 @@
 import { decryptSecret } from './crypto'
 import type { ChatMessage } from './openai-messages'
 export type { ChatMessage }
+import type { ToolChoice, ToolDefinition } from './tools'
 import { pickProxy, markProxyCooldown } from './proxy'
 import type { Bindings, ModelProviderRow, ModelRow, UpstreamKeyRow, UpstreamProviderRow, UpstreamProviderWithModel } from './types'
 import { assertSafeBaseUrl } from './validate'
@@ -117,6 +118,21 @@ export function aliasSupportsVision(alias: AliasWithProviders): boolean {
       provider.active !== 0 &&
       provider.upstream.status !== 'disabled' &&
       provider.upstream.model_capabilities.includes('vision') &&
+      provider.upstream.keys.some((key) => key.status !== 'disabled'),
+  )
+}
+
+/**
+ * True when at least one active provider config for this alias is tagged with
+ * the `tools` capability and has a usable key. Tool requests route only to
+ * capable configs, so a metadata-only alias claim must not pass this check.
+ */
+export function aliasSupportsTools(alias: AliasWithProviders): boolean {
+  return alias.providers.some(
+    (provider) =>
+      provider.active !== 0 &&
+      provider.upstream.status !== 'disabled' &&
+      provider.upstream.model_capabilities.includes('tools') &&
       provider.upstream.keys.some((key) => key.status !== 'disabled'),
   )
 }
@@ -380,6 +396,20 @@ export type UpstreamCall = {
   provider: UpstreamConfig
 }
 
+/** Tool-related request fields, included only when the caller supplied them. */
+function toolRequestBody(options: {
+  tools?: ToolDefinition[]
+  toolChoice?: ToolChoice
+  parallelToolCalls?: boolean
+}): Record<string, unknown> {
+  const hasTools = Array.isArray(options.tools) && options.tools.length > 0
+  return {
+    ...(hasTools ? { tools: options.tools } : {}),
+    ...(hasTools && options.toolChoice !== undefined ? { tool_choice: options.toolChoice } : {}),
+    ...(hasTools && options.parallelToolCalls !== undefined ? { parallel_tool_calls: options.parallelToolCalls } : {}),
+  }
+}
+
 /**
  * Calls one config's /chat/completions. Returns the raw streaming Response;
  * the caller owns parsing and settlement. Aborts a hung upstream after
@@ -394,6 +424,9 @@ export async function callProvider(
     stream: boolean
     sampling?: { temperature?: number; top_p?: number }
     responseFormat?: Record<string, unknown>
+    tools?: ToolDefinition[]
+    toolChoice?: ToolChoice
+    parallelToolCalls?: boolean
     timeoutMs?: number
     signal?: AbortSignal
     headers?: Record<string, string>
@@ -423,6 +456,7 @@ export async function callProvider(
       messages,
       max_tokens: options.maxTokens,
       stream: options.stream,
+      ...toolRequestBody(options),
       ...(options.responseFormat ? { response_format: options.responseFormat } : {}),
       // Ask [OI]-compatible routers to include the usage block in the
       // final SSE chunk — that's our authoritative billing signal.
@@ -448,6 +482,9 @@ export async function callProviderNonStreaming(
     maxTokens: number
     sampling?: { temperature?: number; top_p?: number }
     responseFormat?: Record<string, unknown>
+    tools?: ToolDefinition[]
+    toolChoice?: ToolChoice
+    parallelToolCalls?: boolean
     timeoutMs?: number
     signal?: AbortSignal
   },
@@ -475,6 +512,7 @@ export async function callProviderNonStreaming(
       messages,
       max_tokens: options.maxTokens,
       stream: false,
+      ...toolRequestBody(options),
       ...(options.responseFormat ? { response_format: options.responseFormat } : {}),
       ...(options.sampling?.temperature !== undefined ? { temperature: options.sampling.temperature } : {}),
       ...(options.sampling?.top_p !== undefined ? { top_p: options.sampling.top_p } : {}),
@@ -483,7 +521,8 @@ export async function callProviderNonStreaming(
 
   let usage: { input: number; output: number; total: number } | null = null
   if (response.ok) {
-    const data = (await response.json().catch(() => ({} as Record<string, unknown>))) as Record<string, unknown>
+    // Clone before parsing: the caller still needs the response body.
+    const data = (await response.clone().json().catch(() => ({} as Record<string, unknown>))) as Record<string, unknown>
     const u = data.usage as { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } | undefined
     if (u && typeof u.prompt_tokens === 'number' && typeof u.completion_tokens === 'number' && typeof u.total_tokens === 'number') {
       usage = { input: u.prompt_tokens, output: u.completion_tokens, total: u.total_tokens }
@@ -654,6 +693,9 @@ export async function openStreamingCall(
   options: {
     maxTokens: number
     sampling?: { temperature?: number; top_p?: number }
+    tools?: ToolDefinition[]
+    toolChoice?: ToolChoice
+    parallelToolCalls?: boolean
     requiredCapabilities?: string[]
     telemetry?: { modelId: string }
   },
@@ -684,7 +726,14 @@ export async function openStreamingCall(
           { id: candidate.id, base_url: candidate.upstream.base_url, upstream_model: candidate.upstream_model },
           selected.apiKey,
           messages,
-          { maxTokens: options.maxTokens, stream: true, sampling: options.sampling },
+          {
+            maxTokens: options.maxTokens,
+            stream: true,
+            sampling: options.sampling,
+            tools: options.tools,
+            toolChoice: options.toolChoice,
+            parallelToolCalls: options.parallelToolCalls,
+          },
         )
         if (response.ok && response.body) {
           return { provider: candidate, key: selected.key, response }
@@ -761,6 +810,9 @@ export async function openCall(
     maxTokens: number
     sampling?: { temperature?: number; top_p?: number }
     responseFormat?: Record<string, unknown>
+    tools?: ToolDefinition[]
+    toolChoice?: ToolChoice
+    parallelToolCalls?: boolean
     requiredCapabilities?: string[]
     deadlineMs?: number
     telemetry?: { modelId: string }
@@ -818,6 +870,9 @@ export async function openCall(
               stream: true,
               sampling: options.sampling,
               responseFormat: options.responseFormat,
+              tools: options.tools,
+              toolChoice: options.toolChoice,
+              parallelToolCalls: options.parallelToolCalls,
               timeoutMs: attemptTimeout,
             },
           )
@@ -878,6 +933,9 @@ export async function openCall(
               maxTokens: options.maxTokens,
               sampling: options.sampling,
               responseFormat: options.responseFormat,
+              tools: options.tools,
+              toolChoice: options.toolChoice,
+              parallelToolCalls: options.parallelToolCalls,
               timeoutMs: attemptTimeout,
             },
           )

@@ -1,5 +1,19 @@
 // SSE client for the metered chat endpoint. Handles the passthrough deltas
 // from the upstream plus freellm's own usage/settled events.
+//
+// Tool calls are part of the same wire protocol: OpenAI-style
+// `delta.tool_calls` fragments are merged by index and reported once the stream
+// finishes, so callers never execute a half-received call.
+import {
+  finalizeToolCalls,
+  mergeToolCallDelta,
+  normalizeUpstreamToolCalls,
+  type ToolCall,
+  type ToolChoice,
+  type ToolDefinition,
+} from '../../functions/lib/tools.ts'
+
+export type { ToolCall, ToolChoice, ToolDefinition }
 
 export type ChatSseEvent =
   | { type: 'delta'; content: string }
@@ -8,6 +22,8 @@ export type ChatSseEvent =
 
 export type StreamHandlers = {
   onDelta: (content: string) => void
+  /** Called once after the stream ends with all complete tool calls it announced. */
+  onToolCalls?: (toolCalls: ToolCall[]) => void
   onUsage?: (usage: { input: number | null; output: number | null; total: number | null; source: string }) => void
   onSettled: (event: Extract<ChatSseEvent, { type: 'settled' }>) => void
 }
@@ -16,12 +32,89 @@ export type WireContentPart =
   | { type: 'text'; text: string }
   | { type: 'image_url'; image_url: { url: string } }
 
-export type WireMessage = { role: string; content: string | WireContentPart[] }
+export type WireMessage = {
+  role: string
+  content: string | WireContentPart[] | null
+  tool_calls?: ToolCall[]
+  tool_call_id?: string
+}
 
 /** Oldest images are dropped first so the newest visual context still goes. */
 export const MAX_WIRE_IMAGES = 8
 
-export type WireHistoryMessage = { role: string; content: string; images?: string[] }
+export type WireHistoryMessage = {
+  role: string
+  content: string
+  images?: string[]
+  tool_calls?: ToolCall[]
+  tool_call_id?: string
+}
+
+/**
+ * Minimal shape of a visible chat message, enough to build wire history.
+ * Assistant tool calls are forwarded only once their result exists; hidden
+ * tool messages become role:"tool" turns keyed by tool_call_id.
+ */
+export type ChatHistoryEntry = {
+  role: string
+  content: string
+  images?: string[]
+  toolCalls?: ReadonlyArray<{ id: string; name: string; arguments: string; output?: string; status?: string }>
+  toolCallId?: string
+}
+
+export function toWireHistory(messages: readonly ChatHistoryEntry[]): WireHistoryMessage[] {
+  const history: WireHistoryMessage[] = []
+  for (const message of messages) {
+    if (message.role === 'user') {
+      history.push({
+        role: 'user',
+        content: message.content,
+        ...(message.images && message.images.length > 0 ? { images: message.images } : {}),
+      })
+    } else if (message.role === 'assistant') {
+      const toolCalls: ToolCall[] = (message.toolCalls ?? [])
+        .filter((call) => call.output !== undefined)
+        .map((call) => ({
+          id: call.id,
+          type: 'function' as const,
+          function: { name: call.name, arguments: call.arguments },
+        }))
+      history.push({
+        role: 'assistant',
+        content: message.content,
+        ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
+      })
+    } else if (message.role === 'tool' && message.toolCallId) {
+      history.push({ role: 'tool', content: message.content, tool_call_id: message.toolCallId })
+    }
+  }
+  return history
+}
+
+/**
+ * Decides the tool fields for one /api/chat request. When tools are toggled off
+ * but the history already contains tool turns, definitions are still sent with
+ * tool_choice "none": upstreams reject tool messages that reference tools they
+ * were never given, and "none" keeps the model from calling them again.
+ */
+export function toolRequestPayload(
+  definitions: readonly ToolDefinition[],
+  toolsEnabled: boolean,
+  history: readonly ChatHistoryEntry[],
+): { tools?: ToolDefinition[]; tool_choice?: ToolChoice } {
+  if (definitions.length === 0) return {}
+  const historyUsesTools = history.some(
+    (message) =>
+      message.role === 'tool' ||
+      (message.role === 'assistant' && (message.toolCalls?.length ?? 0) > 0),
+  )
+  if (!toolsEnabled && !historyUsesTools) return {}
+  return {
+    tools: [...definitions],
+    tool_choice: toolsEnabled ? 'auto' : 'none',
+  }
+}
 
 /**
  * Converts chat history to the wire shape. A long conversation can contain
@@ -50,6 +143,8 @@ export function toWireMessages(
               ...keep.map((url) => ({ type: 'image_url' as const, image_url: { url } })),
             ]
           : message.content,
+      ...(message.tool_calls && message.tool_calls.length > 0 ? { tool_calls: message.tool_calls } : {}),
+      ...(message.tool_call_id ? { tool_call_id: message.tool_call_id } : {}),
     }
   }
   return { messages: wire, omittedImages }
@@ -70,7 +165,15 @@ interface ErrorBody {
  * upstream `data: {...}` chunks are decoded for delta content.
  */
 export async function streamChat(
-  payload: { model: string; messages: WireMessage[]; request_id: string; max_tokens?: number },
+  payload: {
+    model: string
+    messages: WireMessage[]
+    request_id: string
+    max_tokens?: number
+    tools?: ToolDefinition[]
+    tool_choice?: ToolChoice
+    parallel_tool_calls?: boolean
+  },
   accessToken: string,
   handlers: StreamHandlers,
   signal?: AbortSignal,
@@ -108,7 +211,7 @@ export async function streamChat(
     typeof response.headers?.get === 'function' ? (response.headers.get('content-type') ?? '') : ''
   if (contentType.includes('application/json')) {
     const body = await response.json().catch(() => null) as {
-      choices?: { message?: { content?: unknown } }[]
+      choices?: { message?: { content?: unknown; tool_calls?: unknown } }[]
       usage?: { prompt_tokens?: unknown; completion_tokens?: unknown; total_tokens?: unknown }
       billing?: {
         credits_charged?: unknown
@@ -119,8 +222,11 @@ export async function streamChat(
         provider?: unknown
       }
     } | null
-    const content = body?.choices?.[0]?.message?.content
+    const message = body?.choices?.[0]?.message
+    const content = message?.content
     if (typeof content === 'string' && content) handlers.onDelta(content)
+    const toolCalls = normalizeUpstreamToolCalls(message?.tool_calls, 'call')
+    if (toolCalls.length > 0) handlers.onToolCalls?.(toolCalls)
     const usage = body?.usage
     const numeric = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && Number.isInteger(value) && value >= 0 ? value : null
     const input = numeric(usage?.prompt_tokens)
@@ -172,6 +278,7 @@ export async function streamChat(
   const decoder = new TextDecoder()
   let buffer = ''
   let settledReceived = false
+  const streamedToolCalls: ToolCall[] = []
 
   const handleLine = (line: string) => {
     if (!line.startsWith('data:')) return
@@ -202,13 +309,36 @@ export async function streamChat(
     // tool-call dialects so thinking models don't render empty bubbles.
     const choices = event.choices as
       | {
-          delta?: { content?: unknown; reasoning_content?: unknown; text?: unknown }
+          delta?: {
+            content?: unknown
+            reasoning_content?: unknown
+            text?: unknown
+            tool_calls?: unknown
+          }
           text?: unknown
-          message?: { content?: unknown }
+          message?: { content?: unknown; tool_calls?: unknown }
         }[]
       | undefined
     const choice = choices?.[0]
-    const delta = choice?.delta as { content?: unknown; reasoning_content?: unknown; text?: unknown } | undefined
+    const delta = choice?.delta as {
+      content?: unknown
+      reasoning_content?: unknown
+      text?: unknown
+      tool_calls?: unknown
+    } | undefined
+    // Tool-call fragments may arrive split across many chunks; merge them by
+    // index and report complete calls only after the stream has ended.
+    if (delta?.tool_calls !== undefined && delta.tool_calls !== null) {
+      mergeToolCallDelta(
+        streamedToolCalls,
+        Array.isArray(delta.tool_calls) ? delta.tool_calls : [delta.tool_calls],
+      )
+    }
+    if (choice?.message?.tool_calls !== undefined) {
+      for (const call of normalizeUpstreamToolCalls(choice.message.tool_calls, 'call')) {
+        streamedToolCalls.push(call)
+      }
+    }
     const partText = (part: unknown): string | null => {
       if (typeof part === 'string') return part
       if (part && typeof part === 'object') {
@@ -253,6 +383,8 @@ export async function streamChat(
       for (const line of tail.split('\n')) handleLine(line.trim())
     }
     release()
+    const toolCalls = finalizeToolCalls(streamedToolCalls, 'call')
+    if (toolCalls.length > 0) handlers.onToolCalls?.(toolCalls)
     return { completed: settledReceived }
   } catch (err) {
     try {

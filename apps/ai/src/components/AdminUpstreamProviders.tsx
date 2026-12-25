@@ -704,7 +704,7 @@ function ModelCatalog({
         <Field label="Model name"><input className="input num w-56" value={upstreamModel} onChange={(e) => setUpstreamModel(e.target.value)} placeholder="gemini-2.5-flash" /></Field>
         <Field label="Context window (optional)"><input className="input num w-32" value={contextWindow} onChange={(e) => setContextWindow(e.target.value)} inputMode="numeric" placeholder="128000" /></Field>
         <Field label="Max output (optional)"><input className="input num w-32" value={maxOutput} onChange={(e) => setMaxOutput(e.target.value)} inputMode="numeric" placeholder="32000" /></Field>
-        <Field label="Capabilities (optional)"><input className="input num w-40" value={capabilities} onChange={(e) => setCapabilities(e.target.value)} placeholder="vision, coding" /></Field>
+        <Field label="Capabilities (optional)"><input className="input num w-40" value={capabilities} onChange={(e) => setCapabilities(e.target.value)} placeholder="vision, tools, coding" /></Field>
         <label className="flex items-center gap-2 py-2 text-xs text-muted"><input type="checkbox" checked={supportsStreaming} onChange={(event) => setSupportsStreaming(event.target.checked)} />Supports streaming</label>
         <Button type="submit" disabled={busy}>{busy ? 'Adding…' : 'Add model'}</Button>
       </form>
@@ -752,7 +752,8 @@ function CapabilityEditor({
         value={value}
         onChange={(event) => setValue(event.target.value)}
         disabled={disabled || saving}
-        placeholder="vision, coding"
+        placeholder="vision, tools, coding"
+        title='Add "tools" only when the upstream model supports OpenAI-compatible function/tool calling.'
         aria-label={`Capabilities for ${model.upstream_model}`}
       />
       <Button type="submit" variant="secondary" size="sm" disabled={disabled || saving}>

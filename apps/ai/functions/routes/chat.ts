@@ -14,10 +14,18 @@ import { Hono } from 'hono'
 import { centralAuthMiddleware, getCentralUser, canAccessCentralUserModel } from '../lib/middleware'
 import { estimateReserve, computeSpendable, placeHold, settleRequest, IMAGE_RESERVE_TOKENS, type Usage } from '../lib/metering'
 import { contentImageCount, contentTextLength, parseOpenAiMessages } from '../lib/openai-messages'
-import { aliasSupportsVision, loadAlias, openCall, recordOutcome, resolveCandidates, type ModelProviderRow, type UpstreamProviderWithModel } from '../lib/providers' // up_labels is unused and can be removed in future
+import { aliasSupportsTools, aliasSupportsVision, loadAlias, openCall, recordOutcome, resolveCandidates, type ModelProviderRow, type UpstreamProviderWithModel } from '../lib/providers' // up_labels is unused and can be removed in future
 import { readJsonBody } from '../lib/request-body'
 import { recordProviderStreamLifecycleFailure } from '../lib/telemetry'
 import { tierGatedMessage } from '../lib/tiers'
+import {
+  addToolCapability,
+  finishReasonForToolCalls,
+  messagesUseTools,
+  parseParallelToolCalls,
+  parseToolChoice,
+  parseTools,
+} from '../lib/tools'
 import type { Bindings, UpstreamKeyRow, Variables } from '../lib/types'
 
 
@@ -58,6 +66,9 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
     request_id?: unknown
     max_tokens?: unknown
     required_capabilities?: unknown
+    tools?: unknown
+    tool_choice?: unknown
+    parallel_tool_calls?: unknown
   }>(c.req.raw)
   if (!parsed.ok) {
     return c.json({ error: 'payload_too_large', message: 'Request body is too large.' }, 413)
@@ -71,14 +82,30 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
     return c.json({ error: 'invalid_input', message: parsedMessages.error }, 400)
   }
   const messages = parsedMessages.messages
+  const parsedTools = parseTools(payload?.tools)
+  if (!parsedTools.ok) {
+    return c.json({ error: 'invalid_input', message: parsedTools.error }, 400)
+  }
+  const tools = parsedTools.tools
+  const parsedToolChoice = parseToolChoice(payload?.tool_choice, tools)
+  if (!parsedToolChoice.ok) {
+    return c.json({ error: 'invalid_input', message: parsedToolChoice.error }, 400)
+  }
+  const parsedParallelToolCalls = parseParallelToolCalls(payload?.parallel_tool_calls)
+  if (!parsedParallelToolCalls.ok) {
+    return c.json({ error: 'invalid_input', message: parsedParallelToolCalls.error }, 400)
+  }
+
   const imageCount = messages.reduce((count, message) => count + contentImageCount(message.content), 0)
   // required_capabilities: array of capability strings (e.g., ["tools", "vision"]).
   // Images are authoritative: add vision automatically so routing can never
-  // send them to a text-only config.
+  // send them to a text-only config. Tool definitions or tool history add
+  // tools the same way.
   const requiredCapabilities = Array.isArray(payload?.required_capabilities)
     ? payload.required_capabilities.filter((c): c is string => typeof c === 'string')
     : []
   if (imageCount > 0 && !requiredCapabilities.includes('vision')) requiredCapabilities.push('vision')
+  addToolCapability(requiredCapabilities, tools, messages)
 
   if (!slug || messages.length === 0 || !/^[\w.-]{2,48}$/.test(requestId)) {
     return c.json({ error: 'invalid_input', message: 'model, messages, and a request_id are required.' }, 400)
@@ -130,6 +157,15 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
       400,
     )
   }
+  if ((tools.length > 0 || messagesUseTools(messages)) && !aliasSupportsTools(alias)) {
+    return c.json(
+      {
+        error: 'tools_unsupported',
+        message: `${alias.model.label} doesn't support tool calling — pick a tool-capable model from the catalog.`,
+      },
+      400,
+    )
+  }
 
   // Tier gate runs before any reserve/hold so a denied caller is never charged.
   if (!canAccessCentralUserModel(user, alias.model)) {
@@ -162,7 +198,7 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
   if (!alias) {
       return c.json({ error: 'model_unavailable', message: `"${slug}" is not in The Pool right now.` }, 404)
     }
-    const reserve = estimateReserve(messages, maxTokens)
+    const reserve = estimateReserve(messages, maxTokens, tools)
     const spendable = await computeSpendable(c.env.DB, user.id, user.balance_credits, alias.model.id, requestId)
     // Scoped-only aliases spend this alias's grant balance only — global
     // credits cannot buy into scarce provider capacity.
@@ -212,6 +248,9 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
     const opened = await openCall(c.env, alias, messages, {
       maxTokens,
       sampling: undefined,
+      tools,
+      toolChoice: parsedToolChoice.toolChoice,
+      parallelToolCalls: parsedParallelToolCalls.parallelToolCalls,
       requiredCapabilities,
       telemetry: { modelId: alias.model.id },
     })
@@ -244,12 +283,18 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
     if (!streaming) {
       const text = await response.text()
       let content = ''
-      let finishReason = 'stop'
+      let finishReason: string | undefined
+      let toolCalls: unknown[] | undefined
       let usage: Usage | null = preUsage ?? null
       try {
         const data = JSON.parse(text)
-        content = data.choices?.[0]?.message?.content ?? ''
-        finishReason = data.choices?.[0]?.finish_reason ?? 'stop'
+        const choice = data.choices?.[0]
+        const message = choice?.message ?? {}
+        content = typeof message.content === 'string' ? message.content : ''
+        if (Array.isArray(message.tool_calls) && message.tool_calls.length > 0) {
+          toolCalls = message.tool_calls
+        }
+        finishReason = typeof choice?.finish_reason === 'string' ? choice.finish_reason : undefined
       } catch {}
       // Inline settle for non-streaming case to avoid temporal dead zone.
       // The settlement result is returned so JSON clients can render a
@@ -268,7 +313,15 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
         recordOutcome(c.env, provider.upstream.id, provider.id, { ok: true, latencyMs: Date.now() - startedAt, keyId: selectedKey.id }).catch(() => {})
       }
       return c.json({
-        choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: finishReason }],
+        choices: [{
+          index: 0,
+          message: {
+            role: 'assistant',
+            content: toolCalls && content.length === 0 ? null : content,
+            ...(toolCalls ? { tool_calls: toolCalls } : {}),
+          },
+          finish_reason: finishReasonForToolCalls(finishReason, !!toolCalls && toolCalls.length > 0),
+        }],
         usage: usage
           ? { prompt_tokens: usage.input, completion_tokens: usage.output, total_tokens: usage.total }
           : undefined,
@@ -521,7 +574,7 @@ app.get('/api/models', async (c) => {
   const now = Date.now()
   const bySlug = new Map<
     string,
-    PublicModel & { statuses: string[]; up_labels: string[]; visionServable: boolean; serves: boolean }
+    PublicModel & { statuses: string[]; up_labels: string[]; visionServable: boolean; toolsServable: boolean; serves: boolean }
   >()
   for (const row of rows.results) {
     let entry = bySlug.get(row.slug)
@@ -542,6 +595,7 @@ app.get('/api/models', async (c) => {
         statuses: [],
         up_labels: [],
         visionServable: false,
+        toolsServable: false,
         serves: false,
       }
       bySlug.set(row.slug, entry)
@@ -555,6 +609,7 @@ app.get('/api/models', async (c) => {
       entry.serves = true
       for (const capability of parseCapabilities(row.um_capabilities)) {
         if (capability === 'vision') entry.visionServable = true
+        if (capability === 'tools') entry.toolsServable = true
         if (!entry.capabilities.includes(capability)) entry.capabilities.push(capability)
       }
     }
@@ -564,12 +619,13 @@ app.get('/api/models', async (c) => {
     }
   }
 
-  const models = Array.from(bySlug.values()).map(({ statuses, up_labels: _up_labels, visionServable, serves, ...model }) => ({
+  const models = Array.from(bySlug.values()).map(({ statuses, up_labels: _up_labels, visionServable, toolsServable, serves, ...model }) => ({
     ...model,
-    // Alias metadata can describe intent, but `vision` is only advertised when a
-    // config can currently accept an image.
+    // Alias metadata can describe intent, but `vision` / `tools` are only
+    // advertised when a config can currently serve that capability.
     capabilities: [...model.capabilities]
       .filter((capability) => capability !== 'vision' || visionServable)
+      .filter((capability) => capability !== 'tools' || toolsServable)
       .sort(),
     provider_count: statuses.length,
     // A provider row can say "live" while every key is cooled down; only

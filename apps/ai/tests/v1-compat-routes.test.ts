@@ -37,7 +37,7 @@ before(async () => {
 
 after(async () => dispose?.())
 
-async function addProvider(id: string, supportsStreaming: number): Promise<void> {
+async function addProvider(id: string, supportsStreaming: number, capabilities: string[] = []): Promise<void> {
   const now = Date.now()
   const encrypted = await encryptSecret('anthropic-test-key', env.ENCRYPTION_KEY)
   await db.prepare("DELETE FROM freellm_model_providers WHERE model_id = 'model_test'").run()
@@ -48,13 +48,40 @@ async function addProvider(id: string, supportsStreaming: number): Promise<void>
     db.prepare(`INSERT INTO freellm_upstream_keys
       (id, upstream_provider_id, label, api_key_ciphertext, api_key_iv, status, consecutive_failures, priority, created_at, updated_at)
       VALUES (?, ?, 'test', ?, ?, 'live', 0, 0, ?, ?)`).bind(`key-${id}`, id, encrypted.ciphertext, encrypted.iv, now, now),
-    db.prepare(`INSERT INTO freellm_upstream_models (upstream_provider_id, upstream_model, supports_streaming)
-      VALUES (?, 'anthropic-model', ?)`).bind(id, supportsStreaming),
+    db.prepare(`INSERT INTO freellm_upstream_models (upstream_provider_id, upstream_model, capabilities, supports_streaming)
+      VALUES (?, 'anthropic-model', ?, ?)`).bind(id, JSON.stringify(capabilities), supportsStreaming),
     db.prepare(`INSERT INTO freellm_model_providers
       (id, model_id, upstream_provider_id, upstream_model, priority, active, messages_served, created_at, updated_at)
       VALUES (?, 'model_test', ?, 'anthropic-model', 0, 1, 0, ?, ?)`).bind(`mapping-${id}`, id, now, now),
   ])
 }
+
+function sseResponse(chunks: string[]): Response {
+  const encoder = new TextEncoder()
+  return new Response(new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(encoder.encode(chunk))
+      controller.close()
+    },
+  }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+}
+
+const testTool = {
+  type: 'function',
+  function: {
+    name: 'get_current_time',
+    description: 'Get the current time.',
+    parameters: { type: 'object', properties: { timezone: { type: 'string' } } },
+  },
+}
+
+const toolCallStreamChunks = [
+  'data: {"choices":[{"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_abc","type":"function","function":{"name":"get_current_time","arguments":""}}]}}]}\n\n',
+  'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\\"timezone\\":"}}]}}]}\n\n',
+  'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\\"UTC\\"}"}}]}}]}\n\n',
+  'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":12,"completion_tokens":6,"total_tokens":18}}\n\n',
+  'data: [DONE]\n\n',
+]
 
 function messagesRequest(body: Record<string, unknown>) {
   return openAiRoutes.request('/v1/messages', {
@@ -257,55 +284,174 @@ test('/v1/chat/completions normalizes a developer message at index 3 before call
   }
 })
 
-test('/v1/chat/completions rejects tool roles before calling upstream', async () => {
+test('/v1/chat/completions aggregates streamed tool calls and forwards tools upstream', async () => {
+  await addProvider('prov-tools-nonstream', 1, ['tools'])
   const originalFetch = globalThis.fetch
-  let called = false
-  globalThis.fetch = (async () => {
-    called = true
-    throw new Error('upstream should not be called for an unsupported role')
+  let upstreamBody: Record<string, unknown> = {}
+  globalThis.fetch = (async (_input, init) => {
+    upstreamBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+    return sseResponse(toolCallStreamChunks)
   }) as typeof fetch
   try {
     const response = await chatCompletionsRequest({
-      messages: [
-        { role: 'user', content: 'hi' },
-        { role: 'tool', content: 'tool result', tool_call_id: 'call_1' },
-      ],
+      messages: [{ role: 'user', content: 'what time is it?' }],
+      tools: [testTool],
+      tool_choice: 'auto',
+      parallel_tool_calls: false,
       stream: false,
     })
-    assert.equal(response.status, 400)
-    const body = await response.json() as { error: { code: string; message: string } }
-    assert.equal(body.error.code, 'invalid_messages')
-    assert.match(body.error.message, /messages\[1\]\.role/)
-    assert.match(body.error.message, /does not support tools or function calling/)
-    assert.equal(called, false)
+    assert.equal(response.status, 200)
+    assert.deepEqual(upstreamBody.tools, [testTool])
+    assert.equal(upstreamBody.tool_choice, 'auto')
+    assert.equal(upstreamBody.parallel_tool_calls, false)
+    const body = await response.json() as {
+      choices: Array<{ message: { content: string | null; tool_calls: unknown[] }; finish_reason: string }>
+      usage: { total_tokens: number }
+      freellm: { credits_charged: number }
+    }
+    assert.equal(body.choices[0].message.content, null)
+    assert.deepEqual(body.choices[0].message.tool_calls, [
+      {
+        id: 'call_abc',
+        type: 'function',
+        function: { name: 'get_current_time', arguments: '{"timezone":"UTC"}' },
+      },
+    ])
+    assert.equal(body.choices[0].finish_reason, 'tool_calls')
+    assert.equal(body.usage.total_tokens, 18)
+    assert.equal(body.freellm.credits_charged, 18)
   } finally {
     globalThis.fetch = originalFetch
   }
 })
 
-test('/v1/chat/completions rejects tool request fields before calling upstream', async () => {
+test('/v1/chat/completions streams tool_call deltas and bills tool-call-only turns', async () => {
+  await addProvider('prov-tools-stream', 1, ['tools'])
+  const originalFetch = globalThis.fetch
+  let upstreamBody: Record<string, unknown> = {}
+  globalThis.fetch = (async (_input, init) => {
+    upstreamBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+    return sseResponse(toolCallStreamChunks)
+  }) as typeof fetch
+  try {
+    const response = await chatCompletionsRequest({
+      messages: [{ role: 'user', content: 'what time is it?' }],
+      tools: [testTool],
+      stream: true,
+    })
+    assert.equal(response.status, 200)
+    assert.deepEqual(upstreamBody.tools, [testTool])
+    const text = await response.text()
+    assert.match(text, /"tool_calls":\[\{"index":0,"id":"call_abc"/)
+    assert.match(text, /"name":"get_current_time"/)
+    assert.match(text, /"finish_reason":"tool_calls"/)
+    assert.match(text, /"usage":\{"prompt_tokens":12,"completion_tokens":6,"total_tokens":18\}/)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('/v1/chat/completions forwards assistant tool_calls and tool results upstream', async () => {
+  await addProvider('prov-tools-history', 1, ['tools'])
+  const originalFetch = globalThis.fetch
+  let upstreamBody: Record<string, unknown> = {}
+  globalThis.fetch = (async (_input, init) => {
+    upstreamBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+    return sseResponse([
+      'data: {"choices":[{"delta":{"content":"It is noon UTC."}}]}\n\n',
+      'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":5,"total_tokens":25}}\n\n',
+      'data: [DONE]\n\n',
+    ])
+  }) as typeof fetch
+  try {
+    const response = await chatCompletionsRequest({
+      messages: [
+        { role: 'user', content: 'what time is it?' },
+        {
+          role: 'assistant',
+          content: null,
+          tool_calls: [
+            { id: 'call_abc', type: 'function', function: { name: 'get_current_time', arguments: '{"timezone":"UTC"}' } },
+          ],
+        },
+        { role: 'tool', tool_call_id: 'call_abc', content: '{"iso":"2026-01-01T12:00:00.000Z"}' },
+      ],
+      tools: [testTool],
+      stream: false,
+    })
+    assert.equal(response.status, 200)
+    const messages = upstreamBody.messages as Array<Record<string, unknown>>
+    assert.deepEqual(messages.map((message) => message.role), ['user', 'assistant', 'tool'])
+    assert.equal(messages[1].content, '')
+    assert.deepEqual(messages[1].tool_calls, [
+      { id: 'call_abc', type: 'function', function: { name: 'get_current_time', arguments: '{"timezone":"UTC"}' } },
+    ])
+    assert.deepEqual(messages[2], {
+      role: 'tool',
+      content: '{"iso":"2026-01-01T12:00:00.000Z"}',
+      tool_call_id: 'call_abc',
+    })
+    const body = await response.json() as { choices: Array<{ message: { content: string } }> }
+    assert.equal(body.choices[0].message.content, 'It is noon UTC.')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('/v1/chat/completions rejects tools when no config supports them and validates tool payloads', async () => {
+  await addProvider('prov-no-tools', 1)
   const originalFetch = globalThis.fetch
   let called = false
   globalThis.fetch = (async () => {
     called = true
-    throw new Error('upstream should not be called when tools are requested')
+    throw new Error('upstream should not be called when tools are rejected')
   }) as typeof fetch
   try {
-    for (const extra of [
-      { tools: [{ type: 'function', function: { name: 'lookup', parameters: { type: 'object' } } }] },
-      { tool_choice: 'auto' },
-      { functions: [{ name: 'lookup' }] },
-      { function_call: 'auto' },
-    ]) {
-      const response = await chatCompletionsRequest({
+    const unsupported = await chatCompletionsRequest({
+      messages: [{ role: 'user', content: 'hi' }],
+      tools: [testTool],
+      stream: false,
+    })
+    assert.equal(unsupported.status, 400)
+    const unsupportedBody = await unsupported.json() as { error: { code: string; message: string } }
+    assert.equal(unsupportedBody.error.code, 'tools_unsupported')
+    assert.match(unsupportedBody.error.message, /tool calling/)
+
+    const invalidTools = await chatCompletionsRequest({
+      messages: [{ role: 'user', content: 'hi' }],
+      tools: [{ type: 'function', function: { name: 'bad name' } }],
+      stream: false,
+    })
+    assert.equal(invalidTools.status, 400)
+    assert.equal((await invalidTools.json() as { error: { code: string } }).error.code, 'invalid_tools')
+
+    const invalidChoice = await chatCompletionsRequest({
+      messages: [{ role: 'user', content: 'hi' }],
+      tools: [testTool],
+      tool_choice: { type: 'function', function: { name: 'missing' } },
+      stream: false,
+    })
+    assert.equal(invalidChoice.status, 400)
+    assert.equal((await invalidChoice.json() as { error: { code: string } }).error.code, 'invalid_tool_choice')
+
+    const invalidMessage = await chatCompletionsRequest({
+      messages: [{ role: 'user', content: 'hi' }, { role: 'tool', content: 'result' }],
+      tools: [testTool],
+      stream: false,
+    })
+    assert.equal(invalidMessage.status, 400)
+    assert.equal((await invalidMessage.json() as { error: { code: string } }).error.code, 'invalid_messages')
+
+    for (const extra of [{ functions: [{ name: 'lookup' }] }, { function_call: 'auto' }]) {
+      const legacy = await chatCompletionsRequest({
         messages: [{ role: 'user', content: 'hi' }],
         stream: false,
         ...extra,
       })
-      assert.equal(response.status, 400)
-      const body = await response.json() as { error: { code: string; message: string } }
-      assert.equal(body.error.code, 'unsupported_option')
-      assert.match(body.error.message, /tools or function calling/)
+      assert.equal(legacy.status, 400)
+      const legacyBody = await legacy.json() as { error: { code: string; message: string } }
+      assert.equal(legacyBody.error.code, 'unsupported_option')
+      assert.match(legacyBody.error.message, /tools/)
     }
     assert.equal(called, false)
   } finally {
@@ -337,11 +483,279 @@ test('/v1 CORS preflight allows the Anthropic headers', async () => {
   }
 })
 
-test('/v1/messages rejects tools in Anthropic error shape', async () => {
-  const response = await messagesRequest({ tools: [{ name: 'lookup', input_schema: { type: 'object' } }] })
-  assert.equal(response.status, 400)
-  const body = await response.json() as { type: string; error: { type: string; message: string } }
-  assert.equal(body.type, 'error')
-  assert.equal(body.error.type, 'invalid_request_error')
-  assert.match(body.error.message, /tools are not supported/)
+test('/v1/messages supports tool use and forwards tools to the pool', async () => {
+  await addProvider('prov-anthropic-tools', 1, ['tools'])
+  const originalFetch = globalThis.fetch
+  let upstreamBody: Record<string, unknown> = {}
+  globalThis.fetch = (async (_input, init) => {
+    upstreamBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+    return sseResponse(toolCallStreamChunks)
+  }) as typeof fetch
+  try {
+    const response = await messagesRequest({
+      tools: [{
+        name: 'get_current_time',
+        description: 'Get the current time.',
+        input_schema: { type: 'object', properties: { timezone: { type: 'string' } } },
+      }],
+      tool_choice: { type: 'auto' },
+      messages: [{ role: 'user', content: 'what time is it in UTC?' }],
+    })
+    assert.equal(response.status, 200)
+    assert.deepEqual(upstreamBody.tools, [testTool])
+    assert.equal(upstreamBody.tool_choice, 'auto')
+    const body = await response.json() as {
+      type: string
+      stop_reason: string
+      content: Array<Record<string, unknown>>
+    }
+    assert.equal(body.type, 'message')
+    assert.equal(body.stop_reason, 'tool_use')
+    assert.deepEqual(body.content, [
+      { type: 'tool_use', id: 'call_abc', name: 'get_current_time', input: { timezone: 'UTC' } },
+    ])
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('/v1/messages forwards tool_result follow-ups as tool messages', async () => {
+  await addProvider('prov-anthropic-tools-history', 1, ['tools'])
+  const originalFetch = globalThis.fetch
+  let upstreamBody: Record<string, unknown> = {}
+  globalThis.fetch = (async (_input, init) => {
+    upstreamBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+    return sseResponse([
+      'data: {"choices":[{"delta":{"content":"It is noon UTC."}}]}\n\n',
+      'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":5,"total_tokens":25}}\n\n',
+      'data: [DONE]\n\n',
+    ])
+  }) as typeof fetch
+  try {
+    const response = await messagesRequest({
+      tools: [{
+        name: 'get_current_time',
+        description: 'Get the current time.',
+        input_schema: { type: 'object', properties: { timezone: { type: 'string' } } },
+      }],
+      messages: [
+        { role: 'user', content: 'what time is it in UTC?' },
+        {
+          role: 'assistant',
+          content: [{ type: 'tool_use', id: 'toolu_1', name: 'get_current_time', input: { timezone: 'UTC' } }],
+        },
+        {
+          role: 'user',
+          content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: '{"iso":"2026-01-01T12:00:00.000Z"}' }],
+        },
+      ],
+    })
+    assert.equal(response.status, 200)
+    const messages = upstreamBody.messages as Array<Record<string, unknown>>
+    assert.deepEqual(messages.map((message) => message.role), ['user', 'assistant', 'tool'])
+    assert.deepEqual(messages[1].tool_calls, [
+      { id: 'toolu_1', type: 'function', function: { name: 'get_current_time', arguments: '{"timezone":"UTC"}' } },
+    ])
+    assert.deepEqual(messages[2], {
+      role: 'tool',
+      content: '{"iso":"2026-01-01T12:00:00.000Z"}',
+      tool_call_id: 'toolu_1',
+    })
+    const body = await response.json() as { content: Array<{ type: string; text: string }> }
+    assert.deepEqual(body.content, [{ type: 'text', text: 'It is noon UTC.' }])
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('/v1/responses supports function tools and function_call follow-up history', async () => {
+  await addProvider('prov-responses-tools', 1, ['tools'])
+  const originalFetch = globalThis.fetch
+  let upstreamBody: Record<string, unknown> = {}
+  globalThis.fetch = (async (_input, init) => {
+    upstreamBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+    return sseResponse(toolCallStreamChunks)
+  }) as typeof fetch
+  const responsesTool = {
+    type: 'function',
+    name: 'get_current_time',
+    description: 'Get the current time.',
+    parameters: { type: 'object', properties: { timezone: { type: 'string' } } },
+  }
+  const post = (body: Record<string, unknown>) => openAiRoutes.request('/v1/responses', {
+    method: 'POST',
+    headers: { 'x-api-key': API_TOKEN, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: 'test-model', ...body }),
+  }, env)
+  try {
+    const response = await post({
+      input: 'what time is it?',
+      tools: [responsesTool],
+      tool_choice: 'auto',
+    })
+    assert.equal(response.status, 200)
+    assert.deepEqual(upstreamBody.tools, [testTool])
+    assert.equal(upstreamBody.tool_choice, 'auto')
+    const body = await response.json() as {
+      output: Array<Record<string, unknown>>
+      output_text: string
+    }
+    assert.equal(body.output_text, '')
+    assert.equal(body.output.length, 1)
+    assert.equal(body.output[0].type, 'function_call')
+    assert.equal(body.output[0].call_id, 'call_abc')
+    assert.equal(body.output[0].name, 'get_current_time')
+    assert.equal(body.output[0].arguments, '{"timezone":"UTC"}')
+
+    globalThis.fetch = (async (_input, init) => {
+      upstreamBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+      return sseResponse([
+        'data: {"choices":[{"delta":{"content":"It is noon UTC."}}]}\n\n',
+        'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":5,"total_tokens":25}}\n\n',
+        'data: [DONE]\n\n',
+      ])
+    }) as typeof fetch
+    const followUp = await post({
+      input: [
+        { role: 'user', content: 'what time is it?' },
+        { type: 'function_call', call_id: 'call_abc', name: 'get_current_time', arguments: '{"timezone":"UTC"}' },
+        { type: 'function_call_output', call_id: 'call_abc', output: '{"iso":"2026-01-01T12:00:00.000Z"}' },
+      ],
+      tools: [responsesTool],
+    })
+    assert.equal(followUp.status, 200)
+    const messages = upstreamBody.messages as Array<Record<string, unknown>>
+    assert.deepEqual(messages.map((message) => message.role), ['user', 'assistant', 'tool'])
+    assert.deepEqual(messages[1].tool_calls, [
+      { id: 'call_abc', type: 'function', function: { name: 'get_current_time', arguments: '{"timezone":"UTC"}' } },
+    ])
+    assert.deepEqual(messages[2], {
+      role: 'tool',
+      content: '{"iso":"2026-01-01T12:00:00.000Z"}',
+      tool_call_id: 'call_abc',
+    })
+    const followUpBody = await followUp.json() as { output_text: string }
+    assert.equal(followUpBody.output_text, 'It is noon UTC.')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('/v1/chat/completions returns tool calls from a non-streaming upstream', async () => {
+  await addProvider('prov-tools-upstream-json', 0, ['tools'])
+  const originalFetch = globalThis.fetch
+  let upstreamBody: Record<string, unknown> = {}
+  globalThis.fetch = (async (_input, init) => {
+    upstreamBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+    return new Response(JSON.stringify({
+      choices: [{
+        index: 0,
+        message: {
+          role: 'assistant',
+          content: null,
+          tool_calls: [{
+            id: 'call_json',
+            type: 'function',
+            function: { name: 'get_current_time', arguments: '{"timezone":"UTC"}' },
+          }],
+        },
+        finish_reason: 'tool_calls',
+      }],
+      usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }) as typeof fetch
+  try {
+    const response = await chatCompletionsRequest({
+      messages: [{ role: 'user', content: 'what time is it?' }],
+      tools: [testTool],
+      stream: false,
+    })
+    assert.equal(response.status, 200)
+    assert.deepEqual(upstreamBody.tools, [testTool])
+    const body = await response.json() as {
+      choices: Array<{ message: { content: string | null; tool_calls: unknown[] }; finish_reason: string }>
+      usage: { total_tokens: number }
+    }
+    assert.equal(body.choices[0].message.content, null)
+    assert.deepEqual(body.choices[0].message.tool_calls, [
+      {
+        id: 'call_json',
+        type: 'function',
+        function: { name: 'get_current_time', arguments: '{"timezone":"UTC"}' },
+      },
+    ])
+    assert.equal(body.choices[0].finish_reason, 'tool_calls')
+    assert.equal(body.usage.total_tokens, 14)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('/v1/messages streams tool_use blocks with input_json_delta', async () => {
+  await addProvider('prov-anthropic-tools-stream', 1, ['tools'])
+  const originalFetch = globalThis.fetch
+  let upstreamBody: Record<string, unknown> = {}
+  globalThis.fetch = (async (_input, init) => {
+    upstreamBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+    return sseResponse(toolCallStreamChunks)
+  }) as typeof fetch
+  try {
+    const response = await messagesRequest({
+      tools: [{
+        name: 'get_current_time',
+        description: 'Get the current time.',
+        input_schema: { type: 'object', properties: { timezone: { type: 'string' } } },
+      }],
+      tool_choice: { type: 'tool', name: 'get_current_time' },
+      stream: true,
+      messages: [{ role: 'user', content: 'what time is it in UTC?' }],
+    })
+    assert.equal(response.status, 200)
+    assert.deepEqual(upstreamBody.tools, [testTool])
+    assert.deepEqual(upstreamBody.tool_choice, { type: 'function', function: { name: 'get_current_time' } })
+    const text = await response.text()
+    assert.match(text, /event: content_block_start/)
+    assert.match(text, /"type":"tool_use"/)
+    assert.match(text, /"type":"input_json_delta"/)
+    assert.match(text, /"partial_json":"\{\\"timezone\\":\\"UTC\\"\}"/)
+    assert.match(text, /"stop_reason":"tool_use"/)
+    assert.match(text, /event: message_stop/)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('/v1/chat/completions reports finish_reason tool_calls when an upstream says stop', async () => {
+  await addProvider('prov-tools-stop-reason', 1, ['tools'])
+  const originalFetch = globalThis.fetch
+  const chunks = [
+    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_stop","type":"function","function":{"name":"get_current_time","arguments":"{}"}}]},"finish_reason":"stop"}]}\n\n',
+    'data: {"choices":[],"usage":{"prompt_tokens":5,"completion_tokens":2,"total_tokens":7}}\n\n',
+    'data: [DONE]\n\n',
+  ]
+  globalThis.fetch = (async () => sseResponse(chunks)) as typeof fetch
+  try {
+    const response = await chatCompletionsRequest({
+      messages: [{ role: 'user', content: 'time?' }],
+      tools: [testTool],
+      stream: false,
+    })
+    assert.equal(response.status, 200)
+    const body = await response.json() as {
+      choices: Array<{ finish_reason: string; message: { tool_calls: unknown[] } }>
+    }
+    assert.equal(body.choices[0].finish_reason, 'tool_calls')
+    assert.equal(body.choices[0].message.tool_calls.length, 1)
+
+    const streamed = await chatCompletionsRequest({
+      messages: [{ role: 'user', content: 'time?' }],
+      tools: [testTool],
+      stream: true,
+    })
+    assert.equal(streamed.status, 200)
+    const text = await streamed.text()
+    assert.match(text, /"finish_reason":"tool_calls"/)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })

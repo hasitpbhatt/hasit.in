@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { MAX_WIRE_IMAGES, streamChat, toWireMessages, type ChatSseEvent } from '../lib/chat'
+import {
+  MAX_WIRE_IMAGES,
+  streamChat,
+  toolRequestPayload,
+  toWireHistory,
+  toWireMessages,
+  type ChatSseEvent,
+  type ToolCall,
+} from '../lib/chat'
+import { getClientToolDefinitions, runClientToolCalls } from '../lib/tools'
 import { chatComposerPlaceholder, composerMaxHeight, shouldSubmitOnEnter } from '../lib/chat-mobile'
 import { api, normalizeCatalogModel, type CatalogModel } from '../lib/api'
 import { fileToImageDataUrl } from '../lib/image'
@@ -9,14 +18,25 @@ import { Button, Card, Credits, Select, AdSlot } from '../components/ui'
 
 type Model = CatalogModel
 
+type ToolCallView = {
+  id: string
+  name: string
+  arguments: string
+  status: 'running' | 'done' | 'error'
+  output?: string
+}
+
 type Message = {
   id: string
-  role: 'user' | 'assistant'
+  role: 'user' | 'assistant' | 'tool'
   content: string
   images?: string[]
   streaming?: boolean
   error?: string
   model?: string | null
+  toolCalls?: ToolCallView[]
+  toolCallId?: string
+  toolName?: string
   cost?: {
     credits: number | null
     input: number | null
@@ -30,6 +50,9 @@ type Message = {
     tokensPerSec: number | null
   }
 }
+
+/** Hard cap on model calls in one user turn so a tool loop can never run away. */
+const MAX_TOOL_ROUNDS = 5
 
 // One human-readable note for a finished message's footer: how the Pool call
 // was billed — provider-reported usage, the flat rate when usage never
@@ -51,14 +74,17 @@ const statusDot: Record<string, string> = {
 const CHAT_STORAGE_KEY = 'freellm:chat:v1'
 const MAX_ATTACHMENTS = 4
 
-type ChatPersisted = { selectedModel?: string }
+type ChatPersisted = { selectedModel?: string; toolsEnabled?: boolean }
 const FAILED_DRAFT_KEY = 'freellm:chat:failed-draft:v1'
 
 function loadChatPersisted(): ChatPersisted {
   try {
     // Legacy records carried mode='byok' + selectedKeyId. Pool is the only mode.
     const raw = JSON.parse(localStorage.getItem(CHAT_STORAGE_KEY) ?? '{}') as Record<string, unknown>
-    return typeof raw.selectedModel === 'string' ? { selectedModel: raw.selectedModel } : {}
+    return {
+      ...(typeof raw.selectedModel === 'string' ? { selectedModel: raw.selectedModel } : {}),
+      ...(typeof raw.toolsEnabled === 'boolean' ? { toolsEnabled: raw.toolsEnabled } : {}),
+    }
   } catch {
     return {}
   }
@@ -77,6 +103,7 @@ export default function Chat() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [models, setModels] = useState<Model[]>([])
   const [selected, setSelected] = useState<string>(() => loadChatPersisted().selectedModel ?? '')
+  const [toolsEnabled, setToolsEnabled] = useState<boolean>(() => loadChatPersisted().toolsEnabled ?? true)
   const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
@@ -139,8 +166,8 @@ export default function Chat() {
   }, [])
 
   useEffect(() => {
-    saveChatPersisted({ ...loadChatPersisted(), selectedModel: selected })
-  }, [selected])
+    saveChatPersisted({ ...loadChatPersisted(), selectedModel: selected, toolsEnabled })
+  }, [selected, toolsEnabled])
 
   useEffect(() => {
     try {
@@ -183,6 +210,7 @@ export default function Chat() {
 
   const model = models.find((m) => m.slug === selected) ?? null
   const modelHasVision = !!model?.capabilities.includes('vision')
+  const modelHasTools = !!model?.capabilities.includes('tools')
 
   useEffect(() => {
     visionRef.current = modelHasVision
@@ -294,19 +322,14 @@ export default function Chat() {
       content,
       ...(images.length > 0 ? { images } : {}),
     }
-    const assistantId = `a-${requestId}`
-    const history = [...messages, userMessage]
     const requestModelSlug = model.slug
     const requestModelLabel = model.label
     const requestFlatRate = model.flat_rate_credits ?? 0
-    const startedAt = requestClock()
-    let firstTokenMs: number | null = null
-    let latestUsage: { input: number | null; output: number | null; total: number | null; source: string } | null = null
+    const allToolDefinitions = modelHasTools ? getClientToolDefinitions() : []
+    const toolDefinitions = toolsEnabled ? allToolDefinitions : []
 
-    setMessages([
-      ...history,
-      { id: assistantId, role: 'assistant', content: '', streaming: true, model: requestModelLabel },
-    ])
+    let history: Message[] = [...messages, userMessage]
+    setMessages(history)
     setInput('')
     setAttachments([])
     setBusy(true)
@@ -315,138 +338,263 @@ export default function Chat() {
     const controller = new AbortController()
     abortRef.current = controller
 
-    const wire = toWireMessages(history)
-    if (wire.omittedImages > 0) {
-      setBanner({
-        kind: 'warn',
-        text: `${wire.omittedImages} older image${wire.omittedImages === 1 ? '' : 's'} not sent — the request allows at most ${MAX_WIRE_IMAGES} images. Text history was still sent.`,
-      })
-    }
+    try {
+      for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
+        if (controller.signal.aborted) break
 
-    const payload = {
-      model: requestModelSlug,
-      request_id: requestId,
-      messages: wire.messages,
-    }
+        const callId = crypto.randomUUID()
+        const assistantId = `a-${callId}`
+        const startedAt = requestClock()
+        let firstTokenMs: number | null = null
+        let latestUsage: { input: number | null; output: number | null; total: number | null; source: string } | null = null
+        let streamedContent = ''
+        let requestedToolCalls: ToolCall[] = []
+        let settledCost: Message['cost'] | undefined
 
-    const result = await streamChat(
-      payload,
-      accessToken ?? '',
-      {
-        onDelta: (chunk) => {
-          if (firstTokenMs === null) firstTokenMs = requestClock() - startedAt
-          pendingRef.current += chunk
-          scheduleFlush(assistantId)
-        },
-        onUsage: (usage) => {
-          latestUsage = usage
-          flushPending(assistantId)
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === assistantId
-                ? {
-                    ...m,
-                    cost: {
-                      credits: m.cost?.credits ?? null,
-                      input: usage.input,
-                      output: usage.output,
-                      total: usage.total,
-                      source: usage.source,
-                      status: 'streaming',
-                      model: requestModelLabel,
-                      latencyMs: null,
-                      firstTokenMs,
-                      tokensPerSec: null,
-                    },
-                  }
-                : m,
-            ),
-          )
-        },
-        onSettled: (settled: Extract<ChatSseEvent, { type: 'settled' }>) => {
-          flushPending(assistantId)
-          const latencyMs = requestClock() - startedAt
-          const output = latestUsage?.output ?? null
-          const tokensPerSec =
-            typeof output === 'number' && output > 0 && latencyMs > 0 ? output / (latencyMs / 1000) : null
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === assistantId
-                ? {
-                    ...m,
-                    streaming: false,
-                    cost: {
-                      credits: settled.credits_charged,
-                      input: latestUsage?.input ?? m.cost?.input ?? null,
-                      output: latestUsage?.output ?? m.cost?.output ?? null,
-                      total: latestUsage?.total ?? m.cost?.total ?? null,
-                      source: latestUsage?.source ?? m.cost?.source ?? 'flat_rate',
-                      status: settled.status,
-                      model: requestModelLabel,
-                      latencyMs,
-                      firstTokenMs,
-                      tokensPerSec,
-                    },
-                  }
-                : m,
-            ),
-          )
-        },
-      },
-      controller.signal,
-    )
+        setMessages([
+          ...history,
+          { id: assistantId, role: 'assistant', content: '', streaming: true, model: requestModelLabel },
+        ])
 
-    abortRef.current = null
-    setBusy(false)
-    flushPending(assistantId)
-    if (result.completed) {
-      if (content) {
-        try {
-          if (localStorage.getItem(FAILED_DRAFT_KEY) === content) {
-            setFailedDraft('')
-            localStorage.removeItem(FAILED_DRAFT_KEY)
+        const wire = toWireMessages(toWireHistory(history))
+        if (wire.omittedImages > 0) {
+          setBanner({
+            kind: 'warn',
+            text: `${wire.omittedImages} older image${wire.omittedImages === 1 ? '' : 's'} not sent — the request allows at most ${MAX_WIRE_IMAGES} images. Text history was still sent.`,
+          })
+        }
+
+        const payload = {
+          model: requestModelSlug,
+          request_id: callId,
+          messages: wire.messages,
+          ...toolRequestPayload(allToolDefinitions, toolsEnabled, history),
+        }
+
+        const result = await streamChat(
+          payload,
+          accessToken ?? '',
+          {
+            onDelta: (chunk) => {
+              if (firstTokenMs === null) firstTokenMs = requestClock() - startedAt
+              streamedContent += chunk
+              pendingRef.current += chunk
+              scheduleFlush(assistantId)
+            },
+            onToolCalls: (calls) => {
+              requestedToolCalls = calls
+            },
+            onUsage: (usage) => {
+              latestUsage = usage
+              flushPending(assistantId)
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantId
+                    ? {
+                        ...m,
+                        cost: {
+                          credits: m.cost?.credits ?? null,
+                          input: usage.input,
+                          output: usage.output,
+                          total: usage.total,
+                          source: usage.source,
+                          status: 'streaming',
+                          model: requestModelLabel,
+                          latencyMs: null,
+                          firstTokenMs,
+                          tokensPerSec: null,
+                        },
+                      }
+                    : m,
+                ),
+              )
+            },
+            onSettled: (settled: Extract<ChatSseEvent, { type: 'settled' }>) => {
+              flushPending(assistantId)
+              const latencyMs = requestClock() - startedAt
+              const output = latestUsage?.output ?? null
+              const tokensPerSec =
+                typeof output === 'number' && output > 0 && latencyMs > 0 ? output / (latencyMs / 1000) : null
+              const cost = {
+                credits: settled.credits_charged,
+                input: latestUsage?.input ?? null,
+                output: latestUsage?.output ?? null,
+                total: latestUsage?.total ?? null,
+                source: latestUsage?.source ?? 'flat_rate',
+                status: settled.status,
+                model: requestModelLabel,
+                latencyMs,
+                firstTokenMs,
+                tokensPerSec,
+              }
+              settledCost = cost
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantId
+                    ? {
+                        ...m,
+                        streaming: false,
+                        cost: {
+                          ...cost,
+                          input: latestUsage?.input ?? m.cost?.input ?? null,
+                          output: latestUsage?.output ?? m.cost?.output ?? null,
+                          total: latestUsage?.total ?? m.cost?.total ?? null,
+                          source: latestUsage?.source ?? m.cost?.source ?? 'flat_rate',
+                        },
+                      }
+                    : m,
+                ),
+              )
+            },
+          },
+          controller.signal,
+        )
+
+        flushPending(assistantId)
+
+        if (!result.completed) {
+          setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, streaming: false } : m)))
+          if (result.error && result.error !== 'aborted') {
+            if (!content && previousFailedDraft && round === 0) {
+              setFailedDraft(previousFailedDraft)
+              try { localStorage.setItem(FAILED_DRAFT_KEY, previousFailedDraft) } catch { /* best effort */ }
+            }
+            const failedAssistantId = assistantId
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === failedAssistantId && m.content === ''
+                  ? { ...m, streaming: false, error: result.error }
+                  : { ...m, streaming: false },
+              ),
+            )
+            if (result.status === 402) {
+              setBanner({
+                kind: 'err',
+                text: result.shortfall != null
+                  ? `Not enough credits — short by about ${result.shortfall.toLocaleString('en-US')} cr.`
+                  : result.error ?? 'Chat failed.',
+                action: { label: 'Earn more', to: '/earn' },
+              })
+            } else if (result.status === 403) {
+              setBanner({ kind: 'err', text: result.error ?? 'Chat failed.' })
+            } else {
+              setBanner({ kind: 'err', text: `${result.error ?? 'Chat failed.'} Nothing was charged.` })
+              setRetryAvailable(!hadImages && round === 0)
+            }
+          } else if (result.error === 'aborted') {
+            setBanner({ kind: 'warn', text: `Stream stopped — ${requestFlatRate.toLocaleString('en-US')} cr flat rate charged.` })
+          } else {
+            // stream completed without settled (e.g., no usage block) — still stop streaming UI
+            setRetryAvailable(false)
           }
-        } catch { /* best effort */ }
-      }
-      setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, streaming: false } : m)))
-    } else {
-      setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, streaming: false } : m)))
-    }
-    await refresh()
+          return
+        }
 
-    if (!result.completed && result.error && result.error !== 'aborted') {
-      if (!content && previousFailedDraft) {
-        setFailedDraft(previousFailedDraft)
-        try { localStorage.setItem(FAILED_DRAFT_KEY, previousFailedDraft) } catch { /* best effort */ }
-      }
-      const failedAssistantId = assistantId
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === failedAssistantId && m.content === ''
-            ? { ...m, streaming: false, error: result.error }
-            : { ...m, streaming: false },
-        ),
-      )
-      if (result.status === 402) {
-        setBanner({
-          kind: 'err',
-          text: result.shortfall != null
-            ? `Not enough credits — short by about ${result.shortfall.toLocaleString('en-US')} cr.`
-            : result.error ?? 'Chat failed.',
-          action: { label: 'Earn more', to: '/earn' },
+        if (content) {
+          try {
+            if (localStorage.getItem(FAILED_DRAFT_KEY) === content) {
+              setFailedDraft('')
+              localStorage.removeItem(FAILED_DRAFT_KEY)
+            }
+          } catch { /* best effort */ }
+        }
+        setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, streaming: false } : m)))
+        await refresh()
+
+        if (requestedToolCalls.length === 0) {
+          setRetryAvailable(false)
+          return
+        }
+
+        const toolsCanRun = toolsEnabled && toolDefinitions.length > 0
+        const initialViews: ToolCallView[] = requestedToolCalls.map((call) => ({
+          id: call.id,
+          name: call.function.name,
+          arguments: call.function.arguments,
+          status: toolsCanRun ? 'running' : 'error',
+          ...(toolsCanRun ? {} : { output: JSON.stringify({ error: 'Tools are turned off for this model.' }) }),
+        }))
+        setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, toolCalls: initialViews } : m)))
+
+        if (!toolsCanRun) {
+          setBanner({ kind: 'err', text: 'The model asked to run a tool, but tools are turned off for this model.' })
+          return
+        }
+
+        const completedViews: ToolCallView[] = []
+        const toolMessages: Message[] = []
+        await runClientToolCalls(requestedToolCalls, {
+          shouldStop: () => controller.signal.aborted,
+          onResult: (result) => {
+            const view: ToolCallView = {
+              id: result.id,
+              name: result.name,
+              arguments: result.arguments,
+              status: result.status,
+              output: result.output,
+            }
+            completedViews.push(view)
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId
+                  ? { ...m, toolCalls: m.toolCalls?.map((existing) => (existing.id === result.id ? view : existing)) }
+                  : m,
+              ),
+            )
+            toolMessages.push({
+              id: `t-${result.id}`,
+              role: 'tool',
+              content: result.output,
+              toolCallId: result.id,
+              toolName: result.name,
+            })
+          },
         })
-      } else if (result.status === 403) {
-        setBanner({ kind: 'err', text: result.error ?? 'Chat failed.' })
-      } else {
-        setBanner({ kind: 'err', text: `${result.error ?? 'Chat failed.'} Nothing was charged.` })
-        setRetryAvailable(!hadImages)
+
+        if (controller.signal.aborted) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantId && m.toolCalls
+                ? {
+                    ...m,
+                    toolCalls: m.toolCalls.map((call) =>
+                      call.status === 'running'
+                        ? { ...call, status: 'error', output: JSON.stringify({ error: 'Stopped.' }) }
+                        : call,
+                    ),
+                  }
+                : m,
+            ),
+          )
+          return
+        }
+
+        history = [
+          ...history,
+          {
+            id: assistantId,
+            role: 'assistant',
+            content: streamedContent,
+            model: requestModelLabel,
+            toolCalls: completedViews,
+            ...(settledCost ? { cost: settledCost } : {}),
+          },
+          ...toolMessages,
+        ]
+
+        if (round === MAX_TOOL_ROUNDS - 1) {
+          setBanner({
+            kind: 'warn',
+            text: `Stopped after ${MAX_TOOL_ROUNDS} tool rounds. Send a message to continue.`,
+          })
+          return
+        }
       }
-    } else if (!result.completed && result.error === 'aborted') {
-      setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, streaming: false } : m)))
-      setBanner({ kind: 'warn', text: `Stream stopped — ${requestFlatRate.toLocaleString('en-US')} cr flat rate charged.` })
-    } else if (!result.completed) {
-      // stream completed without settled (e.g., no usage block) — still stop streaming UI
-      setRetryAvailable(false)
+    } finally {
+      if (abortRef.current === controller) {
+        abortRef.current = null
+        setBusy(false)
+      }
     }
   }
 
@@ -519,6 +667,7 @@ export default function Chat() {
     const badges = [
       m.status === 'down' ? 'unavailable' : '',
       m.capabilities.includes('vision') ? 'vision' : '',
+      m.capabilities.includes('tools') ? 'tools' : '',
       m.access_tier !== 'free' ? `${m.access_tier}${locked ? ' · locked' : ''}` : '',
     ].filter(Boolean)
     return {
@@ -573,6 +722,11 @@ export default function Chat() {
                   vision
                 </span>
               )}
+              {modelHasTools && (
+                <span className="shrink-0 rounded bg-accent/10 px-1.5 py-0.5 text-2xs font-medium text-accent">
+                  tools
+                </span>
+              )}
               {modelLocked && <span className="shrink-0 text-xs text-warn">locked</span>}
               {model.status === 'down' && <span className="shrink-0 text-xs text-warn">down</span>}
               <button
@@ -597,6 +751,13 @@ export default function Chat() {
                   flat {model.flat_rate_credits.toLocaleString('en-US')} cr if usage unreported
                 </span>
                 {model.capabilities.includes('vision') && <span>Image input supported</span>}
+                {modelHasTools && (
+                  <span>
+                    {toolsEnabled
+                      ? 'Browser tools enabled (time, this page)'
+                      : 'Tool calling supported — browser tools are off'}
+                  </span>
+                )}
                 {modelLocked && (
                   <span className="text-warn">requires {model.access_tier} tier — upgrade not available yet</span>
                 )}
@@ -642,56 +803,88 @@ export default function Chat() {
               </div>
             ) : (
               <div className="flex flex-col gap-4">
-                {messages.map((m) => (
-                  <div key={m.id} className={m.role === 'user' ? 'flex justify-end' : 'flex justify-start'}>
-                    <div className={`flex min-w-0 flex-col gap-1 ${m.role === 'user' ? 'max-w-[88%] sm:max-w-[85%]' : 'max-w-[95%] sm:max-w-[85%]'}`}>
-                      {m.role === 'assistant' && (
-                        <p className="ml-1 text-xs font-semibold text-accent">
-                          {m.model ?? (model?.label ?? 'assistant')}
-                        </p>
-                      )}
-                      <div
-                        className={`inline-block min-w-0 max-w-full whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2.5 text-sm [overflow-wrap:anywhere] sm:px-4 ${
-                          m.role === 'user' ? 'bg-accent/15 rounded-tr-sm' : 'bg-surface-2 rounded-tl-sm'
-                        }`}
-                      >
-                        {m.images && m.images.length > 0 && (
-                          <div className="mb-2 grid grid-cols-2 gap-2">
-                            {m.images.map((src, index) => (
-                              <img
-                                key={index}
-                                src={src}
-                                alt={`Attachment ${index + 1}`}
-                                className="h-24 w-24 max-w-full rounded-lg border border-line object-cover sm:h-32 sm:w-32"
-                              />
+                {messages.map((m) => {
+                  // Tool results belong to the assistant tool cards, not a bubble of their own.
+                  if (m.role === 'tool') return null
+                  const hasToolCalls = !!m.toolCalls && m.toolCalls.length > 0
+                  const hasBubble = !!m.content || !!m.images?.length || !!m.streaming || !!m.error
+                  return (
+                    <div key={m.id} className={m.role === 'user' ? 'flex justify-end' : 'flex justify-start'}>
+                      <div className={`flex min-w-0 flex-col gap-1 ${m.role === 'user' ? 'max-w-[88%] sm:max-w-[85%]' : 'max-w-[95%] sm:max-w-[85%]'}`}>
+                        {m.role === 'assistant' && (
+                          <p className="ml-1 text-xs font-semibold text-accent">
+                            {m.model ?? (model?.label ?? 'assistant')}
+                          </p>
+                        )}
+                        {hasBubble && (
+                          <div
+                            className={`inline-block min-w-0 max-w-full whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2.5 text-sm [overflow-wrap:anywhere] sm:px-4 ${
+                              m.role === 'user' ? 'bg-accent/15 rounded-tr-sm' : 'bg-surface-2 rounded-tl-sm'
+                            }`}
+                          >
+                            {m.images && m.images.length > 0 && (
+                              <div className="mb-2 grid grid-cols-2 gap-2">
+                                {m.images.map((src, index) => (
+                                  <img
+                                    key={index}
+                                    src={src}
+                                    alt={`Attachment ${index + 1}`}
+                                    className="h-24 w-24 max-w-full rounded-lg border border-line object-cover sm:h-32 sm:w-32"
+                                  />
+                                ))}
+                              </div>
+                            )}
+                            {m.content || (m.streaming ? <span role="status" className="text-muted">thinking…</span> : null)}
+                            {m.error && <span className="text-loss">{m.error}</span>}
+                          </div>
+                        )}
+                        {hasToolCalls && (
+                          <div className="flex min-w-0 flex-col gap-1.5">
+                            {m.toolCalls!.map((call, index) => (
+                              <div key={`${call.id}-${index}`} className="min-w-0 rounded-xl border border-line bg-surface px-3 py-2 text-xs">
+                                <div className="flex items-center gap-2">
+                                  <span className="min-w-0 truncate font-semibold text-content">{call.name}</span>
+                                  <span className={call.status === 'running' ? 'text-muted' : call.status === 'done' ? 'text-gain' : 'text-loss'}>
+                                    {call.status === 'running' ? 'running…' : call.status === 'done' ? 'done' : 'error'}
+                                  </span>
+                                </div>
+                                <details className="mt-1">
+                                  <summary className="cursor-pointer select-none text-muted">Arguments</summary>
+                                  <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] text-muted">{call.arguments || '{}'}</pre>
+                                </details>
+                                {call.output !== undefined && (
+                                  <details className="mt-1" open={call.status === 'error'}>
+                                    <summary className="cursor-pointer select-none text-muted">Result</summary>
+                                    <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] text-muted">{call.output}</pre>
+                                  </details>
+                                )}
+                              </div>
                             ))}
                           </div>
                         )}
-                        {m.content || (m.streaming ? <span role="status" className="text-muted">thinking…</span> : null)}
-                        {m.error && <span className="text-loss">{m.error}</span>}
+                        {m.cost && (
+                          <p className="num ml-1 text-xs text-muted">
+                            {m.cost.credits == null
+                              ? 'billing pending'
+                              : `${m.cost.credits.toLocaleString('en-US')} cr`}
+                            <span className="sm:hidden">
+                              {m.cost.latencyMs != null ? ` · ${(m.cost.latencyMs / 1000).toFixed(2)}s` : ''}
+                            </span>
+                            <span className="hidden sm:inline">
+                              {m.cost.input != null && m.cost.output != null
+                                ? ` — ${m.cost.input.toLocaleString('en-US')} in · ${m.cost.output.toLocaleString('en-US')} out`
+                                : ''}
+                              {billingNote(m.cost)}
+                              {m.cost.latencyMs != null ? ` · ${(m.cost.latencyMs / 1000).toFixed(2)}s` : ''}
+                              {m.cost.firstTokenMs != null ? ` · first token ${(m.cost.firstTokenMs / 1000).toFixed(2)}s` : ''}
+                              {m.cost.tokensPerSec != null ? ` · ${Math.round(m.cost.tokensPerSec)} tok/s` : ''}
+                            </span>
+                          </p>
+                        )}
                       </div>
-                      {m.cost && (
-                        <p className="num ml-1 text-xs text-muted">
-                          {m.cost.credits == null
-                            ? 'billing pending'
-                            : `${m.cost.credits.toLocaleString('en-US')} cr`}
-                          <span className="sm:hidden">
-                            {m.cost.latencyMs != null ? ` · ${(m.cost.latencyMs / 1000).toFixed(2)}s` : ''}
-                          </span>
-                          <span className="hidden sm:inline">
-                            {m.cost.input != null && m.cost.output != null
-                              ? ` — ${m.cost.input.toLocaleString('en-US')} in · ${m.cost.output.toLocaleString('en-US')} out`
-                              : ''}
-                            {billingNote(m.cost)}
-                            {m.cost.latencyMs != null ? ` · ${(m.cost.latencyMs / 1000).toFixed(2)}s` : ''}
-                            {m.cost.firstTokenMs != null ? ` · first token ${(m.cost.firstTokenMs / 1000).toFixed(2)}s` : ''}
-                            {m.cost.tokensPerSec != null ? ` · ${Math.round(m.cost.tokensPerSec)} tok/s` : ''}
-                          </span>
-                        </p>
-                      )}
                     </div>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             )}
 
@@ -849,6 +1042,23 @@ export default function Chat() {
                     {attaching ? 'Reading…' : 'Attach'}
                   </Button>
                 </>
+              )}
+              {modelHasTools && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="shrink-0 px-3"
+                  onClick={() => setToolsEnabled((enabled) => !enabled)}
+                  disabled={busy}
+                  aria-pressed={toolsEnabled}
+                  title={toolsEnabled
+                    ? 'Browser tools are on: the model can ask for the current time and page info'
+                    : 'Browser tools are off'}
+                >
+                  <span className="sm:hidden">{toolsEnabled ? 'Tools on' : 'Tools off'}</span>
+                  <span className="hidden sm:inline">{toolsEnabled ? 'Tools: on' : 'Tools: off'}</span>
+                </Button>
               )}
               {failedDraft && !retryAvailable && (
                 <button
