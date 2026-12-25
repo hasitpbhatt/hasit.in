@@ -122,7 +122,7 @@ export default function AppShell() {
               </>
             ) : (
               <>
-                <Link to="/validate" className="min-h-[44px] flex items-center text-sm text-muted hover:text-content">Validate</Link>
+                <Link to="/validate" className="flex min-h-[44px] items-center text-sm text-muted hover:text-content md:hidden">Validate</Link>
                 <Link to="/login" className="btn-primary">Sign in</Link>
               </>
             )}

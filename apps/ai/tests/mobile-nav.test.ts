@@ -86,8 +86,8 @@ test("app shell: signed-in desktop header exposes Validate only once, in the pri
   const utilityRow = appShell.slice(appShell.indexOf('<div className="ml-auto flex min-h-[44px]'))
   assert.equal((utilityRow.match(/to="\/validate"/g) ?? []).length, 1, "only the signed-out utility link remains")
   assert.ok(
-    utilityRow.includes('className="min-h-[44px] flex items-center text-sm text-muted hover:text-content">Validate</Link>'),
-    "the remaining utility link is the signed-out Validate entry",
+    utilityRow.includes('className="flex min-h-[44px] items-center text-sm text-muted hover:text-content md:hidden">Validate</Link>'),
+    "the remaining utility link is signed-out-only and hidden once the primary nav appears",
   )
   assert.equal((appShell.match(/label: 'Validate'/g) ?? []).length, 1, "primary nav contains Validate once")
 })
