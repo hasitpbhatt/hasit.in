@@ -28,23 +28,31 @@ export default function WeeklyQuests() {
   const [data, setData] = useState<WeeklyQuestsResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [claiming, setClaiming] = useState<string | null>(null)
+  const [error, setError] = useState('')
+
+  const load = () => {
+    setLoading(true)
+    setError('')
+    api.get<WeeklyQuestsResponse>('/weekly-quests')
+      .then((res) => setData(res))
+      .catch(() => setError('Could not load weekly quests.'))
+      .finally(() => setLoading(false))
+  }
 
   useEffect(() => {
-    let mounted = true
-    api.get<WeeklyQuestsResponse>('/weekly-quests')
-      .then((res) => { if (mounted) { setData(res); setLoading(false) } })
-      .catch(() => { if (mounted) setLoading(false) })
-    return () => { mounted = false }
+    load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load on mount
   }, [])
 
   const handleClaim = async (quest: WeeklyQuest) => {
     setClaiming(quest.id)
+    setError('')
     try {
       await api.post(`/weekly-quests/${quest.id}/claim`, {})
       pulse('level')
       setData((prev) => prev ? { ...prev, quests: prev.quests.map(q => q.id === quest.id ? { ...q, claimed: true } : q) } : null)
     } catch {
-      // Error handled by api interceptor
+      setError('Could not claim that quest reward.')
     } finally {
       setClaiming(null)
     }
@@ -57,6 +65,15 @@ export default function WeeklyQuests() {
           <div className="w-5 h-5 border-2 border-accent border-t-transparent rounded-full animate-spin" aria-hidden="true" />
           <span>Loading weekly quests…</span>
         </div>
+      </Card>
+    )
+  }
+
+  if (error && !data) {
+    return (
+      <Card className="p-4 text-center">
+        <p role="alert" className="text-sm text-loss-text">{error}</p>
+        <button type="button" onClick={load} className="btn-secondary btn-sm mt-3">Retry</button>
       </Card>
     )
   }
@@ -81,6 +98,7 @@ export default function WeeklyQuests() {
         </h3>
         <span className="text-xs text-muted">Ends {weekEndStr}</span>
       </div>
+      {error && <p role="alert" className="text-xs text-loss-text">{error}</p>}
 
       <div className="space-y-2" role="list" aria-label="Weekly quests">
         {data.quests.map((quest) => (
@@ -123,7 +141,7 @@ export default function WeeklyQuests() {
                 type="button"
                 onClick={() => handleClaim(quest)}
                 disabled={claiming === quest.id}
-                className="shrink-0 px-4 py-2 rounded-lg bg-accent text-accent-fg font-medium text-sm hover:opacity-90 disabled:opacity-50 min-w-[100px]"
+                className="flex min-h-[44px] min-w-[100px] shrink-0 items-center justify-center rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-fg hover:opacity-90 disabled:opacity-50"
                 aria-label={`Claim ${quest.reward.toLocaleString()} credits for ${quest.title}`}
               >
                 {claiming === quest.id ? 'Claiming…' : 'Claim'}

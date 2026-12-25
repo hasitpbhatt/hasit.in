@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import {
   MAX_WIRE_IMAGES,
   streamChat,
@@ -10,12 +10,20 @@ import {
   type ToolCall,
 } from '../lib/chat'
 import { getClientToolDefinitions, runClientToolCalls } from '../lib/tools'
-import { chatComposerPlaceholder, composerMaxHeight, shouldSubmitOnEnter } from '../lib/chat-mobile'
+import { chatComposerPlaceholder, composerMaxHeight, formatChatCostHint, shouldSubmitOnEnter, type ChatCostEstimate } from '../lib/chat-mobile'
+import { hasStarterCredits, STARTER_CREDITS } from '../lib/starter'
 import { loginHref } from '../lib/login-redirect'
+import {
+  clearChatMessages,
+  loadChatMessages,
+  restoreableChatMessages,
+  saveChatMessages,
+} from '../lib/chat-history'
 import { api, normalizeCatalogModel, type CatalogModel } from '../lib/api'
 import { fileToImageDataUrl } from '../lib/image'
 import { useAuth } from '../lib/useAuth'
-import { Button, Card, Credits, Select, AdSlot } from '../components/ui'
+import { Button, Card, Credits, Select, AdSlot, useConfirm } from '../components/ui'
+import ChatMessageContent from '../components/ChatMessageContent'
 
 type Model = CatalogModel
 
@@ -103,12 +111,17 @@ function requestClock(): number {
 
 export default function Chat() {
   const { user, accessToken, loading: authLoading, refresh } = useAuth()
+  const { confirm, ConfirmModal } = useConfirm()
+  const userId = user?.id ?? null
+  const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
   const [models, setModels] = useState<Model[]>([])
   const [catalogState, setCatalogState] = useState<'loading' | 'ready' | 'empty' | 'error'>('loading')
   const [selected, setSelected] = useState<string>(() => loadChatPersisted().selectedModel ?? '')
   const [toolsEnabled, setToolsEnabled] = useState<boolean>(() => loadChatPersisted().toolsEnabled ?? false)
   const [messages, setMessages] = useState<Message[]>([])
+  const [hydratedKey, setHydratedKey] = useState<string | null>(null)
+  const messagesRef = useRef<Message[]>([])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [liveStatus, setLiveStatus] = useState('')
@@ -127,8 +140,11 @@ export default function Chat() {
   const [retryAvailable, setRetryAvailable] = useState(false)
   const [failedDraft, setFailedDraft] = useState('')
   const [failedTurnIds, setFailedTurnIds] = useState<string[]>([])
+  const [costEstimate, setCostEstimate] = useState<ChatCostEstimate | null>(null)
+  const estimateSeqRef = useRef(0)
   const [modelDetailsOpen, setModelDetailsOpen] = useState(false)
   const [lowBalanceDismissed, setLowBalanceDismissed] = useState(false)
+  const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
   const pendingRef = useRef('')
@@ -194,6 +210,36 @@ export default function Chat() {
     }
   }, [])
 
+  useEffect(() => {
+    if (!userId) {
+      setMessages([])
+      setHydratedKey(null)
+      return
+    }
+    // Restore the signed-in user's active conversation without leaking it to
+    // another account on the same browser.
+    setMessages(restoreableChatMessages(loadChatMessages<Message>(localStorage, userId)))
+    setHydratedKey(userId)
+  }, [userId])
+
+  useEffect(() => {
+    messagesRef.current = messages
+  }, [messages])
+
+  useEffect(() => {
+    if (!userId || hydratedKey !== userId || busy) return
+    saveChatMessages(localStorage, userId, messages)
+  }, [messages, busy, userId, hydratedKey])
+
+  useEffect(() => {
+    if (!userId) return
+    return () => {
+      if (messagesRef.current.length > 0) {
+        saveChatMessages(localStorage, userId, messagesRef.current)
+      }
+    }
+  }, [userId])
+
   const resizeComposer = useCallback(() => {
     const el = inputRef.current
     if (!el || typeof window === 'undefined') return
@@ -234,6 +280,38 @@ export default function Chat() {
     // oxlint-disable-next-line react/set-state-in-effect -- leaving a vision model drops pending images
     if (!modelHasVision) setAttachments([])
   }, [modelHasVision])
+
+  useEffect(() => {
+    const prompt = input.trim()
+    if (!model || busy || (!prompt && !(modelHasVision && attachments.length > 0))) {
+      setCostEstimate(null)
+      return
+    }
+    const sequence = ++estimateSeqRef.current
+    const timer = setTimeout(() => {
+      const draft: Message = {
+        id: 'estimate-draft',
+        role: 'user',
+        content: prompt,
+        ...(attachments.length > 0 ? { images: attachments } : {}),
+      }
+      const estimateHistory = [...messages, draft]
+      const wire = toWireMessages(toWireHistory(estimateHistory))
+      const definitions = modelHasTools ? getClientToolDefinitions() : []
+      api.post<ChatCostEstimate>('/chat/estimate', {
+        model: selected,
+        messages: wire.messages,
+        ...toolRequestPayload(definitions, toolsEnabled, estimateHistory),
+      })
+        .then((data) => {
+          if (sequence === estimateSeqRef.current) setCostEstimate(data)
+        })
+        .catch(() => {
+          if (sequence === estimateSeqRef.current) setCostEstimate(null)
+        })
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [input, attachments, messages, model, modelHasVision, modelHasTools, selected, toolsEnabled, busy])
 
   /** Appends buffered stream text in one paint, then follows only if pinned. */
   function flushPending(assistantId: string) {
@@ -501,6 +579,19 @@ export default function Chat() {
                   : result.error ?? 'Chat failed.',
                 action: { label: 'Earn more', to: '/earn' },
               })
+            } else if (result.status === 401) {
+              const chargeNotice = anySettled
+                ? 'This step failed and was not charged; earlier tool steps were billed separately.'
+                : 'Nothing was charged.'
+              setBanner({
+                kind: 'err',
+                text: `Session expired — sign in again to continue. ${chargeNotice}`,
+                action: {
+                  label: 'Sign in again',
+                  to: loginHref(location.pathname, location.search, location.hash),
+                },
+              })
+              setRetryAvailable(!hadImages && round === 0)
             } else if (result.status === 403) {
               setBanner({ kind: 'err', text: result.error ?? 'Chat failed.' })
             } else {
@@ -669,10 +760,7 @@ export default function Chat() {
     requestAnimationFrame(() => inputRef.current?.focus())
   }
 
-  function startNewChat() {
-    if (messages.length > 0 && typeof window !== 'undefined' && !window.confirm('Start a new chat? This clears the current conversation.')) {
-      return
-    }
+  function resetChat() {
     abortRef.current?.abort()
     abortRef.current = null
     setBusy(false)
@@ -686,11 +774,51 @@ export default function Chat() {
     setPinned(true)
     stickRef.current = true
     setLiveStatus('New chat started.')
+    if (userId) clearChatMessages(localStorage, userId)
     try { localStorage.removeItem(FAILED_DRAFT_KEY) } catch { /* best effort */ }
+  }
+
+  function startNewChat() {
+    if (messages.length > 0 && typeof window !== 'undefined') {
+      confirm({
+        title: 'Start a new chat',
+        message: 'Start a new chat? This clears the current conversation.',
+        variant: 'primary',
+        confirmText: 'Start new chat',
+        onConfirm: resetChat,
+      })
+      return
+    }
+    resetChat()
   }
 
   function chooseSuggestion(prompt: string) {
     setInput(prompt)
+    requestAnimationFrame(() => inputRef.current?.focus())
+  }
+
+  function copyAnswer(message: Message) {
+    if (!message.content || !navigator.clipboard) return
+    void navigator.clipboard.writeText(message.content)
+      .then(() => {
+        setCopiedMessageId(message.id)
+        setTimeout(() => setCopiedMessageId((current) => (current === message.id ? null : current)), 1500)
+      })
+      .catch(() => {})
+  }
+
+  function editPromptFrom(assistantId: string) {
+    const assistantIndex = messages.findIndex((message) => message.id === assistantId)
+    if (assistantIndex < 0) return
+    let userIndex = assistantIndex
+    while (userIndex >= 0 && messages[userIndex].role !== 'user') userIndex -= 1
+    if (userIndex < 0) return
+    const prompt = messages[userIndex].content
+    setMessages((prev) => prev.slice(0, userIndex))
+    setInput(prompt)
+    setFailedDraft('')
+    setRetryAvailable(false)
+    setBanner(null)
     requestAnimationFrame(() => inputRef.current?.focus())
   }
 
@@ -728,6 +856,7 @@ export default function Chat() {
   const modelTierRank = (tier: string | undefined) => TIER_RANK[tier ?? 'free'] ?? 0
   const modelLocked = !!model && model.access_tier !== 'free' && user.role !== 'admin' && userTierRank < modelTierRank(model.access_tier)
 
+  const isStarterAccount = hasStarterCredits(user, requestClock())
   const hasPrompt = !!input.trim() || (modelHasVision && attachments.length > 0)
   const canSend = !!model && !modelLocked && model.status !== 'down' && hasPrompt
   const sendBlockReason = catalogState === 'error'
@@ -763,6 +892,27 @@ export default function Chat() {
       disabled: locked,
     }
   })
+
+  const turnTotals = new Map<string, { credits: number; calls: number }>()
+  {
+    let runningCredits = 0
+    let runningCalls = 0
+    for (let index = 0; index < messages.length; index += 1) {
+      const message = messages[index]
+      if (message.role === 'user') {
+        runningCredits = 0
+        runningCalls = 0
+        continue
+      }
+      if (message.role !== 'assistant') continue
+      runningCalls += 1
+      if (message.cost?.credits != null) runningCredits += message.cost.credits
+      const next = messages[index + 1]
+      if (runningCalls > 1 && (!next || next.role === 'user')) {
+        turnTotals.set(message.id, { credits: runningCredits, calls: runningCalls })
+      }
+    }
+  }
 
   const messageScrollToLatest = () => {
     stickRef.current = true
@@ -883,6 +1033,11 @@ export default function Chat() {
           >
             {messages.length === 0 ? (
               <div className="flex min-h-full flex-col items-center justify-center gap-3 px-2 text-center text-muted">
+                {isStarterAccount && (
+                  <div className="w-full max-w-md rounded-xl border border-accent/30 bg-accent/10 px-3 py-2 text-xs text-content">
+                    You have {STARTER_CREDITS.toLocaleString('en-US')} starter credits. Ask your first question below — daily check-in earns 50,000 more.
+                  </div>
+                )}
                 <p className="text-base font-medium text-content">What can I help with?</p>
                 <p className="max-w-md text-sm">Ask {model?.label ?? 'a model'} anything.</p>
                 <div className="grid w-full max-w-md grid-cols-1 gap-2 sm:grid-cols-2">
@@ -905,6 +1060,8 @@ export default function Chat() {
                   if (m.role === 'tool') return null
                   const hasToolCalls = !!m.toolCalls && m.toolCalls.length > 0
                   const hasBubble = !!m.content || !!m.images?.length || !!m.streaming || !!m.error
+                  const turnTotal = turnTotals.get(m.id)
+                  const isLastMessage = m.id === messages[messages.length - 1]?.id
                   return (
                     <div key={m.id} className={m.role === 'user' ? 'flex justify-end' : 'flex justify-start'}>
                       <div className={`flex min-w-0 flex-col gap-1 ${m.role === 'user' ? 'max-w-[88%] sm:max-w-[85%]' : 'max-w-[95%] sm:max-w-[85%]'}`}>
@@ -931,7 +1088,15 @@ export default function Chat() {
                                 ))}
                               </div>
                             )}
-                            {m.content || (m.streaming ? <span role="status" className="text-muted">thinking…</span> : null)}
+                            {m.content ? (
+                              m.role === 'assistant' ? (
+                                <ChatMessageContent text={m.content} />
+                              ) : (
+                                m.content
+                              )
+                            ) : m.streaming ? (
+                              <span role="status" className="text-muted">thinking…</span>
+                            ) : null}
                             {m.error && <span className="text-loss">{m.error}</span>}
                           </div>
                         )}
@@ -946,12 +1111,12 @@ export default function Chat() {
                                   </span>
                                 </div>
                                 <details className="mt-1">
-                                  <summary className="cursor-pointer select-none text-muted">Arguments</summary>
+                                  <summary className="flex min-h-[44px] cursor-pointer select-none items-center text-muted">Arguments</summary>
                                   <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] text-muted">{call.arguments || '{}'}</pre>
                                 </details>
                                 {call.output !== undefined && (
                                   <details className="mt-1" open={call.status === 'error'}>
-                                    <summary className="cursor-pointer select-none text-muted">Result</summary>
+                                    <summary className="flex min-h-[44px] cursor-pointer select-none items-center text-muted">Result</summary>
                                     <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] text-muted">{call.output}</pre>
                                   </details>
                                 )}
@@ -977,7 +1142,32 @@ export default function Chat() {
                               {m.cost.firstTokenMs != null ? ` · first token ${(m.cost.firstTokenMs / 1000).toFixed(2)}s` : ''}
                               {m.cost.tokensPerSec != null ? ` · ${Math.round(m.cost.tokensPerSec)} tok/s` : ''}
                             </span>
+                            {turnTotal && (
+                              <span className="block sm:inline">
+                                {' · '}turn total {turnTotal.credits.toLocaleString('en-US')} cr across {turnTotal.calls} calls
+                              </span>
+                            )}
                           </p>
+                        )}
+                        {m.role === 'assistant' && m.content && !m.streaming && (
+                          <div className="ml-1 flex flex-wrap items-center gap-1 text-xs text-muted">
+                            <button
+                              type="button"
+                              onClick={() => copyAnswer(m)}
+                              className="flex min-h-[44px] items-center px-1 text-accent hover:underline"
+                            >
+                              {copiedMessageId === m.id ? 'Copied' : 'Copy'}
+                            </button>
+                            {isLastMessage && (
+                              <button
+                                type="button"
+                                onClick={() => editPromptFrom(m.id)}
+                                className="flex min-h-[44px] items-center px-1 text-accent hover:underline"
+                              >
+                                Edit prompt
+                              </button>
+                            )}
+                          </div>
                         )}
                       </div>
                     </div>
@@ -1044,7 +1234,7 @@ export default function Chat() {
         )}
 
         {/* Low balance warning */}
-        {user.balance_credits < 100_000 && !lowBalanceDismissed && (
+        {user.balance_credits < 100_000 && !lowBalanceDismissed && !isStarterAccount && (
           <div
             role="status"
             className="flex shrink-0 items-center gap-1 border-t border-line bg-surface/50 px-3 text-xs text-warn-text sm:px-4 sm:text-sm"
@@ -1106,6 +1296,7 @@ export default function Chat() {
             <textarea
               ref={inputRef}
               id="chat-input"
+              aria-describedby="chat-cost-hint"
               className="input max-h-[160px] min-h-[44px] w-full resize-none overflow-y-auto text-[16px] sm:max-h-[200px] sm:text-sm"
               rows={1}
               value={input}
@@ -1175,9 +1366,6 @@ export default function Chat() {
               )}
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              <span className="num hidden text-xs text-muted min-[360px]:inline">
-                {user.balance_credits.toLocaleString('en-US')} cr
-              </span>
               {busy ? (
                 <Button type="button" variant="secondary" onClick={stop} title="Stop (Esc) — flat-rate charge may apply">Stop</Button>
               ) : (
@@ -1192,6 +1380,9 @@ export default function Chat() {
               )}
             </div>
           </div>
+          <p id="chat-cost-hint" className="num px-1 text-xs text-muted">
+            {formatChatCostHint(user.balance_credits, costEstimate)}
+          </p>
           {showSendBlockReason && (
             <p id="send-block-reason" role="status" className="px-1 text-xs text-warn">
               {sendBlockReason}
@@ -1207,6 +1398,7 @@ export default function Chat() {
           spendable: <Credits value={user.balance_credits} /> cr · Enter sends, Shift+Enter for a new line · Esc stops
         </p>
       </section>
+      {ConfirmModal}
     </div>
   )
 }

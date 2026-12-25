@@ -11,7 +11,7 @@
 // Every request uses the admin-managed upstream pool and is metered.
 
 import { Hono } from 'hono'
-import { centralAuthMiddleware, getCentralUser, canAccessCentralUserModel } from '../lib/middleware'
+import { centralAuthMiddleware, getCentralUser, getTokenId, canAccessCentralUserModel } from '../lib/middleware'
 import { estimateReserve, computeSpendable, placeHold, settleRequest, IMAGE_RESERVE_TOKENS, type Usage } from '../lib/metering'
 import { contentImageCount, contentTextLength, parseOpenAiMessages } from '../lib/openai-messages'
 import { aliasSupportsTools, aliasSupportsVision, loadAlias, openCall, recordOutcome, resolveCandidates, type ModelProviderRow, type UpstreamProviderWithModel } from '../lib/providers' // up_labels is unused and can be removed in future
@@ -56,10 +56,62 @@ function usageFromChunk(chunk: Record<string, unknown>): { input: number; output
   return { input, output, total }
 }
 
+// ------------------------------------------------------------- chat estimate
+
+app.post('/api/chat/estimate', centralAuthMiddleware, async (c) => {
+  const user = getCentralUser(c)
+  const parsed = await readJsonBody<{
+    model?: unknown
+    messages?: unknown
+    tools?: unknown
+    max_tokens?: unknown
+  }>(c.req.raw)
+  if (!parsed.ok) {
+    return c.json({ error: 'payload_too_large', message: 'Request body is too large.' }, 413)
+  }
+  const payload = parsed.value
+  const slug = typeof payload?.model === 'string' ? payload.model.trim() : ''
+  const parsedMessages = parseOpenAiMessages(payload?.messages)
+  if (!parsedMessages.ok) {
+    return c.json({ error: 'invalid_input', message: parsedMessages.error }, 400)
+  }
+  const parsedTools = parseTools(payload?.tools)
+  if (!parsedTools.ok) {
+    return c.json({ error: 'invalid_input', message: parsedTools.error }, 400)
+  }
+  const alias = await loadAlias(c.env, slug)
+  if (!alias || alias.providers.length === 0) {
+    return c.json({ error: 'model_unavailable', message: `"${slug}" is not in The Pool right now.` }, 404)
+  }
+  const maxTokens = Math.min(
+    typeof payload?.max_tokens === 'number' && payload.max_tokens > 0
+      ? Math.floor(payload.max_tokens)
+      : alias.model.max_output_tokens,
+    alias.model.max_output_tokens,
+  )
+  const reserve = estimateReserve(parsedMessages.messages, maxTokens, parsedTools.tools)
+  const spendable = await computeSpendable(
+    c.env.DB,
+    user.id,
+    user.balance_credits,
+    alias.model.id,
+    'estimate',
+  )
+  return c.json({
+    estimated_credits: reserve,
+    sufficient: spendable.available >= reserve,
+    spendable: spendable.available,
+    max_tokens: maxTokens,
+    model: alias.model.slug,
+  })
+})
+
 // ------------------------------------------------------------- chat
 
 app.post('/api/chat', centralAuthMiddleware, async (c) => {
   const user = getCentralUser(c)
+  const tokenId = getTokenId(c)
+  const surface = 'chat' as const
   const parsed = await readJsonBody<{
     model?: unknown
     messages?: unknown
@@ -240,6 +292,8 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
         providerLabel: 'none',
         settlement: { kind: 'failed', reason: 'no usable provider configs' },
         latencyMs: 0,
+        tokenId,
+        surface,
       })
       return c.json({ error: 'model_unavailable', message: 'All provider configs for this model are down.' }, 503)
     }
@@ -262,6 +316,8 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
         providerLabel: 'all-configs-failed',
         settlement: { kind: 'failed', reason: opened.error },
         latencyMs: 0,
+        tokenId,
+        surface,
       })
       return c.json(
         {
@@ -306,6 +362,8 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
         providerLabel,
         settlement: { kind: 'completed', usage },
         latencyMs: Date.now() - startedAt,
+        tokenId,
+        surface,
         usage,
       })
       // Record outcome for the key
@@ -381,6 +439,8 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
           providerLabel,
           settlement: kind === 'completed' ? { kind, usage } : { kind, reason },
           latencyMs: Date.now() - startedAt,
+          tokenId,
+          surface,
           usage,
           abortedMinCharge: imageCount * IMAGE_RESERVE_TOKENS,
         })

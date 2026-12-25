@@ -5,6 +5,7 @@ export type AuthState = {
   user: User | null
   accessToken: string | null
   loading: boolean
+  sessionExpired: boolean
   logout: () => Promise<void>
   refresh: () => Promise<void>
   setToken: (accessToken: string) => Promise<void>

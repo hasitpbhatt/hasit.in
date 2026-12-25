@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError } from '../lib/api'
 import { appPath } from '../lib/app-path'
-import { Button, Card } from '../components/ui'
+import { Button, Card, useConfirm } from '../components/ui'
 
 type Block = {
   id: string
@@ -20,6 +20,7 @@ export default function AdminEmailBlocks() {
   const [formError, setFormError] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
+  const { confirm, ConfirmModal } = useConfirm()
 
   const load = useCallback(async () => {
     try {
@@ -70,8 +71,17 @@ export default function AdminEmailBlocks() {
     }
   }
 
+  function confirmRemove(block: Block) {
+    confirm({
+      title: 'Unblock email pattern',
+      message: `Unblock ${block.pattern}? Those emails will be able to sign in again.`,
+      variant: 'primary',
+      confirmText: 'Unblock',
+      onConfirm: () => { void remove(block) },
+    })
+  }
+
   async function remove(block: Block) {
-    if (!confirm(`Unblock ${block.pattern}? Those emails will be able to sign in again.`)) return
     try {
       await api.del(`/admin/email-blocks/${block.id}`)
       setMessage({ kind: 'ok', text: `Unblocked ${block.pattern}.` })
@@ -155,7 +165,7 @@ export default function AdminEmailBlocks() {
                 <span className="num shrink-0 text-xs text-muted" title={new Date(b.created_at).toLocaleString()}>
                   added {new Date(b.created_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}
                 </span>
-                <Button variant="secondary" size="sm" className="text-loss hover:bg-loss/10" onClick={() => void remove(b)}>
+                <Button variant="secondary" size="sm" className="text-loss hover:bg-loss/10" onClick={() => confirmRemove(b)}>
                   Unblock
                 </Button>
               </div>
@@ -163,6 +173,7 @@ export default function AdminEmailBlocks() {
           </div>
         </Card>
       )}
+      {ConfirmModal}
     </div>
   )
 }

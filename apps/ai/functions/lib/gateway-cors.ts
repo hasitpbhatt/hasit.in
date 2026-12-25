@@ -37,4 +37,9 @@ export const GATEWAY_CORS_OPTIONS = {
     'x-stainless-helper-method',
   ],
   allowMethods: ['GET', 'POST', 'OPTIONS'],
+  exposeHeaders: [
+    'X-Hasit-Usage',
+    'X-Freellm-Completion-Id',
+    'Idempotency-Replayed',
+  ],
 }

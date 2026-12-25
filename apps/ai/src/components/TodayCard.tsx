@@ -48,6 +48,7 @@ interface TodayCardProps {
     clear: boolean
   }
   nextResetMs: number
+  checkingIn?: boolean
   onCheckIn: () => void
   onOpenArcade: () => void
   streakFreezes: number
@@ -62,6 +63,7 @@ export default function TodayCard({
   earnedToday,
   progress,
   nextResetMs,
+  checkingIn = false,
   onCheckIn,
   onOpenArcade,
   streakFreezes,
@@ -122,7 +124,7 @@ export default function TodayCard({
     streak >= 7 && { id: 'week', label: '🔥 Week Streak' },
     streak >= 30 && { id: 'month', label: '🏆 Month Streak' },
     progress.clear && { id: 'clear', label: '✨ Daily Clear' },
-    earnedToday > 100_000 && { id: 'big-day', label: '💰 100k+ Day' },
+    earnedToday >= 20_000 && { id: 'big-day', label: '💰 20k+ Arcade Day' },
   ].filter(Boolean) as { id: string; label: string }[]
 
   // Primary CTA state
@@ -132,11 +134,9 @@ export default function TodayCard({
   let ctaOnClick: () => void
 
   if (!checkedInToday) {
-    ctaLabel = `Check in +${(todayReward / 1000).toFixed(0)}k`
-    ctaOnClick = () => {
-      onCheckIn()
-      window.dispatchEvent(new CustomEvent('earn-reward', { detail: { kind: 'checkin' } }))
-    }
+    ctaLabel = checkingIn ? 'Checking in…' : `Check in +${(todayReward / 1000).toFixed(0)}k`
+    ctaDisabled = checkingIn
+    ctaOnClick = onCheckIn
   } else if (!progress.clear) {
     ctaLabel = 'Play Arcade'
     ctaVariant = 'secondary'
@@ -155,7 +155,14 @@ export default function TodayCard({
 
   return (
     <Card id={id} className="today-card">
-      <CardHeader title="Today" action={<span className="num text-xs text-muted">UTC reset</span>} />
+      <CardHeader
+        title="Today"
+        action={
+          <span className="num text-xs text-muted">
+            {new Date(nextResetMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} local reset
+          </span>
+        }
+      />
 
       <div className="p-4 flex flex-col gap-4">
         {/* Streak ring + earned today */}
@@ -206,8 +213,9 @@ export default function TodayCard({
             <p className="num text-xs text-muted" aria-live="polite" aria-atomic="true">
               Resets in {timeStr}
             </p>
+            <span className="text-2xs uppercase tracking-wide text-muted">Arcade earned today</span>
             <div className="flex items-baseline gap-1">
-              <span className="num text-xl font-bold text-gain today-card__earned" aria-label={`Earned today: ${earnedToday.toLocaleString()} credits`}>
+              <span className="num text-xl font-bold text-gain today-card__earned" aria-label={`Arcade earned today: ${earnedToday.toLocaleString()} credits`}>
                 {earnedDisplay}
               </span>
               <span className="text-xs text-muted">cr</span>
@@ -270,7 +278,7 @@ export default function TodayCard({
         {/* First visit hint */}
         {isFirstVisit && (
           <p className="text-sm text-muted text-center">
-            Start your streak → check in, play 2 arcade games, earn the clear bonus.
+            Start your streak → check in, play both arcade games, earn the +7k clear bonus.
           </p>
         )}
 
@@ -295,7 +303,7 @@ export default function TodayCard({
         {/* Day 7 Streak Chest teaser */}
         {streak > 0 && streak < 7 && !progress.clear && (
           <p className="text-xs text-muted text-center">
-            Day 7 → Streak Chest (500k cr + title)
+            Day 7 → +500k bonus (550k total)
           </p>
         )}
       </div>

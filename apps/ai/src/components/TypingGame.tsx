@@ -65,6 +65,7 @@ export default function TypingGame() {
         typed: text,
       })
       setPhase({ name: 'done', kind: 'ok', text: `Perfect — +${data.reward} cr. Balance ${data.balance.toLocaleString('en-US')} cr.` })
+      window.dispatchEvent(new CustomEvent('earn-reward', { detail: { kind: 'game' } }))
       await refresh()
     } catch (err) {
       setPhase({ name: 'done', kind: 'err', text: err instanceof ApiError ? err.message : 'Claim failed.' })

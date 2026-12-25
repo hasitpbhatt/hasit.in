@@ -35,37 +35,43 @@ export default function Badges() {
   const [data, setData] = useState<BadgesResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [checking, setChecking] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  const loadBadges = async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const res = await api.get<BadgesResponse>('/badges')
+      setData(res)
+    } catch {
+      setError('Could not load badges.')
+    } finally {
+      setLoading(false)
+    }
+  }
 
   useEffect(() => {
-    let mounted = true
-    loadBadges()
-    return () => { mounted = false }
-
-    async function loadBadges() {
-      setLoading(true)
-      try {
-        const res = await api.get<BadgesResponse>('/badges')
-        if (mounted) setData(res)
-      } catch {
-        // Error handled by api interceptor
-      } finally {
-        if (mounted) setLoading(false)
-      }
-    }
+    void loadBadges()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load on mount
   }, [])
 
   const handleCheck = async () => {
     setChecking(true)
+    setError('')
+    setNotice('')
     try {
       const res = await api.post<{ newly_earned: string[] }>('/badges/check', {})
       if (res.newly_earned.length > 0) {
         pulse('level')
-        // Reload badges to show newly earned
+        setNotice(`New badge${res.newly_earned.length === 1 ? '' : 's'} earned!`)
         const updated = await api.get<BadgesResponse>('/badges')
         setData(updated)
+      } else {
+        setNotice('No new badges yet.')
       }
     } catch {
-      // Error handled by api interceptor
+      setError('Could not check for new badges.')
     } finally {
       setChecking(false)
     }
@@ -79,7 +85,7 @@ export default function Badges() {
         badges: prev.badges.map(b => b.id === badgeId ? { ...b, notified: 1 } : b)
       } : null)
     } catch {
-      // Ignore
+      setError('Could not mark that badge as seen.')
     }
   }
 
@@ -94,7 +100,14 @@ export default function Badges() {
     )
   }
 
-  if (!data) return null
+  if (!data) {
+    return (
+      <Card className="p-4 text-center">
+        <p role="alert" className="text-sm text-loss-text">{error || 'Could not load badges.'}</p>
+        <button type="button" onClick={() => void loadBadges()} className="btn-secondary btn-sm mt-3">Retry</button>
+      </Card>
+    )
+  }
 
   // Group badges by category
   const grouped = data.badges.reduce((acc, badge) => {
@@ -107,6 +120,8 @@ export default function Badges() {
 
   return (
     <Card className="p-4 space-y-4" id="badges-panel">
+      {error && <p role="alert" className="text-xs text-loss-text">{error}</p>}
+      {notice && <p role="status" className="text-xs text-muted">{notice}</p>}
       <div className="flex items-center justify-between">
         <h3 className="font-semibold flex items-center gap-2">
           <span aria-hidden="true">🏅</span>
@@ -121,7 +136,7 @@ export default function Badges() {
           type="button"
           onClick={handleCheck}
           disabled={checking}
-          className="px-3 py-1.5 text-xs font-medium rounded-lg bg-surface-2 border border-line hover:bg-surface-3 disabled:opacity-50"
+          className="flex min-h-[44px] items-center px-3 py-1.5 text-xs font-medium rounded-lg bg-surface-2 border border-line hover:bg-surface-3 disabled:opacity-50"
           aria-label="Check for new badges"
         >
           {checking ? 'Checking…' : 'Check for new'}

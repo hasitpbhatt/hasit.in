@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { api, ApiError, normalizeCatalogModel, type CatalogModel } from '../lib/api'
 import { useAuth } from '../lib/useAuth'
 import { loginHref } from '../lib/login-redirect'
-import { Button, Card, CardHeader, Input, Tabs, TabsList, TabsTrigger } from '../components/ui'
+import { Button, Card, CardHeader, Input, Tabs, TabsList, TabsTrigger, TabsContent, useConfirm } from '../components/ui'
 
 /** Base URL follows the deployment — prod, preview, or local emulator. */
 const ORIGIN = typeof window !== 'undefined' ? window.location.origin : 'https://ai.hasit.in'
@@ -156,7 +156,7 @@ function CodeBlock({ code, lang, label }: { code: string; lang?: string; label?:
         <code className="break-words">{code}</code>
       </pre>
       <button
-        className="absolute right-2 top-2 min-h-[40px] min-w-[44px] rounded-md border border-line bg-bg px-2 py-1 text-xs text-muted transition-colors hover:text-content"
+        className="absolute right-2 top-2 min-h-[44px] min-w-[44px] rounded-md border border-line bg-bg px-2 py-1 text-xs text-muted transition-colors hover:text-content"
         aria-label={label ? `Copy ${label}` : 'Copy code'}
         onClick={async () => {
           try {
@@ -186,8 +186,10 @@ function Section({ title, children, id }: { title: string; children: React.React
 
 export default function ApiDocs() {
   const { user, loading: authLoading } = useAuth()
+  const { confirm, ConfirmModal } = useConfirm()
   const [tokens, setTokens] = useState<ApiToken[]>([])
   const [models, setModels] = useState<CatalogModel[]>([])
+  const [catalogState, setCatalogState] = useState<'loading' | 'ready' | 'empty' | 'error'>('loading')
   const [newToken, setNewToken] = useState<string | null>(null)
   const [label, setLabel] = useState('')
   const [banner, setBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
@@ -227,14 +229,24 @@ export default function ApiDocs() {
     }
   }, [authLoading, user, loadTokens])
 
-  useEffect(() => {
+  const loadCatalog = useCallback(() => {
+    setCatalogState('loading')
     api
       .get<{ models: unknown }>('/models')
-      .then((data) =>
-        setModels(Array.isArray(data?.models) ? data.models.map(normalizeCatalogModel) : []),
-      )
-      .catch(() => setModels([]))
+      .then((data) => {
+        const catalog = Array.isArray(data?.models) ? data.models.map(normalizeCatalogModel) : []
+        setModels(catalog)
+        setCatalogState(catalog.length > 0 ? 'ready' : 'empty')
+      })
+      .catch(() => {
+        setModels([])
+        setCatalogState('error')
+      })
   }, [])
+
+  useEffect(() => {
+    void loadCatalog()
+  }, [loadCatalog])
 
   async function createToken(event: React.FormEvent) {
     event.preventDefault()
@@ -253,7 +265,7 @@ export default function ApiDocs() {
         kind: 'err',
         text:
           err instanceof ApiError && err.code === 'verification_required'
-            ? 'Verify your email on the Earn page before creating API tokens.'
+            ? 'Your Google account email must be verified before creating API tokens. Sign in again with Google or refresh status on the Earn page.'
             : err instanceof ApiError
               ? err.message
               : 'Could not create a token.',
@@ -263,8 +275,16 @@ export default function ApiDocs() {
     }
   }
 
+  function confirmRevoke(id: string, tokenLabel: string) {
+    confirm({
+      title: 'Revoke API key',
+      message: `Revoke key "${tokenLabel}"? Scripts using it will break immediately. This cannot be undone.`,
+      confirmText: 'Revoke key',
+      onConfirm: () => { void revoke(id, tokenLabel) },
+    })
+  }
+
   async function revoke(id: string, tokenLabel: string) {
-    if (!confirm(`Revoke key "${tokenLabel}"? Scripts using it will break immediately. This cannot be undone.`)) return
     setBusyAction(`revoke:${id}`)
     setBanner(null)
     try {
@@ -288,13 +308,12 @@ export default function ApiDocs() {
     chat: {
       jsNote: (
         <>
-          Any OpenAI-compatible client works. Point it at this deployment&apos;s gateway with your{' '}
-          <code className="num">fl_…</code> key as the Bearer token:
+          Any OpenAI-compatible client works. Install with <code className="num">npm install openai</code>, then
+          point it at this deployment&apos;s gateway with your <code className="num">fl_…</code> key as the Bearer token:
         </>
       ),
-      jsLabel: 'Install then run (Node 18+)',
-      js: `npm install openai
-import OpenAI from 'openai'
+      jsLabel: 'Run (Node 18+)',
+      js: `import OpenAI from 'openai'
 
 const client = new OpenAI({
   baseURL: '${BASE_URL}',
@@ -363,13 +382,13 @@ for chunk in stream:
     responses: {
       jsNote: (
         <>
-          OpenAI&apos;s SDK exposes the Responses API too — same key, no extra setup. This endpoint is
-          non-streaming, so don&apos;t pass <code className="num">stream: true</code>.
+          OpenAI&apos;s SDK exposes the Responses API too — install with <code className="num">npm install openai</code>,
+          same key, no extra setup. This endpoint is non-streaming, so don&apos;t pass{' '}
+          <code className="num">stream: true</code>.
         </>
       ),
-      jsLabel: 'Install then run (Node 18+)',
-      js: `npm install openai
-import OpenAI from 'openai'
+      jsLabel: 'Run (Node 18+)',
+      js: `import OpenAI from 'openai'
 
 const client = new OpenAI({ baseURL: '${BASE_URL}', apiKey: 'fl_…' })
 
@@ -430,14 +449,13 @@ print(res.output_text)`,
     anthropic: {
       jsNote: (
         <>
-          Point Anthropic&apos;s SDK at the gateway and pass your <code className="num">fl_…</code> key as{' '}
-          <code className="num">apiKey</code> — the SDK sends it as <code className="num">x-api-key</code>,
-          which this endpoint accepts.
+          Install with <code className="num">npm install @anthropic-ai/sdk</code>, then point Anthropic&apos;s SDK at
+          the gateway and pass your <code className="num">fl_…</code> key as <code className="num">apiKey</code> — the
+          SDK sends it as <code className="num">x-api-key</code>, which this endpoint accepts.
         </>
       ),
-      jsLabel: 'Install then run (Node 18+)',
-      js: `npm install @anthropic-ai/sdk
-import Anthropic from '@anthropic-ai/sdk'
+      jsLabel: 'Run (Node 18+)',
+      js: `import Anthropic from '@anthropic-ai/sdk'
 
 const client = new Anthropic({
   baseURL: '${ORIGIN}',
@@ -636,7 +654,7 @@ print(res.json()['decision'])`,
             <p className="text-sm text-muted">
               A key spends from your credit balance. It is shown once and stored hashed — losing it means
               creating a new one. {user.email_verified !== 1 ? (
-                <>Your email is <strong>not verified yet</strong> — <Link to="/earn" className="text-accent hover:underline">verify it on the Earn page</Link> before creating keys.</>
+                <>Your Google account&apos;s email is <strong>not verified yet</strong> — <Link to={loginHref('/developers')} className="text-accent hover:underline">sign in again with Google</Link> before creating keys.</>
               ) : (
                 <>Your email is verified — you can create keys.</>
               )}
@@ -673,12 +691,18 @@ print(res.json()['decision'])`,
                     <span className="num text-xs text-muted">
                       last used {token.last_used_at ? new Date(token.last_used_at).toLocaleString() : 'never'}
                     </span>
+                    <Link
+                      to={`/usage?key=${encodeURIComponent(token.id)}`}
+                      className="ml-auto inline-flex min-h-[44px] items-center text-xs text-accent hover:underline"
+                      aria-label={`View usage for ${token.label}`}
+                    >
+                      Usage →
+                    </Link>
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="ml-auto"
                       disabled={busyAction !== null}
-                      onClick={() => void revoke(token.id, token.label)}
+                      onClick={() => confirmRevoke(token.id, token.label)}
                     >
                       {busyAction === `revoke:${token.id}` ? 'Revoking…' : 'Revoke'}
                     </Button>
@@ -711,8 +735,8 @@ print(res.json()['decision'])`,
               </TabsTrigger>
             ))}
           </TabsList>
-        </Tabs>
-        <div className="flex flex-col gap-2 rounded-lg border border-line bg-surface-2/50 p-3">
+          <TabsContent value={surface}>
+            <div className="mt-2 flex flex-col gap-2 rounded-lg border border-line bg-surface-2/50 p-3">
           <div className="flex flex-wrap items-center gap-2">
             <code className="num text-xs text-accent">{activeSurface.endpoint}</code>
             {activeSurface.recommended && (
@@ -726,7 +750,17 @@ print(res.json()['decision'])`,
             <strong className="text-content">Auth:</strong> {activeSurface.auth}
           </p>
           <p className="text-sm leading-relaxed">{activeSurface.details}</p>
-        </div>
+          <div>
+            <Link
+              to={`/validate#surface-${activeSurface.id}`}
+              className="text-xs font-medium text-accent hover:underline"
+            >
+              Test this surface with your own endpoint →
+            </Link>
+          </div>
+            </div>
+          </TabsContent>
+        </Tabs>
       </Section>
 
       {/* Step 3 — use it */}
@@ -736,8 +770,17 @@ print(res.json()['decision'])`,
       </Section>
 
       <Section id="models" title="Model slugs — for the model field">
-        {models.length === 0 ? (
-          <p className="text-muted">Loading the pool catalog…</p>
+        {catalogState === 'loading' ? (
+          <p className="text-muted" role="status">Loading the pool catalog…</p>
+        ) : catalogState === 'error' ? (
+          <p className="text-sm text-loss-text" role="alert">
+            Could not load the pool catalog.
+            <button type="button" className="ml-2 text-accent underline" onClick={() => void loadCatalog()}>
+              Retry
+            </button>
+          </p>
+        ) : models.length === 0 ? (
+          <p className="text-muted">No models are available right now.</p>
         ) : (
           <div className="flex flex-col divide-y divide-line">
             {models.map((m) => (
@@ -758,6 +801,15 @@ print(res.json()['decision'])`,
                   Copy
                 </button>
                 <span className="min-w-0 flex-1 truncate text-sm text-muted" title={m.label}>{m.label}</span>
+                {m.capabilities.length > 0 && (
+                  <span className="text-xs text-muted">{m.capabilities.join(', ')}</span>
+                )}
+                {m.context_window != null && (
+                  <span className="num text-xs text-muted">{m.context_window.toLocaleString('en-US')} ctx</span>
+                )}
+                <span className="num text-xs text-muted">
+                  flat {m.flat_rate_credits.toLocaleString('en-US')} cr
+                </span>
                 {m.access_tier !== 'free' && (
                   <span className="rounded bg-accent/10 px-1.5 py-0.5 text-xs font-medium text-accent">
                     🔒 {m.access_tier}
@@ -947,6 +999,7 @@ print(res.json()['decision'])`,
         The frontend is open source — see the <code className="num">functions/</code> directory for the metering
         and failover implementation.
       </p>
+      {ConfirmModal}
     </div>
   )
 }

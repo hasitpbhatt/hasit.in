@@ -15,14 +15,14 @@ const steps = [
   {
     id: 'arcade',
     title: 'Arcade games',
-    description: 'Skill-based earnings: Typing (3×/day) up to 10k, Memory (2×/day) up to 12k. Clear both → +7k bonus.',
+    description: 'Skill-based earnings: Typing 3×/day (up to 10k/play), Memory 2×/day (up to 12k/play). Play both → +7k clear bonus.',
     cta: 'Play Arcade',
     highlight: 'arcade-panel',
   },
   {
     id: 'referral',
     title: 'Invite friends',
-    description: 'Share your link. When they hit 7-day streak or 200k Pool tokens, you both get 500,000 credits.',
+    description: 'Share your link. You both earn up to 500,000 credits across milestones: 50k verified signup, 25k first check-in, 200k at 7 days, 225k at 200k Pool tokens.',
     cta: 'Copy link',
     highlight: 'referral-section',
   },

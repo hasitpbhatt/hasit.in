@@ -17,7 +17,7 @@
 // the fallback). Bearer tokens are plain credentials; they bill pool credits.
 
 import { Hono, type Context } from 'hono'
-import { aiGatewayAuthMiddleware, getCentralUser, canAccessCentralUserModel } from '../lib/middleware'
+import { aiGatewayAuthMiddleware, getCentralUser, getTokenId, canAccessCentralUserModel } from '../lib/middleware'
 import { cors } from 'hono/cors'
 import { GATEWAY_CORS_OPTIONS } from '../lib/gateway-cors'
 import { computeSpendable, estimateReserve, placeHold, settleRequest, IMAGE_RESERVE_TOKENS, type Usage } from '../lib/metering'
@@ -57,6 +57,7 @@ import {
   type ResponsesChatRequest,
 } from '../lib/responses-compat'
 import { gatewayAuthHeader } from '../lib/gateway-auth'
+import { internalSurfaceHeaders, surfaceForRequest } from '../lib/usage-attribution'
 import { registerAnthropicRoutes } from './anthropic'
 import { registerDecisionRoutes } from './decisions'
 
@@ -304,6 +305,7 @@ async function runResponsesCompletion(
       method: 'POST',
       headers: {
         ...gatewayAuthHeader(c.req.raw.headers),
+        ...internalSurfaceHeaders('responses'),
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
@@ -414,6 +416,8 @@ function parseCapabilities(raw: string | null): string[] {
 
 app.post('/v1/chat/completions', openAiGatewayAuth, async (c) => {
   const user = getCentralUser(c)
+  const tokenId = getTokenId(c)
+  const surface = surfaceForRequest(c)
   const perUser = await allowRequest(
     c.env.freellm_sessions,
     `rate:v1:user:${user.id}`,
@@ -663,6 +667,8 @@ app.post('/v1/chat/completions', openAiGatewayAuth, async (c) => {
       providerLabel: 'all-configs-failed',
       settlement: { kind: 'failed', reason: opened.error },
       latencyMs: 0,
+      tokenId,
+      surface,
     })
     return c.json(
       openAiBody('server_error', `${alias.model.label} is unavailable right now — no charge.`, 'upstream_failed'),
@@ -692,6 +698,8 @@ app.post('/v1/chat/completions', openAiGatewayAuth, async (c) => {
           providerLabel: provider.upstream.label,
           settlement: kind === 'completed' ? { kind, usage: usage ?? preUsage ?? null } : { kind, reason },
           latencyMs: Date.now() - startedAt,
+          tokenId,
+          surface,
           usage: usage ?? preUsage ?? null,
           abortedMinCharge: imageCount * IMAGE_RESERVE_TOKENS,
         })
@@ -881,9 +889,18 @@ app.post('/v1/chat/completions', openAiGatewayAuth, async (c) => {
     })
   }
 
-  const flushChunks = (controller: TransformStreamDefaultController<Uint8Array>) => {
+  const flushChunks = (
+    controller: TransformStreamDefaultController<Uint8Array>,
+    error?: { code: string; message: string },
+  ) => {
+    if (error) {
+      controller.enqueue(encoder.encode(
+        `data: ${JSON.stringify({ error: { message: error.message, type: 'server_error', code: error.code } })}\n\n`,
+      ))
+      controller.enqueue(encoder.encode('data: [DONE]\n\n'))
+      return
+    }
     if (!roleSent) {
-      // Upstream closed without a single choice — still emit a well-formed completion.
       controller.enqueue(encoder.encode(sse([{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }])))
     }
     controller.enqueue(
@@ -979,7 +996,10 @@ app.post('/v1/chat/completions', openAiGatewayAuth, async (c) => {
       } catch (err) {
         console.error('[v1] settle failed in flush', completionId, err)
       }
-      flushChunks(controller)
+      flushChunks(
+        controller,
+        sawContent ? undefined : { code: 'upstream_empty', message: 'The model returned an empty answer.' },
+      )
     },
     cancel() {
       if (settled) return

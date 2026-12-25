@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError } from '../lib/api'
 import { appPath } from '../lib/app-path'
-import { Button, Card } from '../components/ui'
+import { Button, Card, useConfirm } from '../components/ui'
 import type { Proxy } from '../lib/types'
 
 type TestResult = { ok: boolean; status: string; latencyMs: number | null; error?: string }
@@ -33,6 +33,7 @@ export default function AdminProxies() {
   const [actionError, setActionError] = useState('')
   const [testResults, setTestResults] = useState<Record<string, TestResult>>({})
   const [revealed, setRevealed] = useState<{ id: string; password: string } | null>(null)
+  const { confirm, ConfirmModal } = useConfirm()
 
   const load = useCallback(async () => {
     try {
@@ -69,8 +70,17 @@ export default function AdminProxies() {
     }
   }
 
+  function confirmReveal(id: string) {
+    confirm({
+      title: 'Reveal proxy password',
+      message: 'Reveal proxy password? Make sure nobody is watching.',
+      variant: 'primary',
+      confirmText: 'Reveal',
+      onConfirm: () => { void reveal(id) },
+    })
+  }
+
   async function reveal(id: string) {
-    if (!confirm('Reveal proxy password? Make sure nobody is watching.')) return
     setBusy(`reveal:${id}`)
     setActionError('')
     try {
@@ -99,8 +109,16 @@ export default function AdminProxies() {
     }
   }
 
-  async function remove(id: string, label: string) {
-    if (!confirm(`Delete proxy "${label}"? This cannot be undone.`)) return
+  function confirmRemove(id: string, label: string) {
+    confirm({
+      title: 'Delete proxy',
+      message: `Delete proxy "${label}"? This cannot be undone.`,
+      confirmText: 'Delete',
+      onConfirm: () => { void remove(id) },
+    })
+  }
+
+  async function remove(id: string) {
     setBusy(`del:${id}`)
     setActionError('')
     try {
@@ -129,7 +147,7 @@ export default function AdminProxies() {
         </div>
         <Button size="sm" onClick={() => { setCreating(true); setEditingId(null) }}>Add proxy</Button>
       </div>
-      {actionError ? <p className="text-sm text-loss">{actionError}</p> : null}
+      {actionError ? <p className="text-sm text-loss" role="alert">{actionError}</p> : null}
       {creating || editingId ? (
         <ProxyForm
           proxy={editingId ? proxies.find((p) => p.id === editingId) ?? null : null}
@@ -185,10 +203,10 @@ export default function AdminProxies() {
                   <td className="px-3 py-3 text-right">
                     <div className="flex flex-wrap justify-end gap-2">
                       <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => testProxy(p.id)}>{busy === `test:${p.id}` ? 'Testing…' : 'Test'}</Button>
-                      {p.has_password ? <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => reveal(p.id)}>{busy === `reveal:${p.id}` ? '…' : 'Reveal'}</Button> : null}
+                      {p.has_password ? <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => confirmReveal(p.id)}>{busy === `reveal:${p.id}` ? '…' : 'Reveal'}</Button> : null}
                       <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => toggle(p.id, p.enabled)}>{p.enabled ? 'Disable' : 'Enable'}</Button>
                       <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => setEditingId(p.id)}>Edit</Button>
-                      <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => remove(p.id, p.label)}>Delete</Button>
+                      <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => confirmRemove(p.id, p.label)}>Delete</Button>
                     </div>
                   </td>
                 </tr>
@@ -197,6 +215,7 @@ export default function AdminProxies() {
           </tbody>
         </table>
       </div>
+      {ConfirmModal}
     </div>
   )
 }

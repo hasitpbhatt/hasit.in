@@ -57,7 +57,10 @@ test('streamChat parses split SSE chunks, tolerant deltas, and a final event wit
 test('streamChat sends the current access token as a bearer authorization header', async () => {
   const previousFetch = globalThis.fetch
   let requestInit: RequestInit | undefined
-  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).includes('/refresh/')) {
+      return new Response(JSON.stringify({ error: 'No refresh token' }), { status: 401 })
+    }
     requestInit = init
     return {
       ok: false,

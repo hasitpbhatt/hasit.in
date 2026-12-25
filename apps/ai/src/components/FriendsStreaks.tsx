@@ -19,13 +19,20 @@ interface FriendsStreaksResponse {
 export default function FriendsStreaks() {
   const [data, setData] = useState<FriendsStreaksResponse | null>(null)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  const load = () => {
+    setLoading(true)
+    setError('')
+    api.get<FriendsStreaksResponse>('/referrals/friends-streaks')
+      .then((res) => setData(res))
+      .catch(() => setError('Could not load friends.'))
+      .finally(() => setLoading(false))
+  }
 
   useEffect(() => {
-    let mounted = true
-    api.get<FriendsStreaksResponse>('/referrals/friends-streaks')
-      .then((res) => { if (mounted) { setData(res); setLoading(false) } })
-      .catch(() => { if (mounted) setLoading(false) })
-    return () => { mounted = false }
+    load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load on mount
   }, [])
 
   if (loading) {
@@ -35,6 +42,15 @@ export default function FriendsStreaks() {
           <div className="w-5 h-5 border-2 border-accent border-t-transparent rounded-full animate-spin" aria-hidden="true" />
           <span>Loading friends…</span>
         </div>
+      </Card>
+    )
+  }
+
+  if (error && !data) {
+    return (
+      <Card className="p-4 text-center">
+        <p role="alert" className="text-sm text-loss-text">{error}</p>
+        <button type="button" onClick={load} className="btn-secondary btn-sm mt-3">Retry</button>
       </Card>
     )
   }
@@ -58,6 +74,7 @@ export default function FriendsStreaks() {
 
   return (
     <Card className="p-4 space-y-3" id="friends-streaks-panel">
+      {error && <p role="alert" className="text-xs text-loss-text">{error}</p>}
       <div className="flex items-center justify-between">
         <h3 className="font-semibold flex items-center gap-2">
           <span aria-hidden="true">👥</span>
@@ -110,7 +127,7 @@ export default function FriendsStreaks() {
       </div>
 
       <p className="text-center text-xs text-muted">
-        Cheer on your friends! Their streak progress helps you both earn referral rewards.
+        Cheer on your friends! Their progress helps you both earn referral milestone rewards.
       </p>
     </Card>
   )

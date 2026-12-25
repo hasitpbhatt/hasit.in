@@ -13,7 +13,6 @@ const Chat = lazy(() => import('./pages/Chat'))
 const Models = lazy(() => import('./pages/Models'))
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Usage = lazy(() => import('./pages/Usage'))
-const VerifyEmail = lazy(() => import('./pages/VerifyEmail'))
 const ReferralLanding = lazy(() => import('./pages/ReferralLanding'))
 const ApiDocs = lazy(() => import('./pages/ApiDocs'))
 const Providers = lazy(() => import('./pages/Providers'))
@@ -23,7 +22,7 @@ export default function App() {
   return (
     <BrowserRouter basename={appBase(import.meta.env.BASE_URL)}>
       <ToastProvider>
-        <Suspense fallback={<div className='min-h-screen' aria-busy='true' />}>
+        <Suspense fallback={<div className='min-h-screen p-8 text-center text-sm text-muted' role='status' aria-busy='true'>Loading…</div>}>
           <Routes>
             <Route element={<AppShell />}>
               <Route path='/' element={<Landing />} />
@@ -37,7 +36,6 @@ export default function App() {
               <Route path='/usage' element={<Usage />} />
               <Route path='/keys' element={<Navigate to='/chat' replace />} />
               <Route path='/admin' element={<Admin />} />
-              <Route path='/verify-email' element={<VerifyEmail />} />
               <Route path='/r/:code' element={<ReferralLanding />} />
               <Route path='/register' element={<Navigate to='/login' replace />} />
               <Route path='/login' element={<Login />} />

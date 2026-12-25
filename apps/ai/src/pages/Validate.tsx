@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, Card, Input } from '../components/ui'
 
@@ -210,7 +210,24 @@ function ExchangePanel({ debug, label, defaultOpen = false }: { debug: ExchangeD
 
 const DEFAULT_PROMPT = 'Reply with exactly: validation passed'
 
+type SurfaceId = 'chat' | 'responses' | 'anthropic' | 'decisions'
+
+const SURFACES: Array<{ id: SurfaceId; label: string; note: string }> = [
+  { id: 'chat', label: 'Chat Completions', note: 'POST /chat/completions — OpenAI chat shape.' },
+  { id: 'responses', label: 'Responses', note: 'POST /responses — input and max_output_tokens.' },
+  { id: 'anthropic', label: 'Anthropic Messages', note: 'POST /messages — x-api-key and anthropic-version.' },
+  { id: 'decisions', label: 'Decisions', note: 'POST /decisions — validated decision output.' },
+]
+
+function surfaceFromHash(): SurfaceId {
+  if (typeof window === 'undefined') return 'chat'
+  const match = /^#surface-(\w+)$/.exec(window.location.hash)
+  const id = match?.[1]
+  return SURFACES.some((item) => item.id === id) ? id as SurfaceId : 'chat'
+}
+
 export default function Validate() {
+  const [surface, setSurface] = useState<SurfaceId>(() => surfaceFromHash())
   const [endpoint, setEndpoint] = useState('https://api.example.com/v1')
   const [apiKey, setApiKey] = useState('')
   const [model, setModel] = useState('')
@@ -224,6 +241,17 @@ export default function Validate() {
   const [exchange, setExchange] = useState<ExchangeDebug | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    const sync = () => setSurface(surfaceFromHash())
+    window.addEventListener('hashchange', sync)
+    return () => window.removeEventListener('hashchange', sync)
+  }, [])
+
+  function chooseSurface(next: SurfaceId) {
+    setSurface(next)
+    window.history.replaceState(null, '', `#surface-${next}`)
+  }
 
   async function fetchModels() {
     setFetchingModels(true)
@@ -255,7 +283,7 @@ export default function Validate() {
     setResult(null)
     setExchange(null)
     try {
-      const { ok, body, debug } = await postJson('/api/validate', { endpoint, apiKey, model, prompt })
+      const { ok, body, debug } = await postJson('/api/validate', { endpoint, apiKey, model, prompt, surface })
       setExchange(debug)
       if (!body || typeof body !== 'object') {
         throw new Error(ok ? 'The validation service returned an invalid response.' : 'Validation could not be completed.')
@@ -288,6 +316,30 @@ export default function Validate() {
 
       <Card className="p-4 sm:p-6">
         <form className="flex flex-col gap-4" onSubmit={submit}>
+          <fieldset>
+            <legend className="text-sm font-medium">Surface to test</legend>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2" role="group" aria-label="Surface to test">
+              {SURFACES.map((item) => (
+                <label
+                  key={item.id}
+                  className={`flex min-h-[44px] cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm ${surface === item.id ? 'border-accent bg-accent/5' : 'border-line'}`}
+                >
+                  <input
+                    type="radio"
+                    name="surface"
+                    value={item.id}
+                    checked={surface === item.id}
+                    onChange={() => chooseSurface(item.id)}
+                    className="mt-1"
+                  />
+                  <span>
+                    <span className="block font-medium">{item.label}</span>
+                    <span className="block text-xs text-muted">{item.note}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
           <label className="flex flex-col gap-1.5 text-sm font-medium">
             API base URL
             <Input value={endpoint} onChange={(event) => setEndpoint(event.target.value)} placeholder="https://api.example.com/v1" required autoComplete="url" />
@@ -387,7 +439,7 @@ export default function Validate() {
             </div>
           )}
           <details className="mt-4 group">
-            <summary className="flex cursor-pointer list-none items-center gap-2 text-xs text-muted select-none">
+            <summary className="flex min-h-[44px] cursor-pointer list-none items-center gap-2 text-xs text-muted select-none">
               <span>Raw validation result (JSON)</span>
             </summary>
             <RawBlock title="JSON" text={JSON.stringify(result, null, 2)} />

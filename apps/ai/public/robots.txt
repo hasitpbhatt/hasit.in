@@ -51,7 +51,6 @@ Disallow: /earn
 Disallow: /models
 Disallow: /usage
 Disallow: /developers
-Disallow: /verify-email
 Disallow: /login
 Disallow: /api/
 Disallow: /v1/

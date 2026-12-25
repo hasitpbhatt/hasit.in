@@ -44,14 +44,24 @@ type EarnState = {
     pending: number
     total_earned: number
     reward: number
+    milestones: { type: string; label: string; referrer_reward: number; referred_reward: number }[]
     rows: {
       username: string
       status: string
       reward: number | null
+      earned: number
       tenure_days: number
       tokens_used: number
       progress_pct: number
       milestone: { tenure_days: number; tokens: number }
+      milestones: {
+        type: string
+        label: string
+        referrer_reward: number
+        referred_reward: number
+        paid: boolean
+        paid_at: number | null
+      }[]
     }[]
   }
   tasks: {
@@ -73,6 +83,7 @@ type GamesStatus = {
     xp: number
     max_level: number
     next_xp: number | null
+    next_level: { level: number; xp: number; reward: number } | null
     pending: { level: number; reward: number } | null
   }
   clear: {
@@ -107,6 +118,7 @@ export default function Earn() {
   })
   const [nextResetMs, setNextResetMs] = useState(0)
   const [expandedTile, setExpandedTile] = useState<string | null>(null)
+  const [showAllTiles, setShowAllTiles] = useState(false)
 
   const load = useCallback(async () => {
     setLoadError('')
@@ -135,6 +147,12 @@ export default function Earn() {
       void load()
     }
   }, [user, load])
+
+  useEffect(() => {
+    const onReward = () => { void Promise.all([load(), refresh()]) }
+    window.addEventListener('earn-reward', onReward)
+    return () => window.removeEventListener('earn-reward', onReward)
+  }, [load, refresh])
 
   useEffect(() => {
     if (!state || !gamesStatus || !location.hash) return
@@ -261,7 +279,7 @@ export default function Earn() {
       {gamesStatus.level.pending && (
         <p className="text-xs text-gain">Level {gamesStatus.level.pending.level} bonus: +{gamesStatus.level.pending.reward.toLocaleString()} cr — claim in Arcade</p>
       )}
-      {gamesStatus.level.next_xp !== null && (
+      {gamesStatus.level.next_xp !== null && gamesStatus.level.next_level && (
         <div className="space-y-1.5 pt-2 border-t border-line">
           <div className="flex items-center justify-between text-xs">
             <span className="text-muted">Level {gamesStatus.level.level} progress</span>
@@ -271,7 +289,7 @@ export default function Earn() {
             <div className="h-full bg-accent" style={{ width: `${(gamesStatus.level.xp / gamesStatus.level.next_xp) * 100}%` }} />
           </div>
           <p className="text-2xs text-gain">
-            Next level ({gamesStatus.level.level + 1}): +{(gamesStatus.level.level + 1) * 3000} cr bonus
+            Next level ({gamesStatus.level.next_level.level}): +{gamesStatus.level.next_level.reward.toLocaleString('en-US')} cr bonus
           </p>
         </div>
       )}
@@ -308,29 +326,53 @@ export default function Earn() {
         )}
       </div>
       <p className="text-muted">
-        {state.referral.qualified} paid · {state.referral.pending} pending · +{state.referral.reward.toLocaleString()} cr each
+        {state.referral.qualified} paid · {state.referral.pending} pending · up to {state.referral.reward.toLocaleString()} cr each
       </p>
       <InviteComposer link={state.referral.link} />
       {state.referral.rows.length === 0 ? (
         <div className="space-y-2 text-xs text-muted">
-          <p>Friends qualify at <strong>7-day streak</strong> or <strong>200k Pool tokens</strong> used.</p>
-          <p className="text-accent">Share your link above → they get 50k on signup, you both earn 500k when they qualify.</p>
+          <p>You both earn milestone rewards as your friend progresses:</p>
+          <ul className="space-y-1">
+            <li>Verified signup: <strong>+50,000 cr</strong></li>
+            <li>Friend&apos;s first check-in: <strong>+25,000 cr</strong></li>
+            <li>7 days after signup: <strong>+200,000 cr</strong></li>
+            <li>200,000 Pool tokens used: <strong>+225,000 cr</strong></li>
+          </ul>
+          <p className="text-accent">Share your link above → up to 500,000 cr each across the four milestones.</p>
         </div>
       ) : (
-        <div className="flex flex-col gap-2 max-h-40 overflow-auto">
+        <div className="flex flex-col gap-2 max-h-60 overflow-auto">
           {state.referral.rows.slice(0, 3).map((row, index) => (
-            <div key={`${row.username}-${index}`} className="flex flex-wrap items-center gap-2 py-1.5 text-xs">
-              <span className="font-medium">{row.username}</span>
-              {row.status === 'paid' ? (
-                <span className="num text-gain"><span aria-hidden="true">✓</span> Paid</span>
-              ) : (
-                <>
-                  <div className="h-1.5 w-20 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuenow={row.progress_pct} aria-valuemin={0} aria-valuemax={100}>
-                    <div className="h-full bg-accent" style={{ width: `${row.progress_pct}%` }} />
-                  </div>
-                  <span className="num text-muted">{row.progress_pct}%</span>
-                </>
-              )}
+            <div key={`${row.username}-${index}`} className="flex flex-col gap-1.5 py-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">{row.username}</span>
+                {row.status === 'paid' ? (
+                  <span className="num text-gain"><span aria-hidden="true">✓</span> Paid</span>
+                ) : (
+                  <>
+                    <div className="h-1.5 w-20 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuenow={row.progress_pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${row.username} milestone progress`}>
+                      <div className="h-full bg-accent" style={{ width: `${row.progress_pct}%` }} />
+                    </div>
+                    <span className="num text-muted">{row.progress_pct}%</span>
+                  </>
+                )}
+                <span className="num ml-auto text-content">
+                  +{(row.earned ?? 0).toLocaleString()} / {(row.reward ?? state.referral.reward).toLocaleString()} cr
+                </span>
+              </div>
+              <ul className="flex flex-wrap gap-1" aria-label={`Milestones for ${row.username}`}>
+                {(row.milestones ?? []).map((milestone) => (
+                  <li
+                    key={milestone.type}
+                    className={`rounded px-1.5 py-0.5 text-2xs ${milestone.paid ? 'bg-gain/10 text-gain' : 'bg-surface-2 text-muted'}`}
+                    title={milestone.label}
+                  >
+                    <span aria-hidden="true">{milestone.paid ? '✓' : '○'}</span>{' '}
+                    <span className="sr-only">{milestone.paid ? 'Paid: ' : 'Pending: '}</span>
+                    {milestone.label} +{milestone.referrer_reward.toLocaleString()}
+                  </li>
+                ))}
+              </ul>
             </div>
           ))}
           {state.referral.rows.length > 3 && (
@@ -424,6 +466,9 @@ export default function Earn() {
     : state.tasks.length > 0 ? 'done'
     : 'locked'
 
+  // Secondary social widgets require a verified account to participate.
+  const secondaryStatus: 'ready' | 'locked' = state?.verified ? 'ready' : 'locked'
+
   const showOnboarding = state && state.verified && state.checkin.streak === 0 && !state.checkin.checked_in_today
 
   return (
@@ -469,13 +514,22 @@ export default function Earn() {
         <Card className="border-warn/40 p-4">
           <div className="flex flex-wrap items-start gap-3">
             <div className="flex-1 min-w-0">
-              <p className="text-sm text-warn font-medium">Verify {user.email} to unlock earning</p>
+              <p className="text-sm text-warn font-medium">Email verification required for {user.email}</p>
+              <p className="mt-1 text-xs text-muted">
+                Hasit AI signs in through Google, which normally verifies your email automatically.
+                If you just verified your Google account, refresh your status or sign in again.
+              </p>
               <ul className="mt-2 space-y-1 text-xs text-muted">
                 <li>✅ Daily check-in: +50,000 cr/day (streak bonuses at day 7/30)</li>
                 <li>✅ Arcade games: up to 61,000 cr/day for skill</li>
-                <li>✅ Referrals: +500,000 cr per qualified friend</li>
+                <li>✅ Referrals: up to +500,000 cr per friend across milestones</li>
                 <li>✅ Tasks: one-time rewards (e.g., GitHub star)</li>
               </ul>
+              <p className="mt-2 text-xs">
+                <Link to={loginHref('/earn')} className="text-accent hover:underline">
+                  Sign in again with Google →
+                </Link>
+              </p>
             </div>
             <Button
               variant="secondary"
@@ -501,6 +555,7 @@ export default function Earn() {
           earnedToday={gamesStatus.earned_today}
           progress={progress}
           nextResetMs={nextResetMs}
+          checkingIn={busyAction === 'checkin'}
           onCheckIn={handleCheckIn}
           onOpenArcade={handleOpenArcade}
           streakFreezes={state.streak_freezes ?? 0}
@@ -552,10 +607,10 @@ export default function Earn() {
           id="arcade-section"
           title="Arcade"
           subtitle={arcadeStats.typingPlaysUsed === 0 && arcadeStats.memoryPlaysUsed === 0
-            ? 'First game bonus: +2,500 cr just for trying'
+            ? 'New here? First play earns from +2,500 cr'
             : `lvl ${gamesStatus?.level.level ?? 1} · ${arcadeStats.typingPlaysUsed} typing, ${arcadeStats.memoryPlaysUsed} memory today`}
           status={arcadeStatus}
-          reward="+50k–61k/day"
+          reward="up to 61k/day"
           actionLabel="Play"
           icon="🎮"
           onAction={handleOpenArcade}
@@ -571,7 +626,7 @@ export default function Earn() {
           title="Invite Friends"
           subtitle={`${state?.referral.qualified ?? 0} paid · ${state?.referral.pending ?? 0} pending`}
           status={referralStatus}
-          reward={`+${state?.referral.reward.toLocaleString() ?? '500,000'} cr each`}
+          reward={`up to ${state?.referral.reward.toLocaleString() ?? '500,000'} cr each`}
           actionLabel="View"
           icon="👥"
           onAction={() => {
@@ -603,12 +658,13 @@ export default function Earn() {
           {tasksTileContent}
         </EarnTile>
 
+        {showAllTiles && (<>
         {/* Weekly Quests Tile */}
         <EarnTile
           id="weekly-quests-section"
           title="Weekly Quests"
           subtitle="New every Monday"
-          status="ready"
+          status={secondaryStatus}
           reward="Up to 350k cr/week"
           actionLabel="View"
           icon="📋"
@@ -627,7 +683,7 @@ export default function Earn() {
           id="leaderboards-section"
           title="Leaderboards"
           subtitle="Weekly & all-time"
-          status="ready"
+          status={secondaryStatus}
           reward="Bragging rights"
           actionLabel="View"
           icon="🏆"
@@ -646,8 +702,8 @@ export default function Earn() {
           id="badges-section"
           title="Badges"
           subtitle="12 to collect"
-          status="ready"
-          reward="Up to 300k cr"
+          status={secondaryStatus}
+          reward="Up to 1.5M cr"
           actionLabel="View"
           icon="🏅"
           onAction={() => {
@@ -665,7 +721,7 @@ export default function Earn() {
           id="friends-streaks-section"
           title="Friends' Streaks"
           subtitle="Social leaderboard"
-          status="ready"
+          status={secondaryStatus}
           reward="Referral boost"
           actionLabel="View"
           icon="👥"
@@ -684,7 +740,7 @@ export default function Earn() {
           id="seasonal-events-section"
           title="Seasonal Events"
           subtitle="Limited-time rewards"
-          status="ready"
+          status={secondaryStatus}
           reward="Exclusive cosmetics"
           actionLabel="View"
           icon="🎉"
@@ -697,7 +753,16 @@ export default function Earn() {
         >
           <SeasonalEvents />
         </EarnTile>
+        </>)}
       </div>
+
+      {!showAllTiles && (
+        <div className="text-center">
+          <Button type="button" variant="ghost" className="w-full sm:w-auto" onClick={() => setShowAllTiles(true)}>
+            Show more ways to earn
+          </Button>
+        </div>
+      )}
 
               {/* Ad slot - Mid page (auto-ads mode) */}
               <div className="py-4" aria-label="Advertisement">
@@ -762,7 +827,7 @@ export default function Earn() {
             <p><strong>Check-in:</strong> +50,000 base · day 7 +500,000 · day 30 +2,000,000</p>
             <p><strong>Arcade:</strong> Typing 3×/day (80/50/0 WPM tiers) · Memory 2×/day (≤8/≤12/any moves)</p>
             <p><strong>Clear bonus:</strong> +7,000 cr for finishing both games · once daily</p>
-            <p><strong>Referrals:</strong> +500,000 cr when friend hits 7 days or 200K pool tokens</p>
+            <p><strong>Referrals:</strong> up to 500,000 cr each across milestones — verified signup +50,000 · first check-in +25,000 · 7 days +200,000 · 200k pool tokens +225,000</p>
             <p><strong>Tasks:</strong> One-time rewards for specific actions (e.g., GitHub star)</p>
             <p><strong>All earning requires verified email.</strong></p>
             <p><strong>Compare providers:</strong> <Link to="/providers" className="text-accent hover:underline">Free LLM Providers & Gateways</Link> — 20+ APIs & local runners compared</p>

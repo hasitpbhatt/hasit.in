@@ -254,7 +254,6 @@ hardcoded in templates.
 | `GOOGLE_CLIENT_SECRET` | Google OAuth |
 | `FREELLM_API_KEY` / `FREELLM_MODEL` | Default Hasit AI upstream (legacy variable names) |
 | `ENCRYPTION_KEY` | Hasit AI admin pool-key encryption |
-| `RESEND_API_KEY` | Hasit AI email verification |
 | `ADMIN_PASSWORD` | Bootstraps the first faucet admin login only |
 
 ```bash

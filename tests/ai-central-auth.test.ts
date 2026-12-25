@@ -10,6 +10,7 @@ function fakeD1(users: Row[] = [], identities: Row[] = []) {
   const identityRows = new Map<string, Row>(
     identities.map((row) => [`${row.provider}:${row.subject}`, { ...row }]),
   );
+  const ledgerRows = new Map<string, Row>();
 
   const db = {
     prepare(sql: string) {
@@ -53,12 +54,20 @@ function fakeD1(users: Row[] = [], identities: Row[] = []) {
             const row = {
               id: args[0], email: args[1], username: args[2], display_name: args[3],
               avatar_url: args[4], password_hash: args[5], referral_code: args[6],
-              role: args[7], tier: args[8], email_verified: args[9], created_at: args[10],
-              updated_at: args[11], balance_credits: 0, referred_by: null,
+              role: args[7], tier: args[8], email_verified: args[9], balance_credits: args[10],
+              referred_by: args[11], created_at: args[12], updated_at: args[13],
             };
             if (![...userRows.values()].some((u) => String(u.email).toLowerCase() === String(row.email).toLowerCase())) {
               userRows.set(String(row.id), row);
             }
+            return { success: true };
+          }
+          if (/INSERT OR IGNORE INTO freellm_credit_ledger/.test(sql)) {
+            const row = {
+              id: args[0], user_id: args[1], delta: args[2], reason: 'signup_bonus',
+              meta: args[3], created_at: args[4],
+            };
+            if (!ledgerRows.has(String(row.id))) ledgerRows.set(String(row.id), row);
             return { success: true };
           }
           if (/INSERT OR IGNORE INTO freellm_auth_identities/.test(sql)) {
@@ -75,7 +84,7 @@ function fakeD1(users: Row[] = [], identities: Row[] = []) {
       };
     },
   } as unknown as D1Database;
-  return { db: db as D1Database, userRows, identityRows };
+  return { db: db as D1Database, userRows, identityRows, ledgerRows };
 }
 
 const jwt = {
@@ -142,7 +151,7 @@ test('central auth refreshes email verification for an existing Google identity'
 });
 
 test('central auth provisions a new FreeLLM user with the admin role when configured', async () => {
-  const { db, userRows, identityRows } = fakeD1();
+  const { db, userRows, identityRows, ledgerRows } = fakeD1();
   const adminJwt = { ...jwt, email: 'Admin@Example.com' };
 
   const resolved = await resolveFreellmUser(db, adminJwt, 'admin@example.com');
@@ -150,9 +159,24 @@ test('central auth provisions a new FreeLLM user with the admin role when config
   assert.equal(String(resolved.email).toLowerCase(), 'admin@example.com');
   assert.equal(resolved.role, 'admin');
   assert.equal(resolved.email_verified, 1);
+  assert.equal(resolved.balance_credits, 10_000);
+  assert.equal(ledgerRows.size, 1);
+  assert.equal(ledgerRows.values().next().value?.reason, 'signup_bonus');
+  assert.equal(ledgerRows.values().next().value?.delta, 10_000);
   assert.match(resolved.username, /^admin[a-z0-9]{8}$/);
   assert.equal(userRows.size, 1);
   assert.equal(identityRows.get(`google:${jwt.sub}`)?.user_id, resolved.id);
+});
+
+test('central auth grants starter credits once and does not duplicate the ledger on return visits', async () => {
+  const { db, ledgerRows } = fakeD1();
+
+  const first = await resolveFreellmUser(db, jwt, 'admin@example.com');
+  const second = await resolveFreellmUser(db, jwt, 'admin@example.com');
+
+  assert.equal(first.balance_credits, 10_000);
+  assert.equal(second.balance_credits, 10_000);
+  assert.equal(ledgerRows.size, 1);
 });
 
 test('central auth upgrades an existing account when its email is configured as admin', async () => {

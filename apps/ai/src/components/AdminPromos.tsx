@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError } from '../lib/api'
 import { appPath } from '../lib/app-path'
-import { Button, Card } from '../components/ui'
+import { Button, Card, useConfirm } from '../components/ui'
 import type { ModelAlias } from '../lib/types'
 
 type Promo = {
@@ -35,6 +35,8 @@ export default function AdminPromos() {
   const [models, setModels] = useState<ModelAlias[]>([])
   const [error, setError] = useState('')
   const [expanded, setExpanded] = useState<string | null>(null)
+  const [actionMessage, setActionMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
+  const { confirm, ConfirmModal } = useConfirm()
 
   const load = useCallback(async () => {
     try {
@@ -59,6 +61,47 @@ export default function AdminPromos() {
     void load()
   }, [load])
 
+  async function togglePromo(promo: Promo) {
+    setActionMessage(null)
+    try {
+      await api.patch(`/admin/promos/${promo.id}`, { active: promo.active === 0 })
+      await load()
+      setActionMessage({ kind: 'ok', text: `Promo code ${promo.code} ${promo.active === 0 ? 'activated' : 'deactivated'}.` })
+    } catch (err) {
+      setActionMessage({ kind: 'err', text: `Toggle failed: ${err instanceof ApiError ? err.message : String(err)}` })
+    }
+  }
+
+  function confirmToggle(promo: Promo) {
+    confirm({
+      title: promo.active === 0 ? 'Activate promo code' : 'Deactivate promo code',
+      message: `${promo.active === 0 ? 'Activate' : 'Deactivate'} promo code ${promo.code}? ${promo.redemption_count} redemptions so far.`,
+      variant: promo.active === 0 ? 'primary' : 'danger',
+      confirmText: promo.active === 0 ? 'Activate' : 'Deactivate',
+      onConfirm: () => { void togglePromo(promo) },
+    })
+  }
+
+  async function deletePromo(promo: Promo) {
+    setActionMessage(null)
+    try {
+      await api.del(`/admin/promos/${promo.id}`)
+      await load()
+      setActionMessage({ kind: 'ok', text: `Promo code ${promo.code} deleted.` })
+    } catch (err) {
+      setActionMessage({ kind: 'err', text: `Delete failed: ${err instanceof ApiError ? err.message : String(err)}` })
+    }
+  }
+
+  function confirmDelete(promo: Promo) {
+    confirm({
+      title: 'Delete promo code',
+      message: `Delete promo code ${promo.code}? ${promo.redemption_count} redemptions on record will lose their code link. This cannot be undone.`,
+      confirmText: 'Delete',
+      onConfirm: () => { void deletePromo(promo) },
+    })
+  }
+
   if (error) {
     return (
       <div className="mx-auto max-w-md py-12 text-center">
@@ -81,6 +124,15 @@ export default function AdminPromos() {
         </p>
       </div>
 
+      {actionMessage && (
+        <p
+          role={actionMessage.kind === 'err' ? 'alert' : 'status'}
+          className={`text-sm ${actionMessage.kind === 'err' ? 'text-loss' : 'text-gain'}`}
+        >
+          {actionMessage.text}
+        </p>
+      )}
+
       <NewPromoForm models={models} onCreated={load} />
 
       {promos.length === 0 && (
@@ -95,7 +147,7 @@ export default function AdminPromos() {
             <code className="num rounded bg-surface-2 px-2 py-1 text-sm font-semibold">{promo.code}</code>
             <button
               onClick={() => { void navigator.clipboard.writeText(promo.code).catch(() => {}) }}
-              className="text-xs text-muted hover:text-content"
+              className="inline-flex min-h-[44px] items-center text-xs text-muted hover:text-content"
               aria-label={`Copy promo code ${promo.code}`}
               title="Copy code"
             >
@@ -130,30 +182,14 @@ export default function AdminPromos() {
               </Button>
               <Button
                 variant="ghost"
-                onClick={async () => {
-                  if (!confirm(`${promo.active === 0 ? 'Activate' : 'Deactivate'} promo code ${promo.code}? ${promo.redemption_count} redemptions so far.`)) return
-                  try {
-                    await api.patch(`/admin/promos/${promo.id}`, { active: promo.active === 0 })
-                    load()
-                  } catch (err) {
-                    alert(`Toggle failed: ${err instanceof ApiError ? err.message : String(err)}`)
-                  }
-                }}
+                onClick={() => confirmToggle(promo)}
               >
                 {promo.active === 0 ? 'Activate' : 'Deactivate'}
               </Button>
               <Button
                 variant="ghost"
                 className="text-loss"
-                onClick={async () => {
-                  if (!confirm(`Delete promo code ${promo.code}? ${promo.redemption_count} redemptions on record will lose their code link. This cannot be undone.`)) return
-                  try {
-                    await api.del(`/admin/promos/${promo.id}`)
-                    load()
-                  } catch (err) {
-                    alert(`Delete failed: ${err instanceof ApiError ? err.message : String(err)}`)
-                  }
-                }}
+                onClick={() => confirmDelete(promo)}
               >
                 Delete
               </Button>
@@ -163,6 +199,7 @@ export default function AdminPromos() {
           {expanded === promo.id && <RedemptionList promoId={promo.id} />}
         </Card>
       ))}
+      {ConfirmModal}
     </div>
   )
 }

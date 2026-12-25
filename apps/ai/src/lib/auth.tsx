@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { AuthContext } from './authContext'
-import { refreshAccessToken } from './session-refresh'
+import {
+  isSessionExpired,
+  persistAccessToken,
+  readAccessToken,
+  refreshAccessToken,
+  SESSION_EXPIRED_EVENT,
+} from './session-refresh'
 import type { User } from './types'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUserState] = useState<User | null>(null)
   const [loading, setLoadingState] = useState(true)
-  const [accessToken, setAccessTokenState] = useState<string | null>(() => {
-    // Load token from localStorage on initial render
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('freellm_access_token')
-    }
-    return null
-  })
+  const [sessionExpired, setSessionExpired] = useState(false)
+  const [accessToken, setAccessTokenState] = useState<string | null>(() => readAccessToken())
 
   const makeAuthenticatedFetch = useCallback(
     (accessToken: string) => async (path: string, init?: RequestInit): Promise<unknown> => {
@@ -65,11 +66,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Access tokens last 15 minutes; try the central refresh cookie before
     // treating the user as signed out.
     const refreshed = await refreshAccessToken()
+    if (isSessionExpired(first, refreshed)) {
+      setSessionExpired(true)
+      setUserState(null)
+      persistAccessToken(null)
+      setAccessTokenState(null)
+      return
+    }
     if (!refreshed) return
+    setSessionExpired(false)
+    persistAccessToken(refreshed)
     setAccessTokenState(refreshed)
-    if (typeof window !== 'undefined') localStorage.setItem('freellm_access_token', refreshed)
     await loadUser(refreshed)
   }, [accessToken, loadUser])
+
+  useEffect(() => {
+    const onTokenRefreshed = (event: Event) => {
+      const detail = (event as CustomEvent<{ accessToken?: string | null }>).detail
+      setAccessTokenState(detail?.accessToken ?? null)
+    }
+    const onSessionExpired = () => {
+      setSessionExpired(true)
+      setUserState(null)
+      setLoadingState(false)
+      persistAccessToken(null)
+      setAccessTokenState(null)
+    }
+    window.addEventListener('hasit:token-refreshed', onTokenRefreshed)
+    window.addEventListener(SESSION_EXPIRED_EVENT, onSessionExpired)
+    return () => {
+      window.removeEventListener('hasit:token-refreshed', onTokenRefreshed)
+      window.removeEventListener(SESSION_EXPIRED_EVENT, onSessionExpired)
+    }
+  }, [])
 
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- session hydration on mount, synchronizing with an external system
@@ -84,23 +113,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // Ignore logout errors
       }
     }
+    setSessionExpired(false)
     setAccessTokenState(null)
     setUserState(null)
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('freellm_access_token')
-    }
+    persistAccessToken(null)
   }, [accessToken, makeAuthenticatedFetch])
 
   const setToken = useCallback(async (token: string) => {
+    setSessionExpired(false)
+    persistAccessToken(token)
     setAccessTokenState(token)
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('freellm_access_token', token)
-    }
     await loadUser(token)
   }, [loadUser])
 
   return (
-    <AuthContext.Provider value={{ user, accessToken, loading, logout, refresh, setToken }}>
+    <AuthContext.Provider value={{ user, accessToken, loading, sessionExpired, logout, refresh, setToken }}>
       {children}
     </AuthContext.Provider>
   )

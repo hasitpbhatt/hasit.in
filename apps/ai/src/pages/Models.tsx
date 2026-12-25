@@ -22,6 +22,19 @@ export default function Models() {
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState<'status' | 'label' | 'context'>('status')
+  const [copyStatus, setCopyStatus] = useState<{ slug: string; ok: boolean } | null>(null)
+
+  async function copySlug(slug: string) {
+    try {
+      await navigator.clipboard.writeText(slug)
+      setCopyStatus({ slug, ok: true })
+      setTimeout(() => {
+        setCopyStatus((current) => (current && current.slug === slug && current.ok ? null : current))
+      }, 1500)
+    } catch {
+      setCopyStatus({ slug, ok: false })
+    }
+  }
 
   const load = () => {
     setError('')
@@ -111,6 +124,14 @@ export default function Models() {
         </select>
       </div>
 
+      {copyStatus && (
+        <p role="status" className={`text-xs ${copyStatus.ok ? 'text-gain' : 'text-loss'}`}>
+          {copyStatus.ok
+            ? `Copied ${copyStatus.slug}`
+            : `Copy failed for ${copyStatus.slug} — select the slug manually.`}
+        </p>
+      )}
+
       {models.length > 0 && visibleModels.length === 0 && (
         <div className="rounded-xl border border-line bg-surface p-8 text-center text-sm text-muted">
           No models match “{search.trim()}”.
@@ -182,17 +203,14 @@ export default function Models() {
                   Chat now
                 </Link>
                 <button
+                  type="button"
                   className="btn-secondary btn-sm"
                   aria-label={`Copy slug ${model.slug}`}
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(model.slug)
-                    } catch {
-                      // long-press fallback: slug is selectable text above
-                    }
-                  }}
+                  onClick={() => void copySlug(model.slug)}
                 >
-                  Copy slug
+                  {copyStatus?.slug === model.slug
+                    ? copyStatus.ok ? 'Copied!' : 'Copy failed'
+                    : 'Copy slug'}
                 </button>
               </div>
             )}

@@ -133,6 +133,7 @@ export default function MemoryGame() {
         kind: 'ok',
         text: `Board cleared in ${finalMoves} moves — +${data.reward.toLocaleString('en-US')} cr. Balance ${data.balance.toLocaleString('en-US')} cr.`,
       })
+      window.dispatchEvent(new CustomEvent('earn-reward', { detail: { kind: 'game' } }))
       await refresh()
     } catch (err) {
       setPhase({ name: 'done', kind: 'err', text: err instanceof ApiError ? err.message : 'Claim failed.' })

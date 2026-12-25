@@ -14,7 +14,11 @@ import { Hono } from 'hono'
 import { centralAuthMiddleware, getCentralUser } from '../lib/middleware'
 import { newId } from '../lib/crypto'
 import { appPath } from '../lib/app-path'
+import { parseUsageSurface } from '../lib/usage-attribution'
+import { ensureLeaderboardFresh, refreshLeaderboards, weekBounds } from '../lib/leaderboards'
 import type { Bindings, Variables } from '../lib/types'
+
+export { weekBounds }
 
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
 
@@ -30,19 +34,30 @@ export const REFERRAL_REWARD = 500_000
 export const REFERRAL_TENURE_DAYS = 7
 export const REFERRAL_TOKENS = 200_000
 
-// Double-sided referral milestone rewards (sum = REFERRAL_REWARD each side)
+// Double-sided referral milestone rewards (sum = REFERRAL_REWARD each side).
+// Milestones are cumulative: each pays when its own condition is met, and the
+// referral is fully paid only after all four.
 export const REFERRAL_MILESTONES = [
-  { type: 'signup', label: 'Friend signs up & verifies', referrer: 50_000, referred: 50_000 },
-  { type: 'day1_checkin', label: 'Friend checks in on day 1', referrer: 25_000, referred: 25_000 },
-  { type: 'tenure_7', label: 'Friend hits 7-day streak', referrer: 200_000, referred: 200_000 },
+  { type: 'signup', label: 'Friend verifies their account', referrer: 50_000, referred: 50_000 },
+  { type: 'day1_checkin', label: "Friend's first check-in", referrer: 25_000, referred: 25_000 },
+  { type: 'tenure_7', label: '7 days after signup', referrer: 200_000, referred: 200_000 },
   { type: 'tokens_200k', label: 'Friend uses 200k Pool tokens', referrer: 225_000, referred: 225_000 },
 ] as const
+
+export function referralMilestoneSummary() {
+  return REFERRAL_MILESTONES.map((milestone) => ({
+    type: milestone.type,
+    label: milestone.label,
+    referrer_reward: milestone.referrer,
+    referred_reward: milestone.referred,
+  }))
+}
 
 const utcDate = (timestamp: number): string => new Date(timestamp).toISOString().slice(0, 10)
 
 const VERIFIED_REQUIRED = {
   error: 'verification_required',
-  message: 'Verify your email to earn credits. Check your inbox for the link.',
+  message: 'Your Google account email must be verified to earn credits. Sign in again with a verified Google account.',
 }
 
 /** 403s unless the user's email is verified. */
@@ -59,19 +74,6 @@ function requireVerified(user: { email_verified: number }): Response | null {
 // =====================================================================
 // Weekly Quests helpers (defined before app routes so they can be imported)
 // =====================================================================
-
-// Calculate week boundaries (Monday 00:00 UTC)
-export function weekBounds(timestamp: number): { weekStart: number; weekEnd: number; weekKey: string } {
-  const d = new Date(timestamp)
-  const day = d.getUTCDay() // 0 = Sunday, 1 = Monday
-  const diff = day === 0 ? -6 : 1 - day // days to last Monday
-  const weekStart = new Date(d.getTime() + diff * 86_400_000)
-  weekStart.setUTCHours(0, 0, 0, 0)
-  const weekEnd = new Date(weekStart.getTime() + 7 * 86_400_000)
-  const year = weekStart.getUTCFullYear()
-  const weekNum = Math.ceil((weekStart.getTime() - new Date(year, 0, 1).getTime()) / 604_800_000)
-  return { weekStart: weekStart.getTime(), weekEnd: weekEnd.getTime(), weekKey: `${year}:${weekNum}` }
-}
 
 // Quest definitions — mirrored in UI
 export const WEEKLY_QUEST_DEFINITIONS = [
@@ -142,23 +144,21 @@ export async function updateWeeklyQuestProgress(
 }
 
 /**
- * Pays REFERRAL_REWARD to `referrerId` for each of their waiting referrals
- * whose referred user has hit the milestone (7-day tenure OR 200K tokens).
- * Returns the number paid.
- * 
- * Now supports double-sided milestone payouts:
- * - signup: 50k each (on verified signup)
- * - day1_checkin: 25k each (on first check-in)
- * - tenure_7: 200k each (on 7-day streak)
- * - tokens_200k: 225k each (on 200k Pool tokens)
- * Total per side: 500k
+ * Pays each unpaid half of every milestone for `referrerId`'s referrals whose
+ * condition is met. Milestones are cumulative and double-sided:
+ * - signup: 50k each (verified signup)
+ * - day1_checkin: 25k each (first check-in)
+ * - tenure_7: 200k each (7 days after signup)
+ * - tokens_200k: 225k each (200k Pool tokens)
+ * Total per side: 500k. All milestones require a verified referred account.
+ * Returns the number of milestones paid.
  */
 export async function qualifyReferrals(db: D1Database, referrerId: string): Promise<number> {
   const waiting = await db
     .prepare(
       `SELECT r.id, r.referred_id, u.created_at, u.email_verified
        FROM freellm_referrals r JOIN freellm_users u ON u.id = r.referred_id
-       WHERE r.referrer_id = ? AND r.status = 'waiting'`,
+       WHERE r.referrer_id = ? AND r.status IN ('waiting', 'qualified')`,
     )
     .bind(referrerId)
     .all<{ id: string; referred_id: string; created_at: number; email_verified: number }>()
@@ -184,9 +184,13 @@ async function checkAndPayReferralMilestones(
   referredCreatedAt: number,
   referredVerified: boolean
 ): Promise<number> {
+  // Earning requires a verified email. Without this gate an unverified invited
+  // account could still unlock tenure/token milestones for the referrer.
+  if (!referredVerified) return 0
+
   const timestamp = now()
   const tenureDays = (timestamp - referredCreatedAt) / 86_400_000
-  
+
   const usage = await db
     .prepare(
       "SELECT COALESCE(SUM(total_tokens), 0) AS tokens FROM freellm_usage_events WHERE user_id = ? AND total_tokens IS NOT NULL AND status = 'completed' AND key_mode = 'pool'",
@@ -195,9 +199,9 @@ async function checkAndPayReferralMilestones(
     .first<{ tokens: number }>()
   const tokensUsed = usage?.tokens ?? 0
 
-  // Check if referred user has checked in today (for day1_checkin milestone)
-  const hasDay1Checkin = await db
-    .prepare('SELECT 1 FROM freellm_checkins WHERE user_id = ? AND checkin_date = date(created_at / 1000, "unixepoch")')
+  // The referred user's first check-in (their day 1).
+  const hasFirstCheckin = await db
+    .prepare('SELECT 1 FROM freellm_checkins WHERE user_id = ? LIMIT 1')
     .bind(referredId)
     .first()
 
@@ -220,7 +224,7 @@ async function checkAndPayReferralMilestones(
         qualifies = referredVerified
         break
       case 'day1_checkin':
-        qualifies = !!hasDay1Checkin
+        qualifies = !!hasFirstCheckin
         break
       case 'tenure_7':
         qualifies = tenureDays >= REFERRAL_TENURE_DAYS
@@ -313,7 +317,7 @@ async function checkAndPayReferralMilestones(
  */
 export async function qualifyForReferredUser(db: D1Database, referredUserId: string): Promise<number> {
   const row = await db
-    .prepare("SELECT referrer_id FROM freellm_referrals WHERE referred_id = ? AND status = 'waiting'")
+    .prepare("SELECT referrer_id FROM freellm_referrals WHERE referred_id = ? AND status IN ('waiting', 'qualified')")
     .bind(referredUserId)
     .first<{ referrer_id: string }>()
   if (!row) return 0
@@ -489,14 +493,36 @@ async function checkinState(db: D1Database, userId: string) {
 // Earn aggregate (drives the whole /earn page in one request)
 // =====================================================================
 
+async function syncWeeklyQuestProgress(db: D1Database, userId: string): Promise<void> {
+  const timestamp = now()
+  const { weekStart, weekEnd, weekKey } = weekBounds(timestamp)
+  await ensureWeeklyQuests(db, weekStart, weekEnd, weekKey)
+
+  const [tokens, referrals] = await Promise.all([
+    db.prepare(
+      `SELECT COALESCE(SUM(total_tokens), 0) AS tokens FROM freellm_usage_events
+       WHERE user_id = ? AND status = 'completed' AND created_at >= ?`,
+    ).bind(userId, weekStart).first<{ tokens: number }>(),
+    db.prepare(
+      `SELECT COUNT(*) AS n FROM freellm_referrals r
+       JOIN freellm_users u ON u.id = r.referred_id
+       WHERE r.referrer_id = ? AND r.created_at >= ? AND u.email_verified = 1`,
+    ).bind(userId, weekStart).first<{ n: number }>(),
+  ])
+
+  await updateWeeklyQuestProgress(db, userId, 'pool_tokens_used', tokens?.tokens ?? 0)
+  await updateWeeklyQuestProgress(db, userId, 'referral_signups', referrals?.n ?? 0)
+}
+
 app.get('/api/earn', centralAuthMiddleware, async (c) => {
   const user = getCentralUser(c)
 
   // Lazy qualification sweep: pay any referrers whose referred user matured.
   await qualifyReferrals(c.env.DB, user.id)
+  await syncWeeklyQuestProgress(c.env.DB, user.id)
 
   // Get streak freezes
-  const [checkin, referralRows, tasks, freezes] = await Promise.all([
+  const [checkin, referralRows, tasks, freezes, milestoneRows] = await Promise.all([
     checkinState(c.env.DB, user.id),
     c.env.DB.prepare(
       `SELECT r.id, r.referred_id, r.status, r.reward, u.username, u.created_at
@@ -521,6 +547,20 @@ app.get('/api/earn', centralAuthMiddleware, async (c) => {
       url: string | null
     }>(),
     c.env.DB.prepare('SELECT COUNT(*) AS n FROM freellm_streak_freezes WHERE user_id = ? AND used_at IS NULL').bind(user.id).first<{ n: number }>(),
+    c.env.DB.prepare(
+      `SELECT m.referral_id, m.milestone_type, m.referrer_reward, m.referred_reward, m.paid_at
+       FROM freellm_referral_milestones m
+       JOIN freellm_referrals r ON r.id = m.referral_id
+       WHERE r.referrer_id = ?`,
+    )
+      .bind(user.id)
+      .all<{
+        referral_id: string
+        milestone_type: string
+        referrer_reward: number
+        referred_reward: number
+        paid_at: number | null
+      }>(),
   ])
 
   // Check if a freeze was used today
@@ -532,6 +572,19 @@ app.get('/api/earn', centralAuthMiddleware, async (c) => {
     .all<{ task_id: string }>()
   const completionsSet = new Set(completions.results.map((r) => r.task_id))
 
+  const milestoneByReferral = new Map<string, {
+    referrer_reward: number
+    referred_reward: number
+    paid_at: number | null
+  }>()
+  for (const milestone of milestoneRows.results) {
+    milestoneByReferral.set(`${milestone.referral_id}:${milestone.milestone_type}`, milestone)
+  }
+  const totalEarned = milestoneRows.results.reduce(
+    (sum, milestone) => sum + (milestone.paid_at !== null ? milestone.referrer_reward : 0),
+    0,
+  )
+
   const origin = new URL(c.req.url).origin
   const rows = await Promise.all(
     referralRows.results.map(async (row) => {
@@ -542,18 +595,32 @@ app.get('/api/earn', centralAuthMiddleware, async (c) => {
         .first<{ tokens: number }>()
       const tenureDays = Math.floor((now() - row.created_at) / 86_400_000)
       const tokensUsed = usage?.tokens ?? 0
-      const progressPct = Math.min(
-        100,
-        Math.max((tenureDays / REFERRAL_TENURE_DAYS) * 100, (tokensUsed / REFERRAL_TOKENS) * 100),
+      const milestones = REFERRAL_MILESTONES.map((definition) => {
+        const paidRow = milestoneByReferral.get(`${row.id}:${definition.type}`)
+        const paid = paidRow?.paid_at != null
+        return {
+          type: definition.type,
+          label: definition.label,
+          referrer_reward: definition.referrer,
+          referred_reward: definition.referred,
+          paid,
+          paid_at: paid ? paidRow!.paid_at : null,
+        }
+      })
+      const earned = milestones.reduce(
+        (sum, milestone) => sum + (milestone.paid ? milestone.referrer_reward : 0),
+        0,
       )
       return {
         username: row.username,
         status: row.status,
         reward: row.reward,
+        earned,
         tenure_days: tenureDays,
         tokens_used: tokensUsed,
-        progress_pct: Math.round(progressPct),
+        progress_pct: Math.min(100, Math.round((earned / REFERRAL_REWARD) * 100)),
         milestone: { tenure_days: REFERRAL_TENURE_DAYS, tokens: REFERRAL_TOKENS },
+        milestones,
       }
     }),
   )
@@ -570,8 +637,9 @@ app.get('/api/earn', centralAuthMiddleware, async (c) => {
       link: `${origin}${appPath(`/r/${user.referral_code}`, c.env.APP_BASE_PATH)}`,
       qualified,
       pending: rows.length - qualified,
-      total_earned: qualified * REFERRAL_REWARD,
+      total_earned: totalEarned,
       reward: REFERRAL_REWARD,
+      milestones: referralMilestoneSummary(),
       rows,
     },
     tasks: tasks.results.map((t) => ({ ...t, completed: completionsSet.has(t.id) })),
@@ -586,11 +654,34 @@ app.get('/api/referrals', centralAuthMiddleware, async (c) => {
   const user = getCentralUser(c)
   await qualifyReferrals(c.env.DB, user.id)
   const origin = new URL(c.req.url).origin
+  const [counts, earned] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END) AS qualified,
+              COUNT(*) AS total
+       FROM freellm_referrals WHERE referrer_id = ?`,
+    )
+      .bind(user.id)
+      .first<{ qualified: number | null; total: number }>(),
+    c.env.DB.prepare(
+      `SELECT COALESCE(SUM(m.referrer_reward), 0) AS total
+       FROM freellm_referral_milestones m
+       JOIN freellm_referrals r ON r.id = m.referral_id
+       WHERE r.referrer_id = ? AND m.paid_at IS NOT NULL`,
+    )
+      .bind(user.id)
+      .first<{ total: number }>(),
+  ])
+  const qualified = counts?.qualified ?? 0
+  const total = counts?.total ?? 0
   return c.json({
     code: user.referral_code,
     link: `${origin}${appPath(`/r/${user.referral_code}`, c.env.APP_BASE_PATH)}`,
     reward: REFERRAL_REWARD,
     milestone: { tenure_days: REFERRAL_TENURE_DAYS, tokens: REFERRAL_TOKENS },
+    milestones: referralMilestoneSummary(),
+    qualified,
+    pending: total - qualified,
+    total_earned: earned?.total ?? 0,
   })
 })
 
@@ -877,61 +968,198 @@ app.post('/api/weekly-quests/:id/claim', centralAuthMiddleware, async (c) => {
 // =====================================================================
 // Usage dashboard
 // =====================================================================
+type UsageFilters = { token_id: string | null; surface: string | null }
+
+type UsageAggregateRow = {
+  model: string
+  messages: number
+  credits: number
+  tokens: number | null
+  input_tokens: number | null
+  output_tokens: number | null
+  flat_rate_messages: number
+}
+
+type UsageKeyRow = {
+  token_id: string | null
+  key_label: string | null
+  token_prefix: string | null
+  messages: number
+  credits: number
+  tokens: number | null
+  input_tokens: number | null
+  output_tokens: number | null
+  flat_rate_messages: number
+}
+
+type UsageSurfaceRow = {
+  surface: string
+  messages: number
+  credits: number
+  tokens: number | null
+  input_tokens: number | null
+  output_tokens: number | null
+  flat_rate_messages: number
+}
+
+type UsageEventRow = {
+  request_id: string
+  model: string
+  provider: string
+  source: string
+  status: string
+  input_tokens: number | null
+  output_tokens: number | null
+  total_tokens: number | null
+  credits_charged: number
+  latency_ms: number | null
+  created_at: number
+  key_mode: string
+  token_id: string | null
+  key_label: string | null
+  token_prefix: string | null
+  surface: string
+}
+
+function parseUsageFilters(
+  c: { req: { query(name: string): string | undefined } },
+): { ok: true; sql: string; binds: string[]; filters: UsageFilters } | { ok: false; surface: string } {
+  const tokenQuery = c.req.query('token_id') || null
+  const surfaceQuery = c.req.query('surface') || null
+  if (surfaceQuery && !parseUsageSurface(surfaceQuery)) {
+    return { ok: false, surface: surfaceQuery }
+  }
+  const clauses: string[] = []
+  const binds: string[] = []
+  let tokenFilter: string | null = null
+  if (tokenQuery === 'none') {
+    clauses.push('AND a.token_id IS NULL')
+    tokenFilter = 'none'
+  } else if (tokenQuery) {
+    clauses.push('AND a.token_id = ?')
+    binds.push(tokenQuery)
+    tokenFilter = tokenQuery
+  }
+  if (surfaceQuery) {
+    clauses.push('AND a.surface = ?')
+    binds.push(surfaceQuery)
+  }
+  return {
+    ok: true,
+    sql: clauses.length > 0 ? ` ${clauses.join(' ')}` : '',
+    binds,
+    filters: { token_id: tokenFilter, surface: surfaceQuery },
+  }
+}
+
+const USAGE_AGGREGATE_COLUMNS = `u.model,
+  COUNT(*) AS messages,
+  SUM(u.credits_charged) AS credits,
+  SUM(u.total_tokens) AS tokens,
+  SUM(u.input_tokens) AS input_tokens,
+  SUM(u.output_tokens) AS output_tokens,
+  SUM(CASE WHEN u.source = 'flat_rate' THEN 1 ELSE 0 END) AS flat_rate_messages`
+
+const USAGE_KEY_COLUMNS = `a.token_id AS token_id,
+  CASE WHEN a.token_id IS NULL THEN NULL ELSE COALESCE(t.label, 'Deleted key') END AS key_label,
+  t.token_prefix AS token_prefix,
+  COUNT(*) AS messages,
+  SUM(u.credits_charged) AS credits,
+  SUM(u.total_tokens) AS tokens,
+  SUM(u.input_tokens) AS input_tokens,
+  SUM(u.output_tokens) AS output_tokens,
+  SUM(CASE WHEN u.source = 'flat_rate' THEN 1 ELSE 0 END) AS flat_rate_messages`
+
+const USAGE_SURFACE_COLUMNS = `COALESCE(a.surface, 'unknown') AS surface,
+  COUNT(*) AS messages,
+  SUM(u.credits_charged) AS credits,
+  SUM(u.total_tokens) AS tokens,
+  SUM(u.input_tokens) AS input_tokens,
+  SUM(u.output_tokens) AS output_tokens,
+  SUM(CASE WHEN u.source = 'flat_rate' THEN 1 ELSE 0 END) AS flat_rate_messages`
+
+const USAGE_EVENT_COLUMNS = `u.request_id, u.model, u.provider, u.source, u.status,
+  u.input_tokens, u.output_tokens, u.total_tokens, u.credits_charged,
+  u.latency_ms, u.created_at, u.key_mode, a.token_id,
+  CASE WHEN a.token_id IS NULL THEN NULL ELSE COALESCE(t.label, 'Deleted key') END AS key_label,
+  t.token_prefix AS token_prefix,
+  COALESCE(a.surface, 'unknown') AS surface`
+
+const USAGE_ATTRIBUTION_JOIN = 'LEFT JOIN freellm_usage_attribution a ON a.request_id = u.request_id'
+const USAGE_TOKEN_JOIN = `${USAGE_ATTRIBUTION_JOIN} LEFT JOIN freellm_api_tokens t ON t.id = a.token_id AND t.user_id = u.user_id`
+
+function csvCell(value: unknown): string {
+  const text = value === null || value === undefined ? '' : String(value)
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+}
+
 app.get('/api/usage', centralAuthMiddleware, async (c) => {
   const user = getCentralUser(c)
+  const filter = parseUsageFilters(c)
+  if (!filter.ok) {
+    return c.json({ error: 'invalid_input', message: `Unknown usage surface: ${filter.surface}` }, 400)
+  }
 
-  const [perModel, recent, daily] = await Promise.all([
+  const [perModel, perKey, perSurface, recent, daily] = await Promise.all([
     c.env.DB.prepare(
-      `SELECT model,
-              COUNT(*) AS messages,
-              SUM(credits_charged) AS credits,
-              SUM(total_tokens) AS tokens,
-              SUM(input_tokens) AS input_tokens,
-              SUM(output_tokens) AS output_tokens,
-              SUM(CASE WHEN source = 'flat_rate' THEN 1 ELSE 0 END) AS flat_rate_messages
-       FROM freellm_usage_events WHERE user_id = ? AND status != 'failed'
-       GROUP BY model ORDER BY credits DESC`,
+      `SELECT ${USAGE_AGGREGATE_COLUMNS}
+       FROM freellm_usage_events u
+       ${USAGE_ATTRIBUTION_JOIN}
+       WHERE u.user_id = ? AND u.status != 'failed'${filter.sql}
+       GROUP BY u.model ORDER BY credits DESC`,
     )
-      .bind(user.id)
-      .all<{
-        model: string
-        messages: number
-        credits: number
-        tokens: number | null
-        input_tokens: number | null
-        output_tokens: number | null
-        flat_rate_messages: number
-      }>(),
+      .bind(user.id, ...filter.binds)
+      .all<UsageAggregateRow>(),
     c.env.DB.prepare(
-      `SELECT model, source, status, input_tokens, output_tokens, total_tokens, credits_charged, latency_ms, created_at
-       FROM freellm_usage_events WHERE user_id = ? ORDER BY created_at DESC LIMIT 25`,
+      `SELECT ${USAGE_KEY_COLUMNS}
+       FROM freellm_usage_events u
+       ${USAGE_TOKEN_JOIN}
+       WHERE u.user_id = ? AND u.status != 'failed'${filter.sql}
+       GROUP BY a.token_id, t.label, t.token_prefix
+       ORDER BY credits DESC`,
     )
-      .bind(user.id)
-      .all<{
-        model: string
-        source: string
-        status: string
-        input_tokens: number | null
-        output_tokens: number | null
-        total_tokens: number | null
-        credits_charged: number
-        latency_ms: number | null
-        created_at: number
-      }>(),
+      .bind(user.id, ...filter.binds)
+      .all<UsageKeyRow>(),
     c.env.DB.prepare(
-      `SELECT date(created_at / 1000, 'unixepoch') AS day, SUM(credits_charged) AS credits, COUNT(*) AS messages
-       FROM freellm_usage_events WHERE user_id = ? AND status != 'failed' AND created_at > ?
+      `SELECT ${USAGE_SURFACE_COLUMNS}
+       FROM freellm_usage_events u
+       ${USAGE_ATTRIBUTION_JOIN}
+       WHERE u.user_id = ? AND u.status != 'failed'${filter.sql}
+       GROUP BY COALESCE(a.surface, 'unknown')
+       ORDER BY credits DESC`,
+    )
+      .bind(user.id, ...filter.binds)
+      .all<UsageSurfaceRow>(),
+    c.env.DB.prepare(
+      `SELECT ${USAGE_EVENT_COLUMNS}
+       FROM freellm_usage_events u
+       ${USAGE_TOKEN_JOIN}
+       WHERE u.user_id = ?${filter.sql}
+       ORDER BY u.created_at DESC LIMIT 25`,
+    )
+      .bind(user.id, ...filter.binds)
+      .all<UsageEventRow>(),
+    c.env.DB.prepare(
+      `SELECT date(u.created_at / 1000, 'unixepoch') AS day,
+              SUM(u.credits_charged) AS credits,
+              COUNT(*) AS messages
+       FROM freellm_usage_events u
+       ${USAGE_ATTRIBUTION_JOIN}
+       WHERE u.user_id = ? AND u.status != 'failed' AND u.created_at > ?${filter.sql}
        GROUP BY day ORDER BY day`,
     )
-      .bind(user.id, now() - 14 * 86_400_000)
+      .bind(user.id, now() - 14 * 86_400_000, ...filter.binds)
       .all<{ day: string; credits: number; messages: number }>(),
   ])
 
-  // Burn rate: average per active day over the last 7 days of history.
-  const week = daily.results.slice(-7)
-  const activeDays = week.length
-  const weekCredits = week.reduce((sum, d) => sum + (d.credits ?? 0), 0)
-  const avgDailyBurn = activeDays > 0 ? Math.round(weekCredits / activeDays) : 0
+  // Burn rate: spend across the 7 calendar days ending today, divided by 7 so
+  // zero-spend days still lower the average instead of inflating it.
+  const todayStart = Date.parse(`${utcDate(now())}T00:00:00Z`)
+  const sevenDayStartDay = utcDate(todayStart - 6 * 86_400_000)
+  const weekCredits = daily.results
+    .filter((d) => d.day >= sevenDayStartDay)
+    .reduce((sum, d) => sum + (d.credits ?? 0), 0)
+  const avgDailyBurn = Math.round(weekCredits / 7)
 
   const grant = await c.env.DB.prepare(
     'SELECT COALESCE(SUM(credits), 0) AS scoped FROM freellm_model_credit_grants WHERE user_id = ?',
@@ -949,7 +1177,10 @@ app.get('/api/usage', centralAuthMiddleware, async (c) => {
       tokens_reported: perModel.results.reduce((sum, m) => sum + (m.tokens ?? 0), 0),
     },
     balance: { global: user.balance_credits, scoped: grant?.scoped ?? 0, total },
+    filters: filter.filters,
     per_model: perModel.results,
+    per_key: perKey.results,
+    per_surface: perSurface.results,
     daily: daily.results,
     burn: { avg_daily: avgDailyBurn, days_remaining: daysRemaining, window_days: 7 },
     recent: recent.results,
@@ -964,55 +1195,62 @@ app.get('/api/usage/export', centralAuthMiddleware, async (c) => {
   const user = getCentralUser(c)
   const format = c.req.query('format') || 'csv'  // csv or json
   const days = parseInt(c.req.query('days') || '365', 10)  // default 1 year
+  const filter = parseUsageFilters(c)
+  if (!filter.ok) {
+    return c.json({ error: 'invalid_input', message: `Unknown usage surface: ${filter.surface}` }, 400)
+  }
 
   const since = now() - days * 86_400_000
 
-  const [events, perModel, daily] = await Promise.all([
+  const [events, perModel, perKey, perSurface, daily] = await Promise.all([
     c.env.DB.prepare(
-      'SELECT model, source, status, input_tokens, output_tokens, total_tokens, credits_charged, latency_ms, created_at, key_mode' +
-      ' FROM freellm_usage_events WHERE user_id = ? AND status != \'failed\' AND created_at > ?' +
-      ' ORDER BY created_at DESC',
+      `SELECT ${USAGE_EVENT_COLUMNS}
+       FROM freellm_usage_events u
+       ${USAGE_TOKEN_JOIN}
+       WHERE u.user_id = ? AND u.status != 'failed' AND u.created_at > ?${filter.sql}
+       ORDER BY u.created_at DESC`,
     )
-      .bind(user.id, since)
-      .all<{
-        model: string
-        source: string
-        status: string
-        input_tokens: number | null
-        output_tokens: number | null
-        total_tokens: number | null
-        credits_charged: number
-        latency_ms: number | null
-        created_at: number
-        key_mode: string
-      }>(),
+      .bind(user.id, since, ...filter.binds)
+      .all<UsageEventRow>(),
     c.env.DB.prepare(
-      'SELECT model,' +
-      ' COUNT(*) AS messages,' +
-      ' SUM(credits_charged) AS credits,' +
-      ' SUM(total_tokens) AS tokens,' +
-      ' SUM(input_tokens) AS input_tokens,' +
-      ' SUM(output_tokens) AS output_tokens,' +
-      ' SUM(CASE WHEN source = \'flat_rate\' THEN 1 ELSE 0 END) AS flat_rate_messages' +
-      ' FROM freellm_usage_events WHERE user_id = ? AND status != \'failed\' AND created_at > ?' +
-      ' GROUP BY model ORDER BY credits DESC',
+      `SELECT ${USAGE_AGGREGATE_COLUMNS}
+       FROM freellm_usage_events u
+       ${USAGE_ATTRIBUTION_JOIN}
+       WHERE u.user_id = ? AND u.status != 'failed' AND u.created_at > ?${filter.sql}
+       GROUP BY u.model ORDER BY credits DESC`,
     )
-      .bind(user.id, since)
-      .all<{
-        model: string
-        messages: number
-        credits: number
-        tokens: number | null
-        input_tokens: number | null
-        output_tokens: number | null
-        flat_rate_messages: number
-      }>(),
+      .bind(user.id, since, ...filter.binds)
+      .all<UsageAggregateRow>(),
     c.env.DB.prepare(
-      'SELECT date(created_at / 1000, \'unixepoch\') AS day, SUM(credits_charged) AS credits, COUNT(*) AS messages' +
-      ' FROM freellm_usage_events WHERE user_id = ? AND status != \'failed\' AND created_at > ?' +
-      ' GROUP BY day ORDER BY day',
+      `SELECT ${USAGE_KEY_COLUMNS}
+       FROM freellm_usage_events u
+       ${USAGE_TOKEN_JOIN}
+       WHERE u.user_id = ? AND u.status != 'failed' AND u.created_at > ?${filter.sql}
+       GROUP BY a.token_id, t.label, t.token_prefix
+       ORDER BY credits DESC`,
     )
-      .bind(user.id, since)
+      .bind(user.id, since, ...filter.binds)
+      .all<UsageKeyRow>(),
+    c.env.DB.prepare(
+      `SELECT ${USAGE_SURFACE_COLUMNS}
+       FROM freellm_usage_events u
+       ${USAGE_ATTRIBUTION_JOIN}
+       WHERE u.user_id = ? AND u.status != 'failed' AND u.created_at > ?${filter.sql}
+       GROUP BY COALESCE(a.surface, 'unknown')
+       ORDER BY credits DESC`,
+    )
+      .bind(user.id, since, ...filter.binds)
+      .all<UsageSurfaceRow>(),
+    c.env.DB.prepare(
+      `SELECT date(u.created_at / 1000, 'unixepoch') AS day,
+              SUM(u.credits_charged) AS credits,
+              COUNT(*) AS messages
+       FROM freellm_usage_events u
+       ${USAGE_ATTRIBUTION_JOIN}
+       WHERE u.user_id = ? AND u.status != 'failed' AND u.created_at > ?${filter.sql}
+       GROUP BY day ORDER BY day`,
+    )
+      .bind(user.id, since, ...filter.binds)
       .all<{ day: string; credits: number; messages: number }>(),
   ])
 
@@ -1021,8 +1259,11 @@ app.get('/api/usage/export', centralAuthMiddleware, async (c) => {
     user_id: user.id,
     username: user.username,
     period_days: days,
+    filters: filter.filters,
     events: events.results,
     per_model: perModel.results,
+    per_key: perKey.results,
+    per_surface: perSurface.results,
     daily: daily.results,
   }
 
@@ -1033,7 +1274,8 @@ app.get('/api/usage/export', centralAuthMiddleware, async (c) => {
   // CSV format - flatten events
   const headers = [
     'date', 'model', 'source', 'status', 'key_mode',
-    'input_tokens', 'output_tokens', 'total_tokens', 'credits_charged', 'latency_ms'
+    'input_tokens', 'output_tokens', 'total_tokens', 'credits_charged', 'latency_ms',
+    'request_id', 'provider', 'surface', 'token_id', 'key_label',
   ]
   const rows = events.results.map(e => [
     new Date(e.created_at).toISOString(),
@@ -1046,8 +1288,13 @@ app.get('/api/usage/export', centralAuthMiddleware, async (c) => {
     e.total_tokens ?? '',
     e.credits_charged,
     e.latency_ms ?? '',
+    e.request_id,
+    e.provider,
+    e.surface,
+    e.token_id ?? '',
+    e.key_label ?? '',
   ])
-  const csv = [headers.join(',')].concat(rows.map(r => r.map(v => typeof v === 'string' && v.includes(',') ? '\"' + v + '\"' : v).join(','))).join('\n')
+  const csv = [headers, ...rows].map((row) => row.map(csvCell).join(',')).join('\n')
 
   return new Response(csv, {
     headers: {
@@ -1094,7 +1341,9 @@ function safeParse(json: string): Record<string, unknown> | null {
 
 // GET /api/leaderboards/typing — weekly typing WPM leaderboard
 app.get('/api/leaderboards/typing', async (c) => {
-  const { weekStart } = weekBounds(now())
+  const timestamp = now()
+  await ensureLeaderboardFresh(c.env.DB, 'typing', timestamp)
+  const { weekStart } = weekBounds(timestamp)
   const rows = await c.env.DB.prepare(
     'SELECT user_id, username, avatar_url, best_wpm, achieved_at FROM freellm_leaderboard_typing WHERE week_start = ? ORDER BY best_wpm DESC LIMIT 50'
   ).bind(weekStart).all()
@@ -1103,7 +1352,9 @@ app.get('/api/leaderboards/typing', async (c) => {
 
 // GET /api/leaderboards/memory — weekly memory moves leaderboard
 app.get('/api/leaderboards/memory', async (c) => {
-  const { weekStart } = weekBounds(now())
+  const timestamp = now()
+  await ensureLeaderboardFresh(c.env.DB, 'memory', timestamp)
+  const { weekStart } = weekBounds(timestamp)
   const rows = await c.env.DB.prepare(
     'SELECT user_id, username, avatar_url, best_moves, achieved_at FROM freellm_leaderboard_memory WHERE week_start = ? ORDER BY best_moves ASC LIMIT 50'
   ).bind(weekStart).all()
@@ -1112,6 +1363,7 @@ app.get('/api/leaderboards/memory', async (c) => {
 
 // GET /api/leaderboards/streak — current streak leaderboard
 app.get('/api/leaderboards/streak', async (c) => {
+  await ensureLeaderboardFresh(c.env.DB, 'streak', now())
   const rows = await c.env.DB.prepare(
     'SELECT user_id, username, avatar_url, streak FROM freellm_leaderboard_streak ORDER BY streak DESC LIMIT 50'
   ).all()
@@ -1120,108 +1372,20 @@ app.get('/api/leaderboards/streak', async (c) => {
 
 // GET /api/leaderboards/referrals — lifetime referral leaderboard
 app.get('/api/leaderboards/referrals', async (c) => {
+  await ensureLeaderboardFresh(c.env.DB, 'referrals', now())
   const rows = await c.env.DB.prepare(
     'SELECT user_id, username, avatar_url, qualified_count FROM freellm_leaderboard_referrals ORDER BY qualified_count DESC LIMIT 50'
   ).all()
   return c.json({ entries: rows.results })
 })
 
-// POST /api/leaderboards/refresh — admin endpoint to refresh all leaderboards
+// POST /api/leaderboards/refresh — admin endpoint to force a full refresh
 app.post('/api/leaderboards/refresh', centralAuthMiddleware, async (c) => {
   const user = getCentralUser(c)
   if (user.role !== 'admin') return c.json({ error: 'forbidden', message: 'Admin only.' }, 403)
 
   const timestamp = now()
-  const { weekStart } = weekBounds(timestamp)
-
-  // Refresh typing leaderboard (best WPM this week)
-  await c.env.DB.exec(`
-    DELETE FROM freellm_leaderboard_typing WHERE week_start = ${weekStart};
-    INSERT INTO freellm_leaderboard_typing (user_id, username, avatar_url, best_wpm, achieved_at, week_start, created_at)
-    SELECT
-      gr.user_id,
-      u.username,
-      u.avatar_url,
-      MAX(CAST(SUBSTR(l.meta, INSTR(l.meta, 'wpm:') + 4) AS INTEGER)) as best_wpm,
-      MAX(l.created_at) as achieved_at,
-      ${weekStart} as week_start,
-      ${timestamp} as created_at
-    FROM freellm_credit_ledger l
-    JOIN freellm_game_rounds gr ON gr.id = SUBSTR(l.meta, INSTR(l.meta, 'round_id:') + 9, 36)
-    JOIN freellm_users u ON u.id = gr.user_id
-    WHERE l.reason = 'game_reward'
-      AND l.meta LIKE '%"game":"typing"%'
-      AND l.created_at >= ${weekStart}
-      AND l.created_at < ${weekStart + 7 * 86400000}
-    GROUP BY gr.user_id, u.username, u.avatar_url
-    HAVING best_wpm > 0
-  `)
-
-  // Refresh memory leaderboard (fewest moves this week)
-  await c.env.DB.exec(`
-    DELETE FROM freellm_leaderboard_memory WHERE week_start = ${weekStart};
-    INSERT INTO freellm_leaderboard_memory (user_id, username, avatar_url, best_moves, achieved_at, week_start, created_at)
-    SELECT
-      gr.user_id,
-      u.username,
-      u.avatar_url,
-      MIN(CAST(SUBSTR(l.meta, INSTR(l.meta, 'moves:') + 6) AS INTEGER)) as best_moves,
-      MIN(l.created_at) as achieved_at,
-      ${weekStart} as week_start,
-      ${timestamp} as created_at
-    FROM freellm_credit_ledger l
-    JOIN freellm_game_rounds gr ON gr.id = SUBSTR(l.meta, INSTR(l.meta, 'round_id:') + 9, 36)
-    JOIN freellm_users u ON u.id = gr.user_id
-    WHERE l.reason = 'game_reward'
-      AND l.meta LIKE '%"game":"memory"%'
-      AND l.created_at >= ${weekStart}
-      AND l.created_at < ${weekStart + 7 * 86400000}
-    GROUP BY gr.user_id, u.username, u.avatar_url
-    HAVING best_moves > 0
-  `)
-
-  // Refresh streak leaderboard (current streak)
-  await c.env.DB.exec(`
-    DELETE FROM freellm_leaderboard_streak;
-    INSERT INTO freellm_leaderboard_streak (user_id, username, avatar_url, streak, updated_at)
-    SELECT
-      u.id,
-      u.username,
-      u.avatar_url,
-      COALESCE((
-        SELECT streak FROM freellm_checkins c
-        WHERE c.user_id = u.id
-        ORDER BY c.checkin_date DESC LIMIT 1
-      ), 0) as streak,
-      ${timestamp} as updated_at
-    FROM freellm_users u
-    WHERE u.email_verified = 1
-  `)
-
-  // Refresh referral leaderboard (lifetime qualified)
-  await c.env.DB.exec(`
-    DELETE FROM freellm_leaderboard_referrals;
-    INSERT INTO freellm_leaderboard_referrals (user_id, username, avatar_url, qualified_count, updated_at)
-    SELECT
-      r.referrer_id,
-      u.username,
-      u.avatar_url,
-      COUNT(*) as qualified_count,
-      ${timestamp} as updated_at
-    FROM freellm_referrals r
-    JOIN freellm_users u ON u.id = r.referrer_id
-    WHERE r.status = 'paid'
-    GROUP BY r.referrer_id, u.username, u.avatar_url
-  `)
-
-  // Update metadata
-  await c.env.DB.batch([
-    c.env.DB.prepare('INSERT OR REPLACE INTO freellm_leaderboard_meta (leaderboard_id, last_refresh) VALUES (?, ?)').bind('typing', timestamp),
-    c.env.DB.prepare('INSERT OR REPLACE INTO freellm_leaderboard_meta (leaderboard_id, last_refresh) VALUES (?, ?)').bind('memory', timestamp),
-    c.env.DB.prepare('INSERT OR REPLACE INTO freellm_leaderboard_meta (leaderboard_id, last_refresh) VALUES (?, ?)').bind('streak', timestamp),
-    c.env.DB.prepare('INSERT OR REPLACE INTO freellm_leaderboard_meta (leaderboard_id, last_refresh) VALUES (?, ?)').bind('referrals', timestamp),
-  ])
-
+  await refreshLeaderboards(c.env.DB, timestamp)
   return c.json({ ok: true, refreshed_at: timestamp })
 })
 

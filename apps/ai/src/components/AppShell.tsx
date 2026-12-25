@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Credits } from '../components/ui'
 import { useAuth } from '../lib/useAuth'
+import { loginHref, SIGNED_OUT_ROUTE } from '../lib/login-redirect'
 import { MobileBottomNav } from './nav/MobileBottomNav'
 import { MobileMenu } from './nav/MobileMenu'
 import ThemeToggle from './ThemeToggle'
@@ -10,6 +11,7 @@ const navItems = [
   { to: '/dashboard', label: 'Dashboard' },
   { to: '/chat', label: 'Chat' },
   { to: '/earn', label: 'Earn' },
+  { to: '/usage', label: 'Usage' },
   { to: '/models', label: 'Models' },
   { to: '/providers', label: 'Providers' },
   { to: '/validate', label: 'Validate' },
@@ -17,12 +19,17 @@ const navItems = [
 ]
 
 export default function AppShell() {
-  const { user, loading, logout } = useAuth()
+  const { user, loading, logout, sessionExpired } = useAuth()
   const location = useLocation()
+  const navigate = useNavigate()
   const [menuOpen, setMenuOpen] = useState(false)
   const menuButtonRef = useRef<HTMLButtonElement>(null)
   const isChat = location.pathname === '/chat' || location.pathname.startsWith('/chat/')
   const closeMenu = useCallback(() => setMenuOpen(false), [])
+  const handleSignOut = useCallback(async () => {
+    await logout()
+    navigate(SIGNED_OUT_ROUTE, { replace: true })
+  }, [logout, navigate])
 
   // The visual viewport shrinks when mobile keyboards open while 100vh often
   // does not. Tracking it keeps the chat composer above the keyboard.
@@ -47,7 +54,7 @@ export default function AppShell() {
       <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-2 focus:z-20 focus:inline-flex focus:min-h-[44px] focus:items-center focus:rounded-md focus:bg-surface-2 focus:px-3 focus:py-1.5 focus:text-sm">
         Skip to content
       </a>
-      <header className="sticky top-0 z-30 border-b border-line bg-bg/90 backdrop-blur">
+      <header className="sticky top-0 z-30 border-b border-line bg-bg/90 pt-[env(safe-area-inset-top)] backdrop-blur">
         <div className="mx-auto flex min-h-[48px] max-w-6xl flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1 sm:gap-x-4 sm:px-4">
           <div className="flex min-h-[44px] items-center">
             <a href="https://hasit.in" className="brand-lockup min-h-[44px]" aria-label="Hasit home">
@@ -66,9 +73,7 @@ export default function AppShell() {
                   `rounded-md px-2.5 py-2.5 transition-colors ${isActive ? "bg-surface-2 text-content" : "text-muted hover:text-content"}`
                 }
               >
-                {({ isActive }) => (
-                  <span aria-current={isActive ? "page" : undefined}>{item.label}</span>
-                )}
+                {item.label}
               </NavLink>
             ))}
             {user?.role === "admin" && (
@@ -78,9 +83,7 @@ export default function AppShell() {
                   `rounded-md px-2.5 py-2.5 transition-colors ${isActive ? "bg-surface-2 text-content" : "text-muted hover:text-content"}`
                 }
               >
-                {({ isActive }) => (
-                  <span aria-current={isActive ? "page" : undefined}>Admin</span>
-                )}
+                Admin
               </NavLink>
             )}
           </nav>
@@ -93,7 +96,7 @@ export default function AppShell() {
               <>
                 <Link
                   to="/earn"
-                  title="Credit balance — earn more on the Earn page"
+                  title="Global credit balance — earn more on the Earn page"
                   className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 text-sm hover:text-content"
                 >
                   <span className="text-accent" aria-hidden="true">◇</span>
@@ -101,7 +104,7 @@ export default function AppShell() {
                 </Link>
                 <span className="hidden text-sm text-muted lg:inline">{user.username}</span>
                 <button
-                  onClick={() => void logout()}
+                  onClick={() => void handleSignOut()}
                   className="hidden min-h-[44px] px-1 text-sm text-muted hover:text-content md:block"
                 >
                   Sign out
@@ -126,6 +129,22 @@ export default function AppShell() {
           </div>
         </div>
       </header>
+      {sessionExpired && (
+        <div
+          role="alert"
+          className="border-b border-warn/40 bg-warn/10 px-3 py-2 text-sm text-warn-text sm:px-4"
+        >
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2">
+            <span className="min-w-0 flex-1">Session expired — sign in again to continue.</span>
+            <Link
+              to={loginHref(location.pathname, location.search, location.hash)}
+              className="btn-primary btn-sm"
+            >
+              Sign in again
+            </Link>
+          </div>
+        </div>
+      )}
       <main
         id="main-content"
         className={

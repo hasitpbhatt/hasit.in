@@ -99,11 +99,11 @@ export default function ReferralLanding() {
               </li>
               <li className="flex items-center gap-2">
                 <span className="shrink-0 text-gain" aria-hidden="true">✓</span>
-                <span>You both earn: 500,000 credits when you qualify (7-day streak or 200k Pool tokens)</span>
+                <span>You both earn milestones: 50,000 verified signup · 25,000 first check-in · 200,000 at 7 days · 225,000 at 200k Pool tokens (up to 500,000 each)</span>
               </li>
               <li className="flex items-center gap-2">
                 <span className="shrink-0 text-gain" aria-hidden="true">✓</span>
-                <span>You get: 50,000 credits on signup + milestones along the way</span>
+                <span>You get the same milestone rewards as your friend, starting with 50,000 credits on verified signup</span>
               </li>
             </ul>
 

@@ -118,6 +118,7 @@ npm run db:migrate:remote
 | `012_freellm_runtime_state.sql` | D1-backed Hasit AI session and rate-limit state | None |
 | `013_freellm_remove_user_credentials.sql` | Deletes personal vault rows and unbinds API tokens | Pool keys and usage history preserved |
 | `014_freellm_responses_cache.sql` | Short-lived, user-scoped idempotency/result cache for `/v1/responses` | `freellm_users` |
+| `018_ai_usage_attribution.sql` | `freellm_usage_attribution` side table for per-key/per-surface usage attribution | `freellm_usage_events`, `freellm_api_tokens` |
 
 Hasit AI's schema is maintained under `apps/ai/migrations/` as the historical source; root migrations own the deployed chain. Forward changes belong under root `migrations/`; never edit historical migrations.
 

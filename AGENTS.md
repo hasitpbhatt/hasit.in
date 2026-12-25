@@ -117,7 +117,6 @@ npm run deploy
 - `FREELLM_API_KEY` - Default upstream API key for Hasit AI (Gemini)
 - `FREELLM_MODEL` - Default model (gemini-2.5-flash)
 - `ENCRYPTION_KEY` - Hasit AI admin pool-key encryption key
-- `RESEND_API_KEY` - Hasit AI email verification
 
 ## Common Patterns
 

@@ -20,7 +20,7 @@ const now = () => Date.now()
 
 const VERIFIED_REQUIRED = {
   error: 'verification_required',
-  message: 'Verify your email before creating API tokens.',
+  message: 'Your Google account email must be verified before creating API tokens. Sign in again with a verified Google account.',
 }
 
 app.use('/api/tokens', centralAuthMiddleware)

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError } from '../lib/api'
+import { useAuth } from '../lib/useAuth'
 import { Button, Card } from '../components/ui'
 import TypingGame from './TypingGame'
 import MemoryGame from './MemoryGame'
@@ -34,6 +35,7 @@ interface ArcadePanelProps {
 // The arcade: skill games with bounded payouts, effort-proportional rewards.
 // Typing and memory match — both require real skill, no reflex games.
 export default function ArcadePanel({ onSessionStats }: ArcadePanelProps) {
+  const { refresh } = useAuth()
   const [clear, setClear] = useState<ClearState | null>(null)
   const [level, setLevel] = useState<LevelState | null>(null)
   const [message, setMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
@@ -74,13 +76,19 @@ export default function ArcadePanel({ onSessionStats }: ArcadePanelProps) {
     void load()
   }, [load])
 
+  useEffect(() => {
+    const onReward = () => { void load() }
+    window.addEventListener('earn-reward', onReward)
+    return () => window.removeEventListener('earn-reward', onReward)
+  }, [load])
+
   async function claimClear() {
     setClaiming(true)
     try {
       const data = await api.post<{ reward: number; balance: number }>('/games/clear/claim')
       setMessage({ kind: 'ok', text: `Arcade cleared — +${data.reward} cr. Balance ${data.balance.toLocaleString('en-US')} cr.` })
       window.dispatchEvent(new CustomEvent('earn-reward', { detail: { kind: 'game' } }))
-      await load()
+      await Promise.all([load(), refresh()])
     } catch (err) {
       setMessage({ kind: 'err', text: err instanceof ApiError ? err.message : 'Claim failed.' })
     } finally {
@@ -94,7 +102,7 @@ export default function ArcadePanel({ onSessionStats }: ArcadePanelProps) {
       const data = await api.post<{ level: number; reward: number; balance: number }>('/games/level/claim', { level: lv })
       setMessage({ kind: 'ok', text: `Level ${data.level} reached — +${data.reward} cr. Balance ${data.balance.toLocaleString('en-US')} cr.` })
       window.dispatchEvent(new CustomEvent('earn-reward', { detail: { kind: 'level' } }))
-      await load()
+      await Promise.all([load(), refresh()])
     } catch (err) {
       setMessage({ kind: 'err', text: err instanceof ApiError ? err.message : 'Claim failed.' })
     } finally {
@@ -120,7 +128,7 @@ export default function ArcadePanel({ onSessionStats }: ArcadePanelProps) {
       {clear?.ready && !clear.done && (
         <Card className="border-gain/30 bg-gain/5">
           <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center p-4">
-            <p className="text-sm text-gain">All games finished today — claim the clear bonus.</p>
+            <p className="text-sm text-gain">You played both games today — claim the clear bonus.</p>
             <Button disabled={claiming} onClick={() => void claimClear()} className="w-full sm:w-auto">
               {claiming ? 'Claiming…' : `Claim +${clear.reward} cr`}
             </Button>

@@ -34,8 +34,6 @@ export interface Env {
   EXA_API_KEY?: string;
   ENCRYPTION_KEY: string;
   ADMIN_EMAIL?: string;
-  MAIL_FROM?: string;
-  RESEND_API_KEY?: string;
   PUBLIC_ORIGIN?: string;
   JWT_PRIVATE_KEY: string;
   JWT_PUBLIC_KEY: string;

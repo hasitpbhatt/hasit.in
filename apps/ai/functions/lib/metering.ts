@@ -121,6 +121,10 @@ export async function settleRequest(
     settlement: Settlement
     latencyMs: number
     battleId?: string
+    /** API token that authenticated the request (`fl_…` callers only). */
+    tokenId?: string | null
+    /** Wire surface that handled the request (chat, responses, anthropic, decisions). */
+    surface?: string | null
     usage?: Usage | null
     /** Minimum charge for an aborted request (vision input already consumed). */
     abortedMinCharge?: number
@@ -268,6 +272,12 @@ export async function settleRequest(
         params.battleId ?? null,
         timestamp,
       ),
+    db
+      .prepare(
+        `INSERT INTO freellm_usage_attribution (request_id, token_id, surface, created_at)
+         VALUES (?, ?, ?, ?)`,
+      )
+      .bind(requestId, params.tokenId ?? null, params.surface ?? null, timestamp),
     db.prepare('DELETE FROM freellm_credit_holds WHERE request_id = ?').bind(requestId),
     // Increment per-model aggregates: request count + token distribution.
     // Runs atomically with the usage event so the ledger stays consistent.

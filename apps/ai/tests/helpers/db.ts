@@ -39,6 +39,15 @@ export async function createTestDb(): Promise<{ db: D1Database; dispose: () => P
     const statements = splitStatements(sql).map((chunk) => db.prepare(chunk))
     if (statements.length > 0) await db.batch(statements)
   }
+  // Forward AI schema changes live in the repo-root migration chain (the
+  // legacy directory above is frozen). Apply the AI-owned forward migrations
+  // that production runs so app tests exercise the deployed shape.
+  const rootMigrationsDir = join(__dirname, '..', '..', '..', '..', '..', '..', '..', 'migrations')
+  for (const name of ['018_ai_usage_attribution.sql']) {
+    const sql = readFileSync(join(rootMigrationsDir, name), 'utf8')
+    const statements = splitStatements(sql).map((chunk) => db.prepare(chunk))
+    if (statements.length > 0) await db.batch(statements)
+  }
   // The unified Worker owns root migrations; this package's legacy migration
   // set intentionally does not include root-owned operational telemetry.
   await db.prepare(`

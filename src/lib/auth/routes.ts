@@ -10,7 +10,7 @@ import {
   encryptRefreshToken,
 } from './db.ts';
 import type { Env } from '../../env';
-import { ALLOWED_ORIGINS, isAppOrigin, isValidApp, trustedReturnUrl, type ValidApp } from './return-url.ts';
+import { ALLOWED_ORIGINS, isAppOrigin, isValidApp, oauthFailureUrl, trustedReturnUrl, type ValidApp } from './return-url.ts';
 
 export const authRoutes = new Hono<{ Bindings: Env }>();
 
@@ -173,8 +173,9 @@ authRoutes.get('/callback', async (c) => {
     return c.json({ error: 'Invalid or expired state' }, 400);
   }
 
-  const failureUrl = oauthState.app === 'quizify' ? 'https://quizify.hasit.in/' : 'https://hasit.in/';
-  if (error || !code) return c.redirect(`${failureUrl}?error=${encodeURIComponent(error || 'auth_failed')}`);
+  if (error || !code) {
+    return c.redirect(oauthFailureUrl(oauthState.app, error || 'auth_failed', oauthState.returnUrl));
+  }
 
   try {
     const { accessToken, refreshToken, sessionId } = await handleOAuthCallback(
@@ -201,7 +202,7 @@ authRoutes.get('/callback', async (c) => {
     return new Response(null, { status: 302, headers });
   } catch (err) {
     console.error('OAuth callback error:', err);
-    return c.redirect(`${failureUrl}?error=auth_failed`);
+    return c.redirect(oauthFailureUrl(oauthState.app, 'auth_failed', oauthState.returnUrl));
   }
 });
 

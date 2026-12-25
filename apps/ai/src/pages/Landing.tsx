@@ -139,7 +139,7 @@ export default function Landing() {
           <div className="text-center mb-12">
             <h2 className="text-2xl font-bold text-content mb-3">How you earn credits</h2>
             <p className="text-muted max-w-lg mx-auto">
-              No arcade, no gimmicks. Earn by using and contributing to the product itself.
+              Check in, play the arcade, and invite friends. Earn by using and contributing to the product itself.
             </p>
           </div>
           <div className="grid md:grid-cols-3 gap-6">
@@ -148,15 +148,15 @@ export default function Landing() {
               <h3 className="font-semibold text-content mb-2">Daily check-in</h3>
               <p className="text-muted text-sm leading-relaxed">
                 Check in every day: +50,000 credits base, with streak bonuses at 7 and 30 days.
-                Verify your email to start.
+                Sign in with Google to start.
               </p>
             </div>
             <div className="card p-6 text-center">
               <div className="text-gain text-2xl mb-3" aria-hidden="true">🤝</div>
               <h3 className="font-semibold text-content mb-2">Refer a friend</h3>
               <p className="text-muted text-sm leading-relaxed">
-                Send your referral link. When a friend checks in for 7 days or uses 200,000 tokens,
-                you get +500,000 credits.
+                Send your referral link. You both earn milestone rewards as your friend verifies,
+                checks in, stays 7 days, and uses 200,000 tokens — up to +500,000 credits each.
               </p>
             </div>
             <div className="card p-6 text-center">

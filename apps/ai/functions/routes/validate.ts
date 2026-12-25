@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { getClientIP } from '../../../../src/lib/validator.ts'
 import { limitRequest } from '../../../../src/lib/rate-limit.ts'
-import { fetchOpenAiModels, validateOpenAiEndpoint } from '../../../../src/lib/validator-proxy.ts'
+import { fetchOpenAiModels, parseValidationSurface, validateOpenAiEndpoint } from '../../../../src/lib/validator-proxy.ts'
 import { readJsonBody } from '../lib/request-body'
 import type { Bindings, Variables } from '../lib/types'
 
@@ -30,20 +30,23 @@ app.post('/api/validate', async (c) => {
     apiKey?: unknown
     model?: unknown
     prompt?: unknown
+    surface?: unknown
   }>(c.req.raw, MAX_BODY_BYTES)
   if (!parsed.ok) return c.json({ error: 'payload_too_large', message: 'Validation request is too large.' }, 413, {
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
   })
   const input = parsed.value
+  const surface = parseValidationSurface(input?.surface)
   if (
     !input ||
+    surface === null ||
     typeof input.endpoint !== 'string' ||
     typeof input.apiKey !== 'string' ||
     typeof input.model !== 'string' ||
     typeof input.prompt !== 'string'
   ) {
-    return c.json({ error: 'invalid_input', message: 'Endpoint, API key, model, and test prompt are required.' }, 400, {
+    return c.json({ error: 'invalid_input', message: 'Endpoint, API key, model, test prompt, and a known surface are required.' }, 400, {
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
     })
@@ -66,6 +69,7 @@ app.post('/api/validate', async (c) => {
       apiKey: input.apiKey,
       model: input.model.trim(),
       prompt: input.prompt.trim(),
+      surface,
     })
     // The check itself completed even when the upstream rejected the request;
     // keep diagnostics in the response body rather than treating them as a

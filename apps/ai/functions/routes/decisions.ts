@@ -10,6 +10,7 @@ import type { Context, Hono } from 'hono'
 import { aiGatewayAuthMiddleware } from '../lib/middleware'
 import { readJsonBody } from '../lib/request-body'
 import { gatewayAuthHeader } from '../lib/gateway-auth'
+import { internalSurfaceHeaders } from '../lib/usage-attribution'
 import { buildDecisionMessages, parseDecisionOutput, parseDecisionRequest, schemaAllowsObjectRoot } from '../lib/decision'
 import type { Bindings, Variables } from '../lib/types'
 
@@ -60,7 +61,11 @@ export async function handleDecision(
 
   const chatResponse = await dispatch({
     method: 'POST',
-    headers: { ...gatewayAuthHeader(c.req.raw.headers), 'Content-Type': 'application/json' },
+    headers: {
+      ...gatewayAuthHeader(c.req.raw.headers),
+      ...internalSurfaceHeaders('decisions'),
+      'Content-Type': 'application/json',
+    },
     body: JSON.stringify({
       model: request.model,
       messages: buildDecisionMessages(request),

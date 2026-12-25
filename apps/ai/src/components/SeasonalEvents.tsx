@@ -43,29 +43,45 @@ interface EventDetailResponse {
   participation: EventParticipation | null
 }
 
+/** Banner colors are operator-provided; only accept a plain hex color for CSS. */
+export function validHexColor(value: unknown): string | null {
+  return typeof value === 'string' && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(value.trim())
+    ? value.trim()
+    : null
+}
+
 export default function SeasonalEvents() {
   const { pulse } = useHaptics()
   const [events, setEvents] = useState<SeasonalEvent[]>([])
   const [selectedEvent, setSelectedEvent] = useState<SeasonalEvent | null>(null)
   const [participation, setParticipation] = useState<EventParticipation | null>(null)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [joining, setJoining] = useState<string | null>(null)
   const [claiming, setClaiming] = useState<string | null>(null)
 
-  useEffect(() => {
-    let mounted = true
+  const loadEvents = () => {
+    setLoading(true)
+    setError('')
     api.get<EventsResponse>('/seasonal-events')
-      .then((res) => { if (mounted) { setEvents(res.events); setLoading(false) } })
-      .catch(() => { if (mounted) setLoading(false) })
-    return () => { mounted = false }
+      .then((res) => setEvents(res.events))
+      .catch(() => setError('Could not load events.'))
+      .finally(() => setLoading(false))
+  }
+
+  useEffect(() => {
+    loadEvents()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load on mount
   }, [])
 
   const handleSelectEvent = async (event: SeasonalEvent) => {
+    setError('')
     try {
       const res = await api.get<EventDetailResponse>(`/seasonal-events/${event.id}`)
       setSelectedEvent(res.event)
       setParticipation(res.participation)
     } catch {
+      setError('Could not load event details.')
       setSelectedEvent(event)
       setParticipation(null)
     }
@@ -81,7 +97,7 @@ export default function SeasonalEvents() {
         setParticipation(res.participation)
       }
     } catch {
-      // Error handled by api interceptor
+      setError('Could not join that event.')
     } finally {
       setJoining(null)
     }
@@ -97,7 +113,7 @@ export default function SeasonalEvents() {
         setParticipation(res.participation)
       }
     } catch {
-      // Error handled by api interceptor
+      setError('Could not claim that quest reward.')
     } finally {
       setClaiming(null)
     }
@@ -115,7 +131,7 @@ export default function SeasonalEvents() {
         })
       }
     } catch {
-      // Error handled by api interceptor
+      setError('Could not update that cosmetic.')
     }
   }
 
@@ -133,6 +149,12 @@ export default function SeasonalEvents() {
   if (events.length === 0) {
     return (
       <Card className="p-6 text-center" id="seasonal-events-panel">
+        {error && (
+          <div className="mb-3 flex flex-col items-center gap-2">
+            <p role="alert" className="text-sm text-loss-text">{error}</p>
+            <Button size="sm" variant="secondary" onClick={() => void loadEvents()}>Retry</Button>
+          </div>
+        )}
         <div className="space-y-3">
           <span className="text-4xl" aria-hidden="true">🎉</span>
           <h4 className="font-medium">No active events</h4>
@@ -150,9 +172,11 @@ export default function SeasonalEvents() {
     const event = selectedEvent
     const quests = event.config.quests ?? []
     const cosmetics = event.cosmetics ?? []
+    const bannerColor = validHexColor(event.banner_color)
 
     return (
-      <Card className="p-4 space-y-4" id="seasonal-events-panel" style={{ borderColor: event.banner_color }}>
+      <Card className="p-4 space-y-4" id="seasonal-events-panel" style={bannerColor ? { borderColor: bannerColor } : undefined}>
+      {error && <p role="alert" className="text-sm text-loss-text">{error}</p>}
         <button
           type="button"
           onClick={() => { setSelectedEvent(null); setParticipation(null) }}
@@ -162,7 +186,7 @@ export default function SeasonalEvents() {
           ←
         </button>
 
-        <div className="flex items-center gap-3 rounded-lg p-3" style={{ background: `color-mix(in srgb, ${event.banner_color} 15%, transparent)` }}>
+        <div className="flex items-center gap-3 rounded-lg p-3" style={bannerColor ? { background: `color-mix(in srgb, ${bannerColor} 15%, transparent)` } : undefined}>
           <span className="text-3xl" aria-hidden="true">{event.icon}</span>
           <div>
             <h3 className="font-bold text-lg">{event.name}</h3>
@@ -273,32 +297,44 @@ export default function SeasonalEvents() {
   // List view
   return (
     <Card className="p-4 space-y-3" id="seasonal-events-panel">
+      {error && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-sm text-loss-text">{error}</p>
+          <Button size="sm" variant="secondary" onClick={() => void loadEvents()}>Retry</Button>
+        </div>
+      )}
       <h3 className="font-semibold flex items-center gap-2">
         <span aria-hidden="true">🎉</span>
         Seasonal Events
       </h3>
 
       <div className="space-y-2" role="list" aria-label="Active seasonal events">
-        {events.map((event) => (
-          <button
-            key={event.id}
-            type="button"
-            onClick={() => handleSelectEvent(event)}
-            className={`w-full text-left p-3 rounded-lg border transition-colors flex items-center gap-3 ${
-              event.banner_color ? `border-${event.banner_color.replace('#', '')}/30` : 'hover:bg-surface-2 border-line'
-            }`}
-            role="listitem"
-          >
-            <span className="text-2xl" aria-hidden="true">{event.icon}</span>
-            <div className="flex-1 min-w-0">
-              <h4 className="font-medium text-sm truncate">{event.name}</h4>
-              <p className="text-xs text-muted truncate">{event.description}</p>
-            </div>
-            <span className="text-xs text-muted shrink-0">
-              Ends {new Date(event.end_at).toLocaleDateString()}
-            </span>
-          </button>
-        ))}
+        {events.map((event) => {
+          const bannerColor = validHexColor(event.banner_color)
+          return (
+            <button
+              key={event.id}
+              type="button"
+              onClick={() => handleSelectEvent(event)}
+              className={`w-full text-left p-3 rounded-lg border transition-colors flex items-center gap-3 ${
+                bannerColor ? '' : 'hover:bg-surface-2 border-line'
+              }`}
+              style={bannerColor
+                ? { borderColor: `color-mix(in srgb, ${bannerColor} 35%, transparent)` }
+                : undefined}
+              role="listitem"
+            >
+              <span className="text-2xl" aria-hidden="true">{event.icon}</span>
+              <div className="flex-1 min-w-0">
+                <h4 className="font-medium text-sm truncate">{event.name}</h4>
+                <p className="text-xs text-muted truncate">{event.description}</p>
+              </div>
+              <span className="text-xs text-muted shrink-0">
+                Ends {new Date(event.end_at).toLocaleDateString()}
+              </span>
+            </button>
+          )
+        })}
       </div>
     </Card>
   )

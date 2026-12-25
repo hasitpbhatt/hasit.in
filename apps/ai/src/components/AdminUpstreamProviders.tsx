@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError } from '../lib/api'
 import { appPath } from '../lib/app-path'
-import { Button, Card } from '../components/ui'
+import { Button, Card, ConfirmModal, useConfirm } from '../components/ui'
 import type { UpstreamModel, UpstreamProvider, UpstreamKey } from '../lib/types'
 
 // Upstream providers: the shared building blocks of the new schema.
@@ -58,6 +58,10 @@ export default function AdminUpstreamProviders() {
   const [actionError, setActionError] = useState('')
   const [testResults, setTestResults] = useState<Record<string, TestResult>>({})
   const [revealed, setRevealed] = useState<{ id: string; keys: UpstreamKey[] } | null>(null)
+  const [revealTarget, setRevealTarget] = useState<UpstreamProvider | null>(null)
+  const [revealJustification, setRevealJustification] = useState('')
+  const [revealError, setRevealError] = useState('')
+  const { confirm, ConfirmModal: ConfirmActionModal } = useConfirm()
 
   const load = useCallback(async () => {
     try {
@@ -98,14 +102,13 @@ export default function AdminUpstreamProviders() {
     }
   }
 
-  async function revealKeys(provider: UpstreamProvider) {
-    if (!confirm(`Reveal the bearer keys for "${provider.label}"? They will be shown on screen — make sure nobody is watching.`)) return
-    const justification = prompt('Why do you need to reveal these keys? (At least 10 characters)')?.trim()
-    if (!justification) return
-    if (justification.length < 10) {
-      setActionError('Reveal failed: Justification must be at least 10 characters.')
-      return
-    }
+  function requestRevealKeys(provider: UpstreamProvider) {
+    setRevealTarget(provider)
+    setRevealJustification('')
+    setRevealError('')
+  }
+
+  async function revealKeys(provider: UpstreamProvider, justification: string) {
     setBusyKey(`reveal:${provider.id}`)
     setActionError('')
     try {
@@ -124,8 +127,16 @@ export default function AdminUpstreamProviders() {
     }
   }
 
+  function confirmDeleteProvider(provider: UpstreamProvider) {
+    confirm({
+      title: 'Delete upstream provider',
+      message: `Delete upstream provider "${provider.label}"? Any alias configs still using it must be removed first. This cannot be undone.`,
+      confirmText: 'Delete provider',
+      onConfirm: () => { void deleteProvider(provider) },
+    })
+  }
+
   async function deleteProvider(provider: UpstreamProvider) {
-    if (!confirm(`Delete upstream provider "${provider.label}"? Any alias configs still using it must be removed first. This cannot be undone.`)) return
     setBusyKey(`delete:${provider.id}`)
     setActionError('')
     try {
@@ -198,13 +209,13 @@ export default function AdminUpstreamProviders() {
               <Button variant="secondary" size="sm" onClick={() => void testProvider(provider.id)} disabled={busyKey !== null}>
                 {busyKey === `test:${provider.id}` ? 'Testing…' : 'Test'}
               </Button>
-              <Button variant="ghost" size="sm" onClick={() => void revealKeys(provider)} disabled={busyKey !== null} className="text-accent">
+              <Button variant="ghost" size="sm" onClick={() => requestRevealKeys(provider)} disabled={busyKey !== null} className="text-accent">
                 Reveal keys
               </Button>
               <Button variant="secondary" size="sm" onClick={() => setEditingId(editingId === provider.id ? null : provider.id)}>
                 {editingId === provider.id ? 'Cancel edit' : 'Edit'}
               </Button>
-              <Button variant="ghost" size="sm" onClick={() => void deleteProvider(provider)} disabled={busyKey !== null} className="text-loss">
+              <Button variant="ghost" size="sm" onClick={() => confirmDeleteProvider(provider)} disabled={busyKey !== null} className="text-loss">
                 Delete
               </Button>
               <Button variant="secondary" size="sm" onClick={() => setManagingId(managingId === provider.id ? null : provider.id)}>
@@ -268,6 +279,40 @@ export default function AdminUpstreamProviders() {
           )}
         </Card>
       ))}
+      {ConfirmActionModal}
+      <ConfirmModal
+        isOpen={revealTarget !== null}
+        onClose={() => { setRevealTarget(null); setRevealError('') }}
+        onConfirm={() => {
+          if (!revealTarget) return
+          const justification = revealJustification.trim()
+          if (justification.length < 10) {
+            setRevealError('Justification must be at least 10 characters.')
+            return
+          }
+          const target = revealTarget
+          setRevealTarget(null)
+          setRevealError('')
+          void revealKeys(target, justification)
+        }}
+        title={`Reveal bearer keys for ${revealTarget?.label ?? ''}`}
+        message="The bearer keys will be shown on screen — make sure nobody is watching."
+        confirmText="Reveal keys"
+        variant="primary"
+        confirmDisabled={revealJustification.trim().length < 10}
+      >
+        <label className="mt-3 flex flex-col gap-1.5 text-sm">
+          <span className="font-medium text-content">Reveal bearer keys justification</span>
+          <span className="text-xs text-muted">Why do you need to reveal these keys? (At least 10 characters)</span>
+          <input
+            className="input"
+            value={revealJustification}
+            onChange={(event) => { setRevealJustification(event.target.value); setRevealError('') }}
+            placeholder="e.g. rotating a compromised upstream key"
+          />
+        </label>
+        {revealError && <p className="mt-2 text-sm text-loss" role="alert">{revealError}</p>}
+      </ConfirmModal>
     </div>
   )
 }
@@ -438,6 +483,7 @@ function ModelCatalog({
   allProviders: UpstreamProvider[]
   onChanged: () => void | Promise<void>
 }) {
+  const { confirm, ConfirmModal: ConfirmActionModal } = useConfirm()
   const [upstreamModel, setUpstreamModel] = useState('')
   const [contextWindow, setContextWindow] = useState('')
   const [maxOutput, setMaxOutput] = useState('')
@@ -555,13 +601,27 @@ function ModelCatalog({
     }
   }
 
+  function requestCopyModels(sourceProvider: UpstreamProvider) {
+    const sourceModels = models.filter((m) => m.upstream_provider_id === sourceProvider.id)
+    if (sourceModels.length === 0) {
+      setError(`No models to copy from "${sourceProvider.label}".`)
+      return
+    }
+    confirm({
+      title: 'Copy upstream models',
+      message: `Copy ${sourceModels.length} model(s) from "${sourceProvider.label}" to "${provider.label}"?`,
+      variant: 'primary',
+      confirmText: 'Copy models',
+      onConfirm: () => { void copyModelsFrom(sourceProvider) },
+    })
+  }
+
   async function copyModelsFrom(sourceProvider: UpstreamProvider) {
     const sourceModels = models.filter((m) => m.upstream_provider_id === sourceProvider.id)
     if (sourceModels.length === 0) {
       setError(`No models to copy from "${sourceProvider.label}".`)
       return
     }
-    if (!confirm(`Copy ${sourceModels.length} model(s) from "${sourceProvider.label}" to "${provider.label}"?`)) return
     setBusy(true)
     setError('')
     try {
@@ -583,8 +643,17 @@ function ModelCatalog({
     }
   }
 
+  function confirmRemove(model: UpstreamModel) {
+    confirm({
+      title: 'Remove upstream model',
+      message: `Remove "${model.upstream_model}" from this provider's catalog? Alias configs using it must be removed first.`,
+      variant: 'primary',
+      confirmText: 'Remove model',
+      onConfirm: () => { void remove(model) },
+    })
+  }
+
   async function remove(model: UpstreamModel) {
-    if (!confirm(`Remove "${model.upstream_model}" from this provider's catalog? Alias configs using it must be removed first.`)) return
     setBusy(true)
     setError('')
     try {
@@ -632,6 +701,7 @@ function ModelCatalog({
           <input
             className="input"
             placeholder="Search models by name..."
+            aria-label="Search models by name"
             value={importSearch}
             onChange={(e) => setImportSearch(e.target.value)}
           />
@@ -674,7 +744,7 @@ function ModelCatalog({
               <p className="text-sm text-muted">No models registered yet. Other providers with the same base URL have models — copy them:</p>
               <div className="flex flex-wrap gap-2">
                 {sameUrlProviders.map((sp) => (
-                  <Button key={sp.id} variant="secondary" size="sm" onClick={() => void copyModelsFrom(sp)} disabled={busy}>
+                  <Button key={sp.id} variant="secondary" size="sm" onClick={() => requestCopyModels(sp)} disabled={busy}>
                     Copy from {sp.label} ({models.filter((m) => m.upstream_provider_id === sp.id).length} models)
                   </Button>
                 ))}
@@ -695,7 +765,7 @@ function ModelCatalog({
                 Supports streaming
               </label>
               <CapabilityEditor key={`${m.upstream_model}:${m.capabilities ?? ''}`} providerId={provider.id} model={m} disabled={busy} onChanged={onChanged} onError={setError} />
-              <Button variant="ghost" size="sm" className="ml-auto text-loss" onClick={() => void remove(m)} disabled={busy}>Remove</Button>
+              <Button variant="ghost" size="sm" className="ml-auto text-loss" onClick={() => confirmRemove(m)} disabled={busy}>Remove</Button>
             </div>
           ))}
         </div>
@@ -708,7 +778,8 @@ function ModelCatalog({
         <label className="flex items-center gap-2 py-2 text-xs text-muted"><input type="checkbox" checked={supportsStreaming} onChange={(event) => setSupportsStreaming(event.target.checked)} />Supports streaming</label>
         <Button type="submit" disabled={busy}>{busy ? 'Adding…' : 'Add model'}</Button>
       </form>
-      {error && <p className="text-xs text-loss">{error}</p>}
+      {error && <p className="text-xs text-loss" role="alert">{error}</p>}
+      {ConfirmActionModal}
     </div>
   )
 }

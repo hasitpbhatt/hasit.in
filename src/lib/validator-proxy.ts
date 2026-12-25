@@ -279,8 +279,156 @@ export async function fetchOpenAiModels(input: {
   return { models, status, category: 'success', message: `Loaded ${models.length} models.`, debug }
 }
 
+export type SurfaceId = 'chat' | 'responses' | 'anthropic' | 'decisions'
+
+export const VALIDATION_SURFACES: readonly SurfaceId[] = ['chat', 'responses', 'anthropic', 'decisions']
+
+/** Normalize a caller-supplied surface; missing means the legacy chat check. */
+export function parseValidationSurface(value: unknown): SurfaceId | null {
+  if (value === undefined) return 'chat'
+  return typeof value === 'string' && (VALIDATION_SURFACES as readonly string[]).includes(value)
+    ? value as SurfaceId
+    : null
+}
+
+/** Map any endpoint base to the concrete URL for a surface. */
+export function surfaceEndpoint(endpoint: URL, surface: SurfaceId): URL {
+  const next = new URL(endpoint.toString())
+  const basePath = next.pathname.replace(/\/+$/, '')
+  const suffix = surface === 'chat'
+    ? ['chat', 'completions']
+    : surface === 'responses'
+      ? ['responses']
+      : surface === 'anthropic'
+        ? ['messages']
+        : ['decisions']
+  const joinedSuffix = suffix.join('/')
+  // Accept a URL that already ends in the surface path (plus /v1 on chat).
+  const lower = basePath.toLowerCase()
+  const already = surface === 'chat'
+    ? lower.endsWith(`/${joinedSuffix}`) || lower.endsWith(`/v1/${joinedSuffix}`)
+    : lower.endsWith(`/${joinedSuffix}`)
+  const path = already ? basePath : `${basePath}/${joinedSuffix}`
+  next.pathname = path.startsWith('/') ? path : `/${path}`
+  next.search = ''
+  next.hash = ''
+  return next
+}
+
+/** Build the provider-facing request for one validation surface. */
+export function buildValidationRequest(input: {
+  endpoint: URL
+  apiKey: string
+  model: string
+  prompt: string
+  surface: SurfaceId
+}): { url: string; headers: Record<string, string>; body: Record<string, unknown> } {
+  const url = surfaceEndpoint(input.endpoint, input.surface).toString()
+  if (input.surface === 'anthropic') {
+    return {
+      url,
+      headers: {
+        'x-api-key': input.apiKey,
+        'anthropic-version': '2023-06-01',
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: {
+        model: input.model,
+        max_tokens: 16,
+        messages: [{ role: 'user', content: input.prompt }],
+      },
+    }
+  }
+  if (input.surface === 'decisions') {
+    return {
+      url,
+      headers: {
+        'x-api-key': input.apiKey,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: {
+        model: input.model,
+        input: input.prompt,
+        options: ['pass', 'fail'],
+        max_tokens: 16,
+      },
+    }
+  }
+  if (input.surface === 'responses') {
+    return {
+      url,
+      headers: {
+        Authorization: `Bearer ${input.apiKey}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: {
+        model: input.model,
+        input: input.prompt,
+        max_output_tokens: 16,
+      },
+    }
+  }
+  return {
+    url,
+    headers: {
+      Authorization: `Bearer ${input.apiKey}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: {
+      model: input.model,
+      messages: [{ role: 'user', content: input.prompt }],
+      max_tokens: 16,
+      stream: false,
+    },
+  }
+}
+
+/** Pull the assistant text out of a response in the surface's own shape. */
+export function validationOutputText(parsed: unknown, surface: SurfaceId): string | null {
+  const record = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : null
+  if (!record) return null
+  if (surface === 'responses') {
+    const direct = typeof record.output_text === 'string' ? record.output_text : ''
+    if (direct.trim()) return direct
+    const output = Array.isArray(record.output) ? record.output : []
+    for (const item of output) {
+      if (!item || typeof item !== 'object') continue
+      const content = Array.isArray((item as { content?: unknown }).content)
+        ? (item as { content?: unknown[] }).content!
+        : []
+      for (const block of content) {
+        if (!block || typeof block !== 'object') continue
+        const text = (block as { text?: unknown }).text
+        if (typeof text === 'string' && text.trim()) return text
+      }
+    }
+    return null
+  }
+  if (surface === 'anthropic') {
+    const content = Array.isArray(record.content) ? record.content : []
+    const text = content
+      .filter((block): block is { text: string } => !!block && typeof block === 'object' && typeof (block as { text?: unknown }).text === 'string')
+      .map((block) => block.text)
+      .join('')
+    return text.trim() ? text : null
+  }
+  if (surface === 'decisions') {
+    if (record.decision === undefined || record.decision === null) return null
+    return typeof record.decision === 'string' ? record.decision : JSON.stringify(record.decision)
+  }
+  const choices = Array.isArray(record.choices)
+    ? record.choices as Array<{ message?: { content?: unknown } }>
+    : []
+  const content = choices[0]?.message?.content
+  return typeof content === 'string' && content.trim().length > 0 ? content : null
+}
+
 /**
- * Perform one bounded OpenAI-compatible chat completion check.
+ * Perform one bounded check against an OpenAI-compatible endpoint.
  *
  * The result carries a diagnostic summary plus `debug`: the exact request
  * sent and the raw upstream response, bounded by the same byte caps as the
@@ -294,15 +442,18 @@ export async function validateOpenAiEndpoint(input: {
   apiKey: string
   model: string
   prompt: string
+  surface?: SurfaceId
   allowedHosts?: readonly string[]
 }): Promise<ValidationResult> {
+  const surface = parseValidationSurface(input.surface)
   if (
+    surface === null ||
     input.endpoint.length > 2_048 ||
     input.apiKey.length === 0 || input.apiKey.length > 4_096 ||
     input.model.trim().length === 0 || input.model.length > 128 ||
     input.prompt.trim().length === 0 || input.prompt.length > 1_000
   ) {
-    return { ok: false, latencyMs: 0, status: null, category: 'invalid_input', message: 'Check the endpoint, API key, model, and test prompt lengths.' }
+    return { ok: false, latencyMs: 0, status: null, category: 'invalid_input', message: 'Check the surface, endpoint, API key, model, and test prompt lengths.' }
   }
 
   let endpoint: URL
@@ -315,37 +466,26 @@ export async function validateOpenAiEndpoint(input: {
     return { ok: false, latencyMs: 0, status: null, category: 'invalid_endpoint', message: 'Use an HTTPS endpoint without embedded credentials, query parameters, or a fragment.' }
   }
 
-  const basePath = endpoint.pathname.replace(/\/+$/, '')
-  const chatCompletionPath = ['chat', 'completions'].join('/')
-  const completionPath = endpoint.pathname.toLowerCase().endsWith(`/${chatCompletionPath}`)
-    ? basePath
-    : `${basePath}/${chatCompletionPath}`
-  endpoint.pathname = completionPath.startsWith('/') ? completionPath : `/${completionPath}`
-  endpoint.search = ''
-  endpoint.hash = ''
-
-  const requestHeaders = {
-    Authorization: `Bearer ${input.apiKey}`,
-    'Content-Type': 'application/json',
-    Accept: 'application/json',
-  }
-  const requestBody = JSON.stringify({
+  const request = buildValidationRequest({
+    endpoint,
+    apiKey: input.apiKey,
     model: input.model,
-    messages: [{ role: 'user', content: input.prompt }],
-    max_tokens: 16,
-    stream: false,
+    prompt: input.prompt,
+    surface,
   })
+  const requestHeaders = request.headers
+  const requestBody = JSON.stringify(request.body)
   const debug: ExchangeDebug = {
     request: {
       method: 'POST',
-      url: endpoint.toString(),
+      url: request.url,
       headers: headersRecord(requestHeaders),
       body: requestBody,
     },
     response: null,
   }
   const startedAt = Date.now()
-  const opened = await forwardValidatorRequest(endpoint.toString(), {
+  const opened = await forwardValidatorRequest(request.url, {
     method: 'POST',
     timeoutMs: 12_000,
     maxRedirects: 2,
@@ -427,16 +567,16 @@ export async function validateOpenAiEndpoint(input: {
       debug,
     }
   }
-  const content = (parsed as { choices?: Array<{ message?: { content?: unknown } }> } | null)
-    ?.choices?.[0]?.message?.content
-  if (typeof content !== 'string' || content.trim().length === 0) {
+  const content = validationOutputText(parsed, surface)
+  if (content === null) {
     const upstreamError = upstreamErrorFrom(body.text, input.apiKey)
+    const expected = surface === 'chat' ? 'chat-completion' : surface === 'responses' ? 'Responses' : surface === 'anthropic' ? 'Anthropic Messages' : 'decision'
     return {
       ok: false,
       latencyMs,
       status,
       category: 'invalid_response',
-      message: 'The response was JSON but did not match the expected chat-completion format.',
+      message: `The response was JSON but did not match the expected ${expected} format.`,
       ...(upstreamError ? { upstreamError } : {}),
       debug,
     }

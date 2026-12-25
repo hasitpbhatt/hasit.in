@@ -2,6 +2,8 @@ import type { UserRow } from './types.ts';
 import { newId } from './crypto.ts';
 import { generateReferralCode } from './validate.ts';
 
+export const STARTER_CREDITS = 10_000;
+
 type CentralIdentity = {
   sub: string;
   email: string;
@@ -60,6 +62,7 @@ export async function resolveFreellmUser(
 
   const now = Date.now();
   const id = newId();
+  const starterCredits = identity.email_verified === false ? 0 : STARTER_CREDITS;
   const user: UserRow = {
     id,
     email,
@@ -68,7 +71,7 @@ export async function resolveFreellmUser(
     avatar_url: identity.picture?.trim() || null,
     password_hash: null,
     referral_code: generateReferralCode(),
-    balance_credits: 0,
+    balance_credits: starterCredits,
     role: configuredAdmins.has(email) ? 'admin' : 'user',
     tier: 'free',
     email_verified: identity.email_verified === false ? 0 : 1,
@@ -90,6 +93,17 @@ export async function resolveFreellmUser(
 
   const created = await db.prepare(EMAIL_SQL).bind(email).first<UserRow>();
   const finalUser = created ?? user;
+  if (starterCredits > 0 && finalUser.email_verified === 1) {
+    // Deterministic ID makes the starter grant idempotent even if two first
+    // logins race to provision the same account.
+    await db.prepare(
+      `INSERT OR IGNORE INTO freellm_credit_ledger (id, user_id, delta, reason, meta, created_at)
+       VALUES (?, ?, ?, 'signup_bonus', ?, ?)`,
+    ).bind(
+      `starter:${finalUser.id}`, finalUser.id, STARTER_CREDITS,
+      JSON.stringify({ source: 'starter_credits' }), now,
+    ).run();
+  }
   await linkIdentity(db, finalUser.id, sub, email, finalUser.email_verified === 1);
   return finalUser;
 }

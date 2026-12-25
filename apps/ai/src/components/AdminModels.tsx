@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { api, ApiError } from '../lib/api'
 import { appPath } from '../lib/app-path'
-import { Button, Card } from '../components/ui'
+import { Button, Card, useConfirm } from '../components/ui'
 import { Sparkline } from './Sparkline'
 import type { ModelAlias, ModelProvider, UpstreamModel, UpstreamProvider } from '../lib/types'
 
@@ -31,6 +31,7 @@ export default function AdminModels() {
   const [error, setError] = useState('')
   const [cleaning, setCleaning] = useState(false)
   const [cleanupMsg, setCleanupMsg] = useState('')
+  const { confirm, ConfirmModal } = useConfirm()
 
   const load = useCallback(async () => {
     try {
@@ -51,8 +52,17 @@ export default function AdminModels() {
     void load()
   }, [load])
 
+  function confirmCleanup() {
+    confirm({
+      title: 'Clean up model aliases',
+      message: 'Disable all model aliases with no active providers or all providers down/with no keys? This can be undone by re-enabling.',
+      variant: 'primary',
+      confirmText: 'Clean up',
+      onConfirm: () => { void cleanup() },
+    })
+  }
+
   async function cleanup() {
-    if (!confirm('Disable all model aliases with no active providers or all providers down/with no keys? This can be undone by re-enabling.')) return
     setCleaning(true)
     setCleanupMsg('')
     try {
@@ -90,7 +100,7 @@ export default function AdminModels() {
           </p>
           {cleanupMsg ? <p className="mt-1 text-sm text-muted">{cleanupMsg}</p> : null}
         </div>
-        <Button variant="secondary" size="sm" onClick={cleanup} disabled={cleaning}>{cleaning ? 'Cleaning…' : 'Cleanup broken/empty aliases'}</Button>
+        <Button variant="secondary" size="sm" onClick={confirmCleanup} disabled={cleaning}>{cleaning ? 'Cleaning…' : 'Cleanup broken/empty aliases'}</Button>
       </div>
 
       <NewAliasForm onCreated={load} />
@@ -104,6 +114,7 @@ export default function AdminModels() {
       {models.map((model) => (
         <AliasCard key={model.id} model={model} onChanged={load} />
       ))}
+      {ConfirmModal}
     </div>
   )
 }
@@ -118,6 +129,7 @@ function AliasCard({ model, onChanged }: { model: ModelAlias; onChanged: () => v
   const [dailyMetrics, setDailyMetrics] = useState<{ day: string; value: number }[] | null>(null)
   const [metricsError, setMetricsError] = useState('')
   const [testResults, setTestResults] = useState<Record<string, TestResult>>({})
+  const { confirm, ConfirmModal } = useConfirm()
 
   async function testProvider(providerId: string) {
     setBusyKey(`test:${providerId}`)
@@ -164,15 +176,17 @@ function AliasCard({ model, onChanged }: { model: ModelAlias; onChanged: () => v
     }
   }
 
-  async function deleteAlias() {
+  function confirmDeleteAlias() {
     const labels = model.providers.map((p) => p.label).join(', ') || 'none'
-    if (
-      !confirm(
-        `Delete alias "${model.label}" (${model.slug})? This also deletes its ${model.providers.length} provider config${model.providers.length === 1 ? '' : 's'}: ${labels}. This cannot be undone.`,
-      )
-    ) {
-      return
-    }
+    confirm({
+      title: 'Delete model alias',
+      message: `Delete alias "${model.label}" (${model.slug})? This also deletes its ${model.providers.length} provider config${model.providers.length === 1 ? '' : 's'}: ${labels}. This cannot be undone.`,
+      confirmText: 'Delete alias',
+      onConfirm: () => { void deleteAlias() },
+    })
+  }
+
+  async function deleteAlias() {
     setBusyKey(`delete-alias:${model.id}`)
     setActionError('')
     try {
@@ -186,8 +200,16 @@ function AliasCard({ model, onChanged }: { model: ModelAlias; onChanged: () => v
     }
   }
 
+  function confirmDeleteProvider(provider: ModelProvider) {
+    confirm({
+      title: 'Delete provider config',
+      message: `Delete provider config "${provider.label}" (${provider.base_url} · ${provider.upstream_model})? This cannot be undone.`,
+      confirmText: 'Delete config',
+      onConfirm: () => { void deleteProvider(provider) },
+    })
+  }
+
   async function deleteProvider(provider: ModelProvider) {
-    if (!confirm(`Delete provider config "${provider.label}" (${provider.base_url} · ${provider.upstream_model})? This cannot be undone.`)) return
     setBusyKey(`delete:${provider.id}`)
     setActionError('')
     try {
@@ -253,7 +275,7 @@ function AliasCard({ model, onChanged }: { model: ModelAlias; onChanged: () => v
           <Button variant="ghost" onClick={() => toggleProvider(provider)} disabled={busyKey !== null}>
             {busy(`toggle:${provider.id}`) ? 'Saving…' : provider.active === 0 ? 'Enable' : 'Disable'}
           </Button>
-          <Button variant="ghost" onClick={() => deleteProvider(provider)} disabled={busyKey !== null} className="text-loss">
+          <Button variant="ghost" onClick={() => confirmDeleteProvider(provider)} disabled={busyKey !== null} className="text-loss">
             {busy(`delete:${provider.id}`) ? 'Deleting…' : 'Delete'}
           </Button>
         </div>
@@ -391,7 +413,7 @@ function AliasCard({ model, onChanged }: { model: ModelAlias; onChanged: () => v
           variant="ghost"
           size="sm"
           className="text-loss"
-          onClick={() => void deleteAlias()}
+          onClick={confirmDeleteAlias}
           disabled={busy(`delete-alias:${model.id}`)}
         >
           {busy(`delete-alias:${model.id}`) ? 'Deleting…' : 'Delete alias'}
@@ -422,6 +444,7 @@ function AliasCard({ model, onChanged }: { model: ModelAlias; onChanged: () => v
       </div>
 
       <AddProviderForm modelId={model.id} onCreated={onChanged} />
+      {ConfirmModal}
     </Card>
   )
 }

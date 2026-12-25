@@ -11,7 +11,7 @@ type LedgerEntry = { delta: number; reason: string; meta: Record<string, unknown
 type EarnState = {
   verified: boolean
   checkin: { checked_in_today: boolean; streak: number; today_reward: number }
-  referral: { code: string; pending: number; qualified: number }
+  referral: { code: string; pending: number; qualified: number; total_earned: number }
 }
 
 const REASON_LABELS: Record<string, string> = {
@@ -92,10 +92,10 @@ export default function Dashboard() {
   const hasCheckedIn = earn?.checkin.checked_in_today ?? false
   const hasBalance = user.balance_credits > 0
   const checklist = [
-    { done: earn?.verified ?? false, label: 'Verify your email', detail: 'Unlocks earning', to: '/earn' },
+    { done: earn?.verified ?? false, label: 'Google-verified email', detail: 'Required to earn', to: '/earn' },
     { done: hasCheckedIn, label: 'Check in today', detail: '+50,000 cr', to: '/earn#today-section' },
     { done: hasBalance, label: 'Earn your first credits', detail: 'Check-in, tasks, referrals', to: '/earn#arcade-section' },
-    { done: (earn?.referral.qualified ?? 0) > 0, label: 'Invite a friend', detail: '+500,000 cr when they qualify', to: '/earn#referral-section' },
+    { done: (earn?.referral.qualified ?? 0) > 0, label: 'Invite a friend', detail: 'Up to +500,000 cr across milestones', to: '/earn#referral-section' },
   ]
   const completed = checklist.filter((item) => {
     if (typeof item.done === 'boolean') return item.done
@@ -151,7 +151,10 @@ export default function Dashboard() {
                 Check in
               </Button>
               <p className="mt-1 text-xs text-muted">
-                Verify your email first — <Link to="/earn" className="text-accent hover:underline">get a verification link on the Earn page →</Link>
+                Your Google account&apos;s email must be verified first —{' '}
+                <Link to={loginHref('/dashboard')} className="text-accent hover:underline">sign in again with Google →</Link>
+                {' '}or refresh status on the{' '}
+                <Link to="/earn" className="text-accent hover:underline">Earn page</Link>.
               </p>
             </>
           ) : (
@@ -165,10 +168,12 @@ export default function Dashboard() {
         <Card className="p-4">
           <p className="text-xs uppercase tracking-wide text-muted">Referrals</p>
           <p className="num mt-1 text-2xl font-semibold">
-            {earn?.referral.qualified ?? 0}
-            <span className="text-sm text-muted"> paid</span>
+            {(earn?.referral.total_earned ?? 0).toLocaleString('en-US')}
+            <span className="text-sm text-muted"> cr earned</span>
           </p>
-          <p className="num text-xs text-muted">{earn?.referral.pending ?? 0} pending</p>
+          <p className="num text-xs text-muted">
+            {earn?.referral.qualified ?? 0} paid · {earn?.referral.pending ?? 0} pending
+          </p>
           <Link to="/earn#referral-section" className="mt-2 inline-block text-sm text-accent hover:underline">Invite →</Link>
         </Card>
       </div>

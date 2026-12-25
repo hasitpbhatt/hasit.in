@@ -38,6 +38,41 @@ export const ALLOWED_ORIGINS = new Set([
   ...VALID_APPS.map((app) => `https://${app}.hasit.in`),
 ]);
 
+/** Same-site path the user was trying to reach before a FreeLLM OAuth attempt. */
+function freellmNextPath(returnUrl: string | undefined): string | null {
+  if (!returnUrl) return null;
+  try {
+    const url = new URL(returnUrl);
+    const nested = url.searchParams.get('next');
+    if (nested && nested.startsWith('/') && !nested.startsWith('//')) return nested;
+    if (url.pathname !== '/' && url.pathname !== '/login') {
+      return `${url.pathname}${url.search}`;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Where to send a failed Google callback. Hasit AI failures return to its
+ * login route with the attempted path as `next`; other apps keep their
+ * existing landing pages.
+ */
+export function oauthFailureUrl(app: ValidApp, error: string, returnUrl?: string): string {
+  const message = error || 'auth_failed';
+  if (app === 'freellm') {
+    const url = new URL(AI_LOGIN_URL);
+    url.searchParams.set('error', message);
+    const next = freellmNextPath(returnUrl);
+    if (next) url.searchParams.set('next', next);
+    return url.toString();
+  }
+  const url = new URL(app === 'quizify' ? 'https://quizify.hasit.in/' : 'https://hasit.in/');
+  url.searchParams.set('error', message);
+  return url.toString();
+}
+
 export function trustedReturnUrl(value: string | undefined, app: ValidApp): string {
   const isFreeLlm = app === 'freellm';
   const fallback = isFreeLlm ? AI_LOGIN_URL : `https://${app}.hasit.in`;

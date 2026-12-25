@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { Link, NavLink, useLocation } from 'react-router-dom'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../lib/useAuth'
+import { SIGNED_OUT_ROUTE } from '../../lib/login-redirect'
 import { Credits } from '../ui'
 
 // Core destinations stay reachable from Chat even while the bottom tab bar is
@@ -36,7 +37,13 @@ const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled
 export function MobileMenu({ open, onClose, returnFocusRef }: MobileMenuProps) {
   const { user, logout } = useAuth()
   const location = useLocation()
+  const navigate = useNavigate()
   const onChat = location.pathname.startsWith('/chat')
+  const handleSignOut = async () => {
+    onClose()
+    await logout()
+    navigate(SIGNED_OUT_ROUTE, { replace: true })
+  }
   const panelRef = useRef<HTMLDivElement>(null)
   const wasOpenRef = useRef(false)
   const [mounted, setMounted] = useState(open)
@@ -259,7 +266,7 @@ export function MobileMenu({ open, onClose, returnFocusRef }: MobileMenuProps) {
             </a>
             <button
               type="button"
-              onClick={() => { onClose(); void logout() }}
+              onClick={() => void handleSignOut()}
               className="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted hover:bg-surface-2 hover:text-content"
             >
               <span aria-hidden="true">⏻</span> Sign out

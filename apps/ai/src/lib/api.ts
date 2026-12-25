@@ -1,3 +1,6 @@
+import { fetchWithAuthRetry } from './auth-fetch.ts'
+import { persistAccessToken, readAccessToken } from './session-refresh.ts'
+
 export class ApiError extends Error {
   status: number
   code: string
@@ -11,14 +14,16 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, accessToken: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`/api${path}`, {
+  const res = await fetchWithAuthRetry(`/api${path}`, {
     credentials: 'same-origin',
     ...init,
     headers: {
-      'Authorization': `Bearer ${accessToken}`,
       ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
       ...init?.headers,
     },
+  }, {
+    currentToken: accessToken,
+    onToken: persistAccessToken,
   })
   const body = (await res.json().catch(() => null)) as Record<string, unknown> | null
   if (!res.ok) {
@@ -57,20 +62,16 @@ export const api = {
 }
 
 async function requestLegacy<T>(path: string, init?: RequestInit): Promise<T> {
-  let accessToken: string | null = null
-  try {
-    if (typeof localStorage !== 'undefined') accessToken = localStorage.getItem('freellm_access_token')
-  } catch {
-    // Storage may be disabled; the API will report the resulting auth state.
-  }
-  const res = await fetch(`/api${path}`, {
+  const res = await fetchWithAuthRetry(`/api${path}`, {
     credentials: 'same-origin',
     ...init,
     headers: {
-      ...(accessToken ? { 'Authorization': `Bearer ${accessToken}` } : {}),
       ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
       ...init?.headers,
     },
+  }, {
+    currentToken: readAccessToken(),
+    onToken: persistAccessToken,
   })
   const body = (await res.json().catch(() => null)) as Record<string, unknown> | null
   if (!res.ok) {

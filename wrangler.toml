@@ -109,6 +109,5 @@ id = "7c8d3674dcd64c1c8a9e2b136527b4eb"
 # FREELLM_API_KEY (upstream provider key used by the pool)
 # FREELLM_MODEL (default: gemini-2.5-flash)
 # ENCRYPTION_KEY (Hasit AI key-vault encryption)
-# RESEND_API_KEY (Hasit AI email verification)
-# ADMIN_EMAIL, MAIL_FROM (optional Hasit AI runtime settings)
+# ADMIN_EMAIL (optional Hasit AI runtime setting)
 # AI_KEY_INTERVIEW (fl_… gateway token); Quizify uses the learner's scoped JWT.

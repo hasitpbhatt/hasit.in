@@ -62,6 +62,7 @@ The Worker routes `ai.hasit.in` and `freellm.hasit.in` to this app. The legacy h
 ```bash
 npm test                   # root Worker tests
 npm --prefix apps/ai test  # app tests
+npm --prefix apps/ai run test:browser  # mobile Chromium smoke against built dist (needs Playwright + Chromium)
 npm run typecheck          # root Worker typecheck
 npm --prefix apps/ai run typecheck
 npm run deploy:dry
@@ -73,7 +74,7 @@ Migrations run before code. Schema changes belong in root `migrations/`; do not 
 
 - `core_users` / `core_user_apps`: shared Google identity and refresh tokens, owned by `auth.hasit.in`.
 - `freellm_auth_identities`: maps a central JWT `sub` to `freellm_users.id`.
-- `freellm_users`, `freellm_credit_ledger`, `freellm_usage_events`: credits and metering.
+- `freellm_users`, `freellm_credit_ledger`, `freellm_usage_events`: credits and metering. Root migration `migrations/018_ai_usage_attribution.sql` adds the `freellm_usage_attribution` side table (`request_id`, nullable `token_id`, `surface` in `chat`/`responses`/`anthropic`/`decisions`); `GET /api/usage` and `GET /api/usage/export` expose per-key/per-surface totals and accept `token_id` / `surface` filters.
 - `freellm_upstream_providers` / `freellm_upstream_keys`: admin-managed encrypted pool keys.
 - `freellm_api_tokens`: `fl_…` API credentials for `/v1`. Not provider keys.
 

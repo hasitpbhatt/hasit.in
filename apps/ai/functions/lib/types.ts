@@ -19,8 +19,6 @@ export type Bindings = {
   ENVIRONMENT: string
   ENCRYPTION_KEY: string
   ADMIN_EMAIL?: string
-  MAIL_FROM?: string
-  RESEND_API_KEY?: string
   GOOGLE_CLIENT_ID?: string
   GOOGLE_CLIENT_SECRET?: string
   PUBLIC_ORIGIN?: string
@@ -140,6 +138,8 @@ export type ModelProviderRow = {
 
 export type Variables = {
   user: UserRow
+  /** Calling `fl_…` API token, or null for web sessions / app JWTs. */
+  tokenId: string | null
 }
 export type ProxyRow = {
   id: string

@@ -11,6 +11,7 @@ import type { Hono } from 'hono'
 import { aiGatewayAuthMiddleware } from '../lib/middleware'
 import { readJsonBody } from '../lib/request-body'
 import { gatewayAuthHeader } from '../lib/gateway-auth'
+import { internalSurfaceHeaders } from '../lib/usage-attribution'
 import { newId } from '../lib/crypto'
 import {
   anthropicError,
@@ -54,7 +55,11 @@ export function registerAnthropicRoutes(app: App): void {
     const requestId = newId()
     const chatResponse = await app.request('/v1/chat/completions', {
       method: 'POST',
-      headers: { ...gatewayAuthHeader(c.req.raw.headers), 'Content-Type': 'application/json' },
+      headers: {
+        ...gatewayAuthHeader(c.req.raw.headers),
+        ...internalSurfaceHeaders('anthropic'),
+        'Content-Type': 'application/json',
+      },
       body: JSON.stringify({
         model: request.model,
         messages: request.messages,

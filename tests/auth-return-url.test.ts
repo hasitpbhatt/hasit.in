@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ALLOWED_ORIGINS, isAppOrigin, isValidApp, trustedReturnUrl } from '../src/lib/auth/return-url.ts';
+import { ALLOWED_ORIGINS, isAppOrigin, isValidApp, oauthFailureUrl, trustedReturnUrl } from '../src/lib/auth/return-url.ts';
 
 test('FreeLLM relative return paths go through the AI login route', () => {
   assert.equal(
@@ -57,6 +57,29 @@ test('Study origin is not authorized to use another app auth endpoint', () => {
   assert.equal(isAppOrigin('https://trx2.hasit.in', 'trx'), true);
   assert.equal(isAppOrigin(undefined, 'study'), true);
   assert.equal(isAppOrigin(undefined, 'unregistered-app'), false);
+});
+
+test('FreeLLM OAuth failures return to the AI login route with the attempted next path', () => {
+  assert.equal(
+    oauthFailureUrl('freellm', 'access_denied', 'https://ai.hasit.in/login?next=%2Fchat%3Fmodel%3Dx'),
+    'https://ai.hasit.in/login?error=access_denied&next=%2Fchat%3Fmodel%3Dx',
+  );
+  assert.equal(
+    oauthFailureUrl('freellm', 'auth_failed'),
+    'https://ai.hasit.in/login?error=auth_failed',
+  );
+  assert.equal(
+    oauthFailureUrl('freellm', 'auth_failed', 'https://ai.hasit.in/login?next=//evil.example'),
+    'https://ai.hasit.in/login?error=auth_failed',
+  );
+  assert.equal(
+    oauthFailureUrl('quizify', 'auth_failed'),
+    'https://quizify.hasit.in/?error=auth_failed',
+  );
+  assert.equal(
+    oauthFailureUrl('fitness', 'access_denied'),
+    'https://hasit.in/?error=access_denied',
+  );
 });
 
 test('Interview is a supported Google auth app with its own origin', () => {

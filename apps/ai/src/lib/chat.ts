@@ -13,6 +13,9 @@ import {
   type ToolDefinition,
 } from '../../functions/lib/tools.ts'
 
+import { fetchWithAuthRetry } from './auth-fetch'
+import { persistAccessToken } from './session-refresh'
+
 export type { ToolCall, ToolChoice, ToolDefinition }
 
 export type ChatSseEvent =
@@ -180,15 +183,17 @@ export async function streamChat(
 ): Promise<StreamResult> {
   let response: Response
   try {
-    response = await fetch('/api/chat', {
+    response = await fetchWithAuthRetry('/api/chat', {
       method: 'POST',
       credentials: 'same-origin',
       headers: {
-        Authorization: `Bearer ${accessToken}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(payload),
       signal,
+    }, {
+      currentToken: accessToken,
+      onToken: persistAccessToken,
     })
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') return { completed: false, error: 'aborted' }

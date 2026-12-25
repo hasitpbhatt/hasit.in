@@ -27,7 +27,8 @@ test("mobile bottom nav: four core tabs, all thumb-reachable", () => {
 
 test("mobile bottom nav: active state and accessibility", () => {
   assert.ok(bottomNav.includes("aria-label=\"Primary mobile\""), "nav is labelled")
-  assert.ok(bottomNav.includes("aria-current"), "active tab exposes aria-current")
+  assert.ok(bottomNav.includes("<NavLink"), "active state comes from NavLink (aria-current on the anchor)")
+  assert.ok(!bottomNav.includes("<span aria-current"), "aria-current is not placed on an inner span")
   assert.ok(bottomNav.includes("aria-hidden=\"true\""), "decorative icons are hidden from AT")
   assert.ok(bottomNav.includes("isActive ? \'text-accent\'"), "active tab is accent-coloured")
 })

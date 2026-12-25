@@ -23,6 +23,7 @@ test('Dashboard check-in surfaces failures and uses the server reward preview', 
 
 test('Seasonal event banner keeps text readable and avoids a nested banner landmark', () => {
   assert.ok(!seasonal.includes('opacity: 0.15'), 'banner no longer fades its own content')
-  assert.match(seasonal, /color-mix\(in srgb, \$\{event\.banner_color\}/, 'banner tint is computed without fading text')
+  assert.ok(seasonal.includes('validHexColor(event.banner_color)'), 'banner color is sanitized before CSS use')
+  assert.match(seasonal, /color-mix\(in srgb, \$\{bannerColor\}/, 'banner tint is computed without fading text')
   assert.ok(!seasonal.includes('role="banner"'), 'no nested banner landmark inside main')
 })

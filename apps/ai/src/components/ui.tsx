@@ -1,5 +1,5 @@
-import type { ButtonHTMLAttributes, HTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import type { ButtonHTMLAttributes, HTMLAttributes, InputHTMLAttributes, KeyboardEvent as ReactKeyboardEvent, ReactNode, SelectHTMLAttributes } from 'react'
+import { createContext, useContext, useEffect, useId, useRef, useState } from 'react'
 import { formatCredits, formatExact } from '../lib/format'
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
@@ -178,8 +178,8 @@ export interface TabsContentProps {
 }
 
 export function Tabs({ value, onValueChange, className = '', children }: TabsProps) {
-  // Provide context for child components
-  const ctx = { value, onValueChange }
+  const baseId = useId()
+  const ctx = { value, onValueChange, baseId }
   return (
     <TabsContext.Provider value={ctx}>
       <div className={className}>{children}</div>
@@ -187,7 +187,7 @@ export function Tabs({ value, onValueChange, className = '', children }: TabsPro
   )
 }
 
-const TabsContext = createContext<{ value: string; onValueChange: (value: string) => void } | null>(null)
+const TabsContext = createContext<{ value: string; onValueChange: (value: string) => void; baseId: string } | null>(null)
 
 export function TabsList({ className = '', 'aria-label': ariaLabel, children }: TabsListProps) {
   return <div className={className} role="tablist" aria-label={ariaLabel}>{children}</div>
@@ -200,14 +200,35 @@ export function TabsTrigger({ value, className = '', children, disabled }: TabsT
       ctx.onValueChange(value)
     }
   }
+  const handleKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (!ctx || !['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return
+    e.preventDefault()
+    const list = e.currentTarget.closest('[role="tablist"]')
+    const tabs = Array.from(list?.querySelectorAll<HTMLButtonElement>('[role="tab"]:not([aria-disabled="true"])') ?? [])
+    if (tabs.length === 0) return
+    const index = tabs.indexOf(e.currentTarget)
+    const nextIndex = e.key === 'Home'
+      ? 0
+      : e.key === 'End'
+        ? tabs.length - 1
+        : e.key === 'ArrowRight'
+          ? (index + 1) % tabs.length
+          : (index - 1 + tabs.length) % tabs.length
+    tabs[nextIndex].focus()
+    tabs[nextIndex].click()
+  }
   const isActive = ctx?.value === value
   return (
     <button
+      id={ctx ? `${ctx.baseId}-tab-${value}` : undefined}
       role="tab"
       aria-selected={isActive}
+      aria-controls={ctx ? `${ctx.baseId}-panel-${value}` : undefined}
       aria-disabled={disabled}
-      className={`flex-1 px-3 py-2 text-sm font-medium rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-accent ${disabled ? 'opacity-50 pointer-events-none' : ''} ${isActive ? 'bg-accent text-accent-fg' : ''} ${className}`}
+      tabIndex={isActive ? 0 : -1}
+      className={`flex-1 min-h-[44px] px-3 py-2 text-sm font-medium rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-accent ${disabled ? 'opacity-50 pointer-events-none' : ''} ${isActive ? 'bg-accent text-accent-fg' : ''} ${className}`}
       onClick={handleClick}
+      onKeyDown={handleKeyDown}
     >
       {children}
     </button>
@@ -218,7 +239,16 @@ export function TabsContent({ value, className = '', children }: TabsContentProp
   const ctx = useContext(TabsContext)
   const isActive = ctx?.value === value
   if (!isActive) return null
-  return <div className={className} role="tabpanel">{children}</div>
+  return (
+    <div
+      id={ctx ? `${ctx.baseId}-panel-${value}` : undefined}
+      aria-labelledby={ctx ? `${ctx.baseId}-tab-${value}` : undefined}
+      className={className}
+      role="tabpanel"
+    >
+      {children}
+    </div>
+  )
 }
 
 /** Toast notification types */
@@ -337,6 +367,8 @@ export function ConfirmModal({
   cancelText = 'Cancel',
   variant = 'danger',
   loading = false,
+  confirmDisabled = false,
+  children,
 }: {
   isOpen: boolean
   onClose: () => void
@@ -347,10 +379,14 @@ export function ConfirmModal({
   cancelText?: string
   variant?: 'danger' | 'primary'
   loading?: boolean
+  confirmDisabled?: boolean
+  children?: ReactNode
 }) {
   const dialogRef = useRef<HTMLDivElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
   const previousFocusRef = useRef<HTMLElement | null>(null)
+  const titleId = useId()
+  const hasChildren = children !== undefined
 
   useEffect(() => {
     if (!isOpen) {
@@ -362,7 +398,14 @@ export function ConfirmModal({
     }
 
     previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    cancelRef.current?.focus()
+    if (hasChildren) {
+      const firstField = dialogRef.current?.querySelector<HTMLElement>(
+        'input:not([disabled]), textarea:not([disabled]), select:not([disabled])',
+      )
+      ;(firstField ?? cancelRef.current)?.focus()
+    } else {
+      cancelRef.current?.focus()
+    }
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -394,12 +437,12 @@ export function ConfirmModal({
 
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [isOpen, onClose])
+  }, [isOpen, onClose, hasChildren])
 
   if (!isOpen) return null
 
   return (
-    <div className="modal-overlay animate-slide-up" onClick={onClose} role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div className="modal-overlay animate-slide-up" onClick={onClose} role="dialog" aria-modal="true" aria-labelledby={titleId}>
       <div
         ref={dialogRef}
         tabIndex={-1}
@@ -407,10 +450,11 @@ export function ConfirmModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="p-4 border-b border-line">
-          <h2 id="confirm-title" className="text-lg font-semibold text-content">{title}</h2>
+          <h2 id={titleId} className="text-lg font-semibold text-content">{title}</h2>
         </div>
         <div className="p-4">
           <p className="text-sm text-muted">{message}</p>
+          {children}
         </div>
         <div className="flex items-center justify-end gap-2 p-4 border-t border-line">
           <button
@@ -426,7 +470,7 @@ export function ConfirmModal({
             type="button"
             className={variant === 'danger' ? 'btn btn-danger btn-sm' : 'btn btn-primary btn-sm'}
             onClick={onConfirm}
-            disabled={loading}
+            disabled={loading || confirmDisabled}
           >
             {loading ? '…' : confirmText}
           </button>

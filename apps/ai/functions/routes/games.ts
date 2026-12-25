@@ -183,7 +183,7 @@ function verifiedGate(user: { email_verified: number }) {
   if (user.email_verified !== 1) {
     return {
       error: 'verification_required',
-      message: 'Verify your email on the Earn page before playing for credits.',
+      message: 'Your Google account email must be verified to play for credits. Sign in again with a verified Google account.',
     } as const
   }
   return null
@@ -398,6 +398,10 @@ app.get('/api/games/status', centralAuthMiddleware, async (c) => {
   const xp = await arcadeXp(c.env.DB, user.id)
   const level = levelForXp(xp)
   const nextRow = ARCADE_LEVELS.find((r) => r.level === level + 1) ?? null
+  const nextLevel = nextRow
+  const nextLevelInfo = nextLevel
+    ? { level: nextLevel.level, xp: nextLevel.xp, reward: levelBonus(nextLevel.level) }
+    : null
   const claimed = await claimedLevels(c.env.DB, user.id)
   const pendingLevel = ARCADE_LEVELS.map((r) => r.level)
     .filter((lv) => lv <= level && !claimed.has(lv))
@@ -410,6 +414,7 @@ app.get('/api/games/status', centralAuthMiddleware, async (c) => {
       xp,
       max_level: ARCADE_MAX_LEVEL,
       next_xp: nextRow ? nextRow.xp : null,
+      next_level: nextLevelInfo,
       pending: pendingLevel !== null ? { level: pendingLevel, reward: levelBonus(pendingLevel) } : null,
     },
     clear: {
@@ -432,6 +437,11 @@ app.post('/api/games/:game/start', centralAuthMiddleware, async (c) => {
 
   const game = parseGame(c.req.param('game'))
   if (!game) return c.json({ error: 'not_found', message: 'Unknown game.' }, 404)
+
+  const blocked = await claimBlockReason(c.env.DB, user.id, 'play', game)
+  if (blocked.error !== 'already_claimed') {
+    return c.json({ error: blocked.error, message: blocked.message }, 409)
+  }
 
   const id = newId()
   const timestamp = now()

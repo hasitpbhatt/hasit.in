@@ -66,7 +66,7 @@ export function MobileBottomNav() {
               {({ isActive }) => (
                 <>
                   <tab.icon active={isActive} />
-                  <span aria-current={isActive ? 'page' : undefined}>{tab.label}</span>
+                  <span>{tab.label}</span>
                 </>
               )}
             </NavLink>

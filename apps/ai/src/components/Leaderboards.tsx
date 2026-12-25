@@ -43,28 +43,42 @@ export default function Leaderboards() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [weekStart, setWeekStart] = useState<number | null>(null)
+  const [refreshTick, setRefreshTick] = useState(0)
 
   // Ref cache: holds fetched leaderboard data so switching tabs is instant.
   // Kept in a ref (not state) to avoid the effect re-triggering on every
   // write, which would cause a redundant render and a cascading setState.
   const cacheRef = useRef<Partial<Record<LeaderboardType, LeaderboardEntry[]>>>({})
+  const weekStartRef = useRef<Partial<Record<LeaderboardType, number | null>>>({})
 
   useEffect(() => {
+    const onReward = () => {
+      cacheRef.current = {}
+      weekStartRef.current = {}
+      setRefreshTick((tick) => tick + 1)
+    }
+    window.addEventListener('earn-reward', onReward)
+    return () => window.removeEventListener('earn-reward', onReward)
+  }, [])
+
+  useEffect(() => {
+    setWeekStart(weekStartRef.current[activeTab] ?? null)
     const cached = cacheRef.current[activeTab]
     if (cached !== undefined) {
       setData((prev) => ({ ...prev, [activeTab]: cached }))
+      setLoading(false)
       setError('')
       return
     }
     let mounted = true
     setLoading(true)
     setError('')
-    setWeekStart(null)
     api.get<LeaderboardResponse>(leaderboardConfig[activeTab].endpoint)
       .then((res) => {
         if (mounted) {
           setData((prev) => ({ ...prev, [activeTab]: res.entries }))
           cacheRef.current[activeTab] = res.entries
+          weekStartRef.current[activeTab] = res.week_start ?? null
           setWeekStart(res.week_start ?? null)
         }
       })
@@ -76,7 +90,7 @@ export default function Leaderboards() {
       })
       .finally(() => { if (mounted) setLoading(false) })
     return () => { mounted = false }
-  }, [activeTab])
+  }, [activeTab, refreshTick])
 
   const entries = data[activeTab] || []
   const config = leaderboardConfig[activeTab]
@@ -115,7 +129,20 @@ export default function Leaderboards() {
                 <span className="ml-2">Loading…</span>
               </div>
             ) : error ? (
-              <p className="py-8 text-center text-xs text-loss" role="alert">{error}</p>
+              <div className="py-8 text-center">
+                <p className="text-xs text-loss" role="alert">{error}</p>
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm mt-3"
+                  onClick={() => {
+                    cacheRef.current = {}
+                    weekStartRef.current = {}
+                    setRefreshTick((tick) => tick + 1)
+                  }}
+                >
+                  Retry
+                </button>
+              </div>
             ) : entries.length === 0 ? (
               <p className="text-center text-muted py-8">No entries yet — be the first!</p>
             ) : (
@@ -156,7 +183,7 @@ export default function Leaderboards() {
       </Tabs>
 
       <p className="text-center text-xs text-muted">
-        Leaderboards update weekly. Play arcade games, maintain your streak, and invite friends to climb the ranks!
+        Leaderboards refresh automatically as people play. Play arcade games, maintain your streak, and invite friends to climb the ranks!
       </p>
     </Card>
   )

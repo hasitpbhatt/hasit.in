@@ -26,3 +26,18 @@ export function shouldSubmitOnEnter(viewportWidth: number, shiftKey: boolean): b
 export function chatComposerPlaceholder(hasVision: boolean): string {
   return hasVision ? 'Message or attach an image…' : 'Message…'
 }
+
+export type ChatCostEstimate = {
+  estimated_credits: number
+  sufficient: boolean
+  spendable: number
+}
+
+/** Always-visible credit semantics plus the server's worst-case reserve estimate. */
+export function formatChatCostHint(balance: number, estimate: ChatCostEstimate | null): string {
+  if (!estimate) return `1 cr = 1 token · Balance ${balance.toLocaleString('en-US')} cr`
+  if (!estimate.sufficient) {
+    return `1 cr = 1 token · Estimated up to ${estimate.estimated_credits.toLocaleString('en-US')} cr · only ${estimate.spendable.toLocaleString('en-US')} spendable`
+  }
+  return `1 cr = 1 token · Estimated up to ${estimate.estimated_credits.toLocaleString('en-US')} cr · Balance ${balance.toLocaleString('en-US')} cr`
+}

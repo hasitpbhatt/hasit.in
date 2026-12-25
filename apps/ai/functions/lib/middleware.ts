@@ -18,7 +18,7 @@ async function loadUser(db: D1Database, userId: string): Promise<UserRow | null>
  * Resolves a `fl_…` API token (Bearer header or suffix) to its user, refreshing
  * last_used_at. Returns null when the token is unknown or malformed.
  */
-async function loadUserByApiToken(db: D1Database, token: string): Promise<UserRow | null> {
+async function loadUserByApiToken(db: D1Database, token: string): Promise<(UserRow & { token_id: string }) | null> {
   const row = await db
     .prepare(
       `SELECT u.*, t.id AS token_id FROM freellm_api_tokens t JOIN freellm_users u ON u.id = t.user_id WHERE t.token_hash = ?`,
@@ -48,6 +48,7 @@ export const requireAuth = createMiddleware<Env>(async (c, next) => {
     return c.json({ error: 'unauthorized', message: 'Sign in to continue.' }, 401)
   }
   c.set('user', user)
+  c.set('tokenId', null)
   await next()
 })
 
@@ -79,6 +80,7 @@ function centralizedAuthForApps(allowedApps: (payload: HasitJWTPayload) => boole
 
       const user = await resolveFreellmUser(c.env.DB, payload as HasitJWTPayload, c.env.ADMIN_EMAIL)
       c.set('user', user)
+      c.set('tokenId', null)
       await next()
     } catch (error) {
       console.error('[freellm] central auth failed:', error)
@@ -120,9 +122,11 @@ export const aiGatewayAuthMiddleware = createMiddleware<Env>(async (c, next) => 
   if (!bearer) return c.json(SIGN_IN, 401)
 
   if (bearer.startsWith('fl_')) {
-    const user = await loadUserByApiToken(c.env.DB, bearer)
-    if (!user) return c.json(INVALID_TOKEN, 401)
+    const row = await loadUserByApiToken(c.env.DB, bearer)
+    if (!row) return c.json(INVALID_TOKEN, 401)
+    const { token_id, ...user } = row
     c.set('user', user)
+    c.set('tokenId', token_id)
     return next()
   }
 
@@ -132,6 +136,7 @@ export const aiGatewayAuthMiddleware = createMiddleware<Env>(async (c, next) => 
   }
   try {
     c.set('user', await resolveFreellmUser(c.env.DB, payload, c.env.ADMIN_EMAIL))
+    c.set('tokenId', null)
     return next()
   } catch (error) {
     console.error('[freellm] gateway auth failed:', error)
@@ -151,6 +156,12 @@ export const getCentralUser = (c: { get(key: string): unknown }): UserRow => {
   const user = c.get('user') as UserRow | undefined
   if (!user) throw new Error('User not set - centralAuthMiddleware must run first')
   return user
+}
+
+/** API token id for the current request, when authenticated with `fl_…`. */
+export const getTokenId = (c: { get(key: string): unknown }): string | null => {
+  const tokenId = c.get('tokenId')
+  return typeof tokenId === 'string' && tokenId.length > 0 ? tokenId : null
 }
 
 /**

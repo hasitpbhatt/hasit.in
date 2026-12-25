@@ -18,7 +18,7 @@ const templates = [
     platform: 'discord',
     label: 'Discord',
     icon: '🎮',
-    text: (link: string) => `Free AI models on Hasit AI. 500k credits each when you qualify. ${link}`,
+    text: (link: string) => `Free AI models on Hasit AI. Earn up to 500k credits each through referral milestones. ${link}`,
     color: 'hover:bg-[#5865F2] hover:text-white',
   },
   {
