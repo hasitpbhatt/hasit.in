@@ -326,3 +326,17 @@ html.dark-theme {
   50% { transform: scale(1.08); }
   100% { transform: scale(1); }
 }
+
+/* Touch targets: the shared theme toggle ships at 36px, which is under the
+   44px minimum on touch hardware. The existing mobile rule only set min-size;
+   pinning width/height keeps it 44px at every breakpoint. */
+.theme-toggle {
+  width: 44px;
+  height: 44px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .memory-card.matched .memory-card-front {
+    animation: none;
+  }
+}

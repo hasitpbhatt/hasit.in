@@ -33,11 +33,32 @@ export type ChatCostEstimate = {
   spendable: number
 }
 
-/** Always-visible credit semantics plus the server's worst-case reserve estimate. */
+/**
+ * Roughly how many credits one short chat exchange consumes (prompt + reply).
+ * A deliberately round, documented assumption — not a measurement. Long
+ * prompts, attachments and reasoning models cost more.
+ */
+export const QUESTIONS_TOKENS_ASSUMPTION = 2_500
+
+/** How many typical exchanges a balance buys, floored at zero. */
+export function typicalQuestions(credits: number): number {
+  if (!Number.isFinite(credits) || credits <= 0) return 0
+  return Math.floor(credits / QUESTIONS_TOKENS_ASSUMPTION)
+}
+
+/**
+ * Credits → a sentence a person can act on. Names the task unit ("questions")
+ * and keeps the balance visible, because the number is the thing people check.
+ */
 export function formatChatCostHint(balance: number, estimate: ChatCostEstimate | null): string {
-  if (!estimate) return `1 cr = 1 token · Balance ${balance.toLocaleString('en-US')} cr`
+  const affordable = (credits: number) => `≈ ${typicalQuestions(credits).toLocaleString('en-US')} questions left`
+  const shown = `${balance.toLocaleString('en-US')} cr · ${affordable(balance)}`
+  if (!estimate) return `Balance ${shown}`
+  const thisTurn = `this message ≈ ${estimate.estimated_credits.toLocaleString('en-US')} cr`
   if (!estimate.sufficient) {
-    return `1 cr = 1 token · Estimated up to ${estimate.estimated_credits.toLocaleString('en-US')} cr · only ${estimate.spendable.toLocaleString('en-US')} spendable`
+    // The cap is what can actually be spent on this model, so the question
+    // count must come from spendable — not the larger global balance.
+    return `only ${estimate.spendable.toLocaleString('en-US')} cr spendable · ${affordable(estimate.spendable)}`
   }
-  return `1 cr = 1 token · Estimated up to ${estimate.estimated_credits.toLocaleString('en-US')} cr · Balance ${balance.toLocaleString('en-US')} cr`
+  return `${thisTurn} · ${shown}`
 }

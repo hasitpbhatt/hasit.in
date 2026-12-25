@@ -11,7 +11,8 @@ import {
 } from '../lib/chat'
 import { getClientToolDefinitions, runClientToolCalls } from '../lib/tools'
 import { chatComposerPlaceholder, composerMaxHeight, formatChatCostHint, shouldSubmitOnEnter, type ChatCostEstimate } from '../lib/chat-mobile'
-import { hasStarterCredits, STARTER_CREDITS } from '../lib/starter'
+import { hasStarterCredits, requiresBalanceWarning } from '../lib/starter'
+import { audienceForUser, starterGreeting, taskSuggestions } from '../lib/onboarding'
 import { loginHref } from '../lib/login-redirect'
 import {
   clearChatMessages,
@@ -1035,13 +1036,13 @@ export default function Chat() {
               <div className="flex min-h-full flex-col items-center justify-center gap-3 px-2 text-center text-muted">
                 {isStarterAccount && (
                   <div className="w-full max-w-md rounded-xl border border-accent/30 bg-accent/10 px-3 py-2 text-xs text-content">
-                    You have {STARTER_CREDITS.toLocaleString('en-US')} starter credits. Ask your first question below — daily check-in earns 50,000 more.
+                    {starterGreeting(user.balance_credits)}
                   </div>
                 )}
                 <p className="text-base font-medium text-content">What can I help with?</p>
                 <p className="max-w-md text-sm">Ask {model?.label ?? 'a model'} anything.</p>
                 <div className="grid w-full max-w-md grid-cols-1 gap-2 sm:grid-cols-2">
-                  {['Explain quantum entanglement simply', 'Write a Python quicksort', 'Summarize this in 3 bullets', 'Debug this code'].map((p) => (
+                  {taskSuggestions(audienceForUser(user)).map((p) => (
                     <button
                       key={p}
                       type="button"
@@ -1234,7 +1235,7 @@ export default function Chat() {
         )}
 
         {/* Low balance warning */}
-        {user.balance_credits < 100_000 && !lowBalanceDismissed && !isStarterAccount && (
+        {requiresBalanceWarning(user.balance_credits, isStarterAccount) && !lowBalanceDismissed && (
           <div
             role="status"
             className="flex shrink-0 items-center gap-1 border-t border-line bg-surface/50 px-3 text-xs text-warn-text sm:px-4 sm:text-sm"
@@ -1380,7 +1381,7 @@ export default function Chat() {
               )}
             </div>
           </div>
-          <p id="chat-cost-hint" className="num px-1 text-xs text-muted">
+          <p id="chat-cost-hint" className="num px-1 text-xs leading-snug text-muted break-words">
             {formatChatCostHint(user.balance_credits, costEstimate)}
           </p>
           {showSendBlockReason && (

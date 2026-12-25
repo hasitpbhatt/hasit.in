@@ -17,6 +17,7 @@ const ReferralLanding = lazy(() => import('./pages/ReferralLanding'))
 const ApiDocs = lazy(() => import('./pages/ApiDocs'))
 const Providers = lazy(() => import('./pages/Providers'))
 const Validate = lazy(() => import('./pages/Validate'))
+const Trust = lazy(() => import('./pages/Trust'))
 
 export default function App() {
   return (
@@ -28,6 +29,7 @@ export default function App() {
               <Route path='/' element={<Landing />} />
               <Route path='/providers' element={<Providers />} />
               <Route path='/validate' element={<Validate />} />
+              <Route path='/trust' element={<Trust />} />
               <Route path='/dashboard' element={<Dashboard />} />
               <Route path='/chat' element={<Chat />} />
               <Route path='/earn' element={<Earn />} />

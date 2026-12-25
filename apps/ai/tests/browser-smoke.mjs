@@ -603,6 +603,8 @@ try {
     await signOut.waitFor({ timeout: 3000 })
     assert.equal(await account.isVisible(), true)
     assert.equal(await signOut.isVisible(), true)
+    assert.equal(await dialog.getByRole('link', { name: /Providers/ }).isVisible(), true)
+    assert.equal(await dialog.getByRole('link', { name: /Trust/ }).isVisible(), true)
   })
   await page.locator('button[aria-label="Close menu"]').click()
   await page.waitForTimeout(250)
@@ -611,17 +613,17 @@ try {
   await page.waitForSelector('#chat-input')
 
   await check('chat shows the starter-credit banner and the cost estimate hint', async () => {
-    assert.equal(await page.getByText(/You have 10,000 starter credits/).isVisible(), true)
+    assert.equal(await page.getByText(/You have 10,000 credits/).isVisible(), true)
     await page.fill('#chat-input', 'hello')
     await page.waitForFunction(
-      () => document.querySelector('#chat-cost-hint')?.textContent?.includes('Estimated up to 1,234 cr'),
+      () => document.querySelector('#chat-cost-hint')?.textContent?.includes('1,234 cr'),
       null,
       { timeout: 4000 },
     )
-    assert.equal(
-      await page.locator('#chat-cost-hint').innerText(),
-      '1 cr = 1 token · Estimated up to 1,234 cr · Balance 10,000 cr',
-    )
+    const hint = await page.locator('#chat-cost-hint').innerText()
+    assert.match(hint, /this message ≈ 1,234 cr/, 'cost is stated before sending')
+    assert.match(hint, /questions left/, 'credits are translated into task terms')
+    assert.match(hint, /10,000 cr/, 'balance stays visible')
   })
 
   await check('tools toggle and model details disclose browser tool state', async () => {
@@ -685,7 +687,7 @@ try {
 
     await page.getByRole('button', { name: 'New chat' }).click()
     await dialog.getByRole('button', { name: 'Start new chat' }).click()
-    await page.getByText(/You have 10,000 starter credits/).waitFor({ timeout: 3000 })
+    await page.getByText(/You have 10,000 credits/).waitFor({ timeout: 3000 })
     assert.equal(await page.getByText('Hello history', { exact: true }).count(), 0)
     assert.equal(
       await page.evaluate(() => localStorage.getItem('freellm:chat:history:v1:user_smoke')),

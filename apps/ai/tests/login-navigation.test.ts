@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { loginHref } from '../src/lib/login-redirect'
+import { MOBILE_TABS, PRIMARY_NAV, PUBLIC_NAV, SECONDARY_NAV } from '../src/components/nav/nav-config'
 
 const read = (p: string) => require('fs').readFileSync(p, 'utf8')
 
@@ -27,8 +28,18 @@ test('mobile drawer exposes core signed-in destinations from Chat and public des
   const menu = read('./src/components/nav/MobileMenu.tsx')
   const shell = read('./src/components/AppShell.tsx')
   assert.ok(menu.includes("location.pathname.startsWith('/chat')"), 'drawer detects the Chat route where bottom nav is hidden')
+  // The signed-in drawer renders the mobile tabs on Chat and the secondary
+  // routes everywhere; signed out it renders the public routes.
+  assert.ok(menu.includes('MOBILE_TABS'), 'drawer primary grid reuses the mobile tabs')
+  assert.ok(menu.includes('SECONDARY_NAV'), 'drawer secondary list reuses the shared config')
+  assert.ok(menu.includes('PUBLIC_NAV'), 'signed-out drawer reuses the shared public config')
   for (const to of ['/dashboard', '/chat', '/earn', '/models']) {
-    assert.ok(menu.includes(`to: '${to}'`) || menu.includes(`to="${to}"`), `drawer includes ${to}`)
+    assert.ok(MOBILE_TABS.some((tab) => tab.to === to), `mobile bar reaches ${to}`)
+    assert.ok(PRIMARY_NAV.some((item) => item.to === to) || menu.includes('MOBILE_TABS'), `drawer reaches ${to}`)
+  }
+  for (const to of ['/providers', '/validate', '/developers', '/usage', '/trust']) {
+    assert.ok(SECONDARY_NAV.some((item) => item.to === to), `signed-in drawer reaches ${to}`)
+    assert.ok(PUBLIC_NAV.some((item) => item.to === to) || to === '/usage' || to === '/earn', `signed-out drawer reaches ${to} where public`)
   }
   assert.ok(menu.includes('Sign in'), 'signed-out drawer offers sign in')
   assert.ok(shell.includes('aria-label="Open menu"'), 'hamburger trigger exists')

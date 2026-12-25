@@ -3,28 +3,17 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../lib/useAuth'
 import { SIGNED_OUT_ROUTE } from '../../lib/login-redirect'
 import { Credits } from '../ui'
+import { MOBILE_TABS, PRIMARY_NAV, PUBLIC_NAV, SECONDARY_NAV } from './nav-config'
 
-// Core destinations stay reachable from Chat even while the bottom tab bar is
-// hidden there. Secondary destinations live below them on other routes.
-const primaryItems = [
-  { to: '/dashboard', label: 'Home' },
-  { to: '/chat', label: 'Chat' },
-  { to: '/earn', label: 'Earn' },
-  { to: '/models', label: 'Models' },
-]
-
-const secondaryItems = [
-  { to: '/validate', label: 'Validate', desc: 'Test an endpoint without signing in' },
-  { to: '/developers', label: 'API', desc: 'OpenAI-compatible endpoint docs' },
-  { to: '/usage', label: 'Usage', desc: 'Your request history' },
-]
-
-const publicItems = [
-  { to: '/models', label: 'Models', desc: 'Browse the pool and capabilities' },
-  { to: '/providers', label: 'Providers', desc: 'Upstream models and gateways' },
-  { to: '/validate', label: 'Validate', desc: 'Test an endpoint without signing in' },
-  { to: '/developers', label: 'API', desc: 'OpenAI-compatible endpoint docs' },
-]
+// Routes come from the shared nav config so the drawer and the desktop header
+// can never drift apart. On the Chat route the bottom bar is hidden, so the
+// primary journeys are repeated at the top of the drawer there.
+const primaryItems = MOBILE_TABS.map((tab) => {
+  const match = PRIMARY_NAV.find((item) => item.to === tab.to)
+  return { to: tab.to, label: match?.label ?? tab.label }
+})
+const secondaryItems = SECONDARY_NAV.map((item) => ({ to: item.to, label: item.label, desc: item.hint ?? '' }))
+const publicItems = PUBLIC_NAV.map((item) => ({ to: item.to, label: item.label, desc: item.hint ?? '' }))
 
 interface MobileMenuProps {
   open: boolean

@@ -110,7 +110,7 @@ function generateSitemap() {
   const SUBDOMAINS = [
     { subdomain: '', paths: ['/'], priority: '1.0' },
     { subdomain: 'trx', paths: ['/'] },
-    { subdomain: 'ai', paths: ['/', '/chat', '/models', '/providers', '/validate', '/developers', '/earn'] },
+    { subdomain: 'ai', paths: ['/', '/chat', '/models', '/providers', '/validate', '/developers', '/earn', '/trust'] },
     { subdomain: 'fitness', paths: ['/'] },
     { subdomain: 'quizify', paths: ['/'] },
     { subdomain: 'interview', paths: ['/'] },

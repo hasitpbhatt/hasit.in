@@ -6,19 +6,19 @@ const read = (p: string) => require('fs').readFileSync(p, 'utf8')
 const chat = read('./src/pages/Chat.tsx')
 const route = read('./functions/routes/chat.ts')
 
-test('cost hint always explains credits and shows the balance', () => {
+test('cost hint always explains credits in task terms and shows the balance', () => {
   assert.equal(
     formatChatCostHint(10_000, null),
-    '1 cr = 1 token · Balance 10,000 cr',
+    'Balance 10,000 cr · ≈ 4 questions left',
   )
 })
 
 test('cost hint shows the estimate and shortfall when spendable credits are insufficient', () => {
   const sufficient = formatChatCostHint(10_000, { estimated_credits: 1_250, sufficient: true, spendable: 10_000 })
-  assert.equal(sufficient, '1 cr = 1 token · Estimated up to 1,250 cr · Balance 10,000 cr')
+  assert.equal(sufficient, 'this message ≈ 1,250 cr · 10,000 cr · ≈ 4 questions left')
 
   const short = formatChatCostHint(500, { estimated_credits: 9_000, sufficient: false, spendable: 500 })
-  assert.equal(short, '1 cr = 1 token · Estimated up to 9,000 cr · only 500 spendable')
+  assert.equal(short, 'only 500 cr spendable · ≈ 0 questions left')
 })
 
 test('Chat requests estimates from the server and renders the hint on every breakpoint', () => {
