@@ -75,9 +75,19 @@ test("app shell: desktop nav and mobile controls are mutually exclusive", () => 
 })
 
 test("app shell: still renders every primary destination on desktop", () => {
-  for (const label of ["Dashboard", "Chat", "Earn", "Models", "Providers", "API"]) {
+  for (const label of ["Dashboard", "Chat", "Earn", "Models", "Providers", "Validate", "API"]) {
     assert.ok(appShell.includes("label: '" + label + "'"), "top nav keeps " + label)
   }
   assert.ok(!appShell.includes("Your Keys"), "Your Keys nav item is gone")
   assert.ok(appShell.includes("user?.role === \"admin\""), "admin link stays gated by role")
+})
+
+test("app shell: signed-in desktop header exposes Validate only once, in the primary nav", () => {
+  const utilityRow = appShell.slice(appShell.indexOf('<div className="ml-auto flex min-h-[44px]'))
+  assert.equal((utilityRow.match(/to="\/validate"/g) ?? []).length, 1, "only the signed-out utility link remains")
+  assert.ok(
+    utilityRow.includes('className="min-h-[44px] flex items-center text-sm text-muted hover:text-content">Validate</Link>'),
+    "the remaining utility link is the signed-out Validate entry",
+  )
+  assert.equal((appShell.match(/label: 'Validate'/g) ?? []).length, 1, "primary nav contains Validate once")
 })

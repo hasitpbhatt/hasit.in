@@ -91,7 +91,6 @@ export default function AppShell() {
               <span className="text-sm text-muted" role="status">Checking sign-in…</span>
             ) : user ? (
               <>
-                <Link to="/validate" className="hidden min-h-[44px] items-center text-sm text-muted hover:text-content sm:flex">Validate</Link>
                 <Link
                   to="/earn"
                   title="Credit balance — earn more on the Earn page"
