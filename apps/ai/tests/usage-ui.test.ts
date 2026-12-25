@@ -41,5 +41,7 @@ test('API key rows link to filtered usage and desktop nav exposes Usage', () => 
   const docs = read('./src/pages/ApiDocs.tsx')
   const shell = read('./src/components/AppShell.tsx')
   assert.ok(docs.includes('/usage?key='), 'each API key links to its usage')
-  assert.ok(shell.includes("{ to: '/usage', label: 'Usage' }"), 'desktop primary nav includes Usage')
+  const navConfig = read('./src/components/nav/nav-config.ts')
+  assert.ok(navConfig.includes("{ to: '/usage', label: 'Usage'"), 'desktop nav includes Usage')
+  assert.ok(shell.includes('SECONDARY_NAV'), 'shell renders the Usage-bearing group')
 })

@@ -2,7 +2,7 @@ import type { UserRow } from './types.ts';
 import { newId } from './crypto.ts';
 import { generateReferralCode } from './validate.ts';
 
-export const STARTER_CREDITS = 10_000;
+export const STARTER_CREDITS = 100_000;
 
 type CentralIdentity = {
   sub: string;

@@ -72,7 +72,7 @@ test('layout changes at a breakpoint in every multi-region component', () => {
   const layoutComponents = [
     ['./src/components/AppShell.tsx', /md:flex|md:hidden/],
     ['./src/pages/Chat.tsx', /sm:w-64|lg:w-72/],
-    ['./src/pages/Landing.tsx', /md:grid-cols-3/],
+    ['./src/pages/Landing.tsx', /sm:grid-cols-2|sm:flex-row/],
   ] as const
   for (const [path, pattern] of layoutComponents) {
     assert.ok(pattern.test(read(path)), `${path} adapts at a breakpoint`)

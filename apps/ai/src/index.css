@@ -326,3 +326,25 @@ html.dark-theme {
   50% { transform: scale(1.08); }
   100% { transform: scale(1); }
 }
+
+/* Touch targets: the shared theme toggle ships at 36px, which is under the
+   44px minimum on touch hardware. Scoped here so other apps keep their own
+   sizing until they opt in. */
+.theme-toggle {
+  width: 44px;
+  height: 44px;
+}
+
+/* Keep long nav labels tappable at their narrowest without crowding the row. */
+@media (min-width: 768px) {
+  .theme-toggle {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .memory-card.matched .memory-card-front {
+    animation: none;
+  }
+}

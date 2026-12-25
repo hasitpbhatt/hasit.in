@@ -10,9 +10,11 @@ const supportEmail = ['help', 'hasit.in'].join('@')
 
 test("landing page renders the pool card with the correct destination", () => {
   const landing = read("./src/pages/Landing.tsx")
-  assert.ok(landing.includes("The Pool"), "pool card is present")
-  assert.ok(landing.includes("to=\"/models\""), "pool card links to /models")
-  assert.ok(landing.includes("Browse Models"), "pool card has its CTA")
+  const copy = read("./src/lib/landing.ts")
+  assert.ok(copy.includes("Chat across models"), "pool entry point is present as a product pillar")
+  assert.ok(landing.includes("PRODUCT_PILLARS"), "pillars render from the tested config")
+  assert.ok(copy.includes("to: '/models'"), "a pillar links to /models")
+  assert.ok(copy.includes("Browse models"), "models pillar has its CTA")
   assert.ok(!landing.includes("BYOK"), "no BYOK copy")
   assert.ok(!landing.includes("Your Key"), "no Your Key CTA")
   assert.ok(!landing.includes("to=\"/keys\""), "no /keys link")
@@ -20,17 +22,18 @@ test("landing page renders the pool card with the correct destination", () => {
 
 test("landing page: pool copy explains the value proposition", () => {
   const landing = read("./src/pages/Landing.tsx")
+  const copy = read("./src/lib/landing.ts")
   const html = read("./index.html")
   const shell = read("./src/components/AppShell.tsx")
-  assert.ok(landing.includes('Hasit AI'), "uses the canonical product brand")
+  assert.ok(copy.includes('Hasit AI'), "uses the canonical product brand")
   assert.ok(!landing.includes('freellm'), "does not present the legacy brand")
   assert.ok(html.includes('<title>Hasit AI'), "browser tab uses the canonical brand")
   assert.ok(shell.includes('brand-lockup'), "persistent app header uses the shared brand lockup")
   assert.ok(shell.includes('>AI</span>'), "persistent app header names the app")
-  assert.ok(landing.includes("Browse and use AI models"), "pool subtitle")
-  assert.ok(landing.includes("Chat directly from browser"), "browser chat")
-  assert.ok(landing.includes("Pool billing, failover included"), "pool billing")
-  assert.ok(landing.includes("Sign in with Google"), "Google sign-in surfaced")
+  assert.ok(copy.includes("Compare and choose"), "model discovery is explained as a pillar")
+  assert.ok(copy.includes("Chat across models"), "browser chat is explained")
+  assert.ok(copy.includes("OpenAI-compatible"), "pool billing/API value is explained")
+  assert.ok(shell.includes('Sign in'), "sign-in is surfaced via the shared shell")
   assert.ok(!landing.includes("OAuth connect"), "no OAuth connect copy")
 })
 
@@ -43,9 +46,9 @@ test("landing page redirects signed-in users to /dashboard", () => {
 
 test("landing page is responsive and interactive", () => {
   const landing = read("./src/pages/Landing.tsx")
-  assert.ok(landing.includes("grid md:grid-cols-3"), "cards adapt at md+, stack on mobile")
-  assert.ok(landing.includes("hover:scale-[1.02]"), "cards have hover feedback")
-  assert.ok(landing.includes("transition-all"), "hover is animated")
+  assert.ok(landing.includes("sm:grid-cols-2"), "pillars adapt at sm+, stack on mobile")
+  assert.ok(landing.includes("group-hover:"), "cards have hover feedback")
+  assert.ok(landing.includes("focus-visible:ring"), "keyboard focus is visible, not hover-only")
 })
 
 test("landing page carries the support contact", () => {

@@ -5,18 +5,11 @@ import { useAuth } from '../lib/useAuth'
 import { loginHref, SIGNED_OUT_ROUTE } from '../lib/login-redirect'
 import { MobileBottomNav } from './nav/MobileBottomNav'
 import { MobileMenu } from './nav/MobileMenu'
+import { PRIMARY_NAV, SECONDARY_NAV } from './nav/nav-config'
 import ThemeToggle from './ThemeToggle'
 
-const navItems = [
-  { to: '/dashboard', label: 'Dashboard' },
-  { to: '/chat', label: 'Chat' },
-  { to: '/earn', label: 'Earn' },
-  { to: '/usage', label: 'Usage' },
-  { to: '/models', label: 'Models' },
-  { to: '/providers', label: 'Providers' },
-  { to: '/validate', label: 'Validate' },
-  { to: '/developers', label: 'API' },
-]
+const navClass = (isActive: boolean) =>
+  `inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md px-2.5 transition-colors ${isActive ? "bg-surface-2 text-content" : "text-muted hover:text-content"}`
 
 export default function AppShell() {
   const { user, loading, logout, sessionExpired } = useAuth()
@@ -65,24 +58,19 @@ export default function AppShell() {
             </a>
           </div>
           <nav aria-label="Primary" className="-mx-1 hidden max-w-full flex-1 items-center gap-1 overflow-x-auto whitespace-nowrap px-1 text-sm [scrollbar-width:thin] md:flex">
-            {navItems.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                className={({ isActive }) =>
-                  `rounded-md px-2.5 py-2.5 transition-colors ${isActive ? "bg-surface-2 text-content" : "text-muted hover:text-content"}`
-                }
-              >
+            {PRIMARY_NAV.map((item) => (
+              <NavLink key={item.to} to={item.to} title={item.hint} className={({ isActive }) => navClass(isActive)}>
+                {item.label}
+              </NavLink>
+            ))}
+            <span className="mx-1 h-4 w-px shrink-0 bg-line" aria-hidden="true" />
+            {SECONDARY_NAV.map((item) => (
+              <NavLink key={item.to} to={item.to} title={item.hint} className={({ isActive }) => navClass(isActive)}>
                 {item.label}
               </NavLink>
             ))}
             {user?.role === "admin" && (
-              <NavLink
-                to="/admin"
-                className={({ isActive }) =>
-                  `rounded-md px-2.5 py-2.5 transition-colors ${isActive ? "bg-surface-2 text-content" : "text-muted hover:text-content"}`
-                }
-              >
+              <NavLink to="/admin" className={({ isActive }) => navClass(isActive)}>
                 Admin
               </NavLink>
             )}

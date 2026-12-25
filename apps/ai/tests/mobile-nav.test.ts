@@ -11,6 +11,7 @@ const read = (p: string) => require("fs").readFileSync(p, "utf8")
 const bottomNav = read("./src/components/nav/MobileBottomNav.tsx")
 const mobileMenu = read("./src/components/nav/MobileMenu.tsx")
 const appShell = read("./src/components/AppShell.tsx")
+const navConfig = read("./src/components/nav/nav-config.ts")
 
 test("mobile bottom nav: four core tabs, all thumb-reachable", () => {
   for (const to of ["/dashboard", "/chat", "/earn", "/models"]) {
@@ -79,9 +80,12 @@ test("app shell: desktop nav and mobile controls are mutually exclusive", () => 
 })
 
 test("app shell: still renders every primary destination on desktop", () => {
-  for (const label of ["Dashboard", "Chat", "Earn", "Models", "Providers", "Validate", "API"]) {
-    assert.ok(appShell.includes("label: '" + label + "'"), "top nav keeps " + label)
+  // Destinations now live in the shared config; the shell renders from it.
+  for (const label of ["Chat", "Models", "API", "Providers", "Credits", "Usage", "Trust", "Validate"]) {
+    assert.ok(navConfig.includes("label: '" + label + "'"), "nav keeps " + label)
   }
+  assert.ok(appShell.includes("PRIMARY_NAV.map"), "shell renders the primary group")
+  assert.ok(appShell.includes("SECONDARY_NAV.map"), "shell renders the secondary group")
   assert.ok(!appShell.includes("Your Keys"), "Your Keys nav item is gone")
   assert.ok(appShell.includes("user?.role === \"admin\""), "admin link stays gated by role")
 })
@@ -89,6 +93,6 @@ test("app shell: still renders every primary destination on desktop", () => {
 test("app shell: header exposes Validate only once (primary nav on desktop, drawer on mobile)", () => {
   const utilityRow = appShell.slice(appShell.indexOf('<div className="ml-auto flex min-h-[44px]'))
   assert.equal((utilityRow.match(/to="\/validate"/g) ?? []).length, 0, "no duplicate utility Validate link")
-  assert.equal((appShell.match(/label: 'Validate'/g) ?? []).length, 1, "primary nav contains Validate once")
+  assert.equal((navConfig.match(/to: '\/validate'/g) ?? []).length, 1, "nav config contains Validate once")
   assert.ok(appShell.includes("aria-label=\"Open menu\""), "mobile drawer remains available in every auth state")
 })

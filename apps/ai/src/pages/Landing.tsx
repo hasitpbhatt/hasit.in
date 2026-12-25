@@ -1,6 +1,10 @@
 import { Link, Navigate } from "react-router-dom"
 import { useAuth } from "../lib/useAuth"
 import { Card, AdSlot } from "../components/ui"
+import { HERO, PRODUCT_PILLARS, developerSnippet } from "../lib/landing"
+import { STARTER_CREDITS } from "../lib/starter"
+import { typicalQuestions } from "../lib/chat-mobile"
+import { trustSummary } from "../lib/trust"
 
 export default function Landing() {
   const { user, loading } = useAuth()
@@ -10,183 +14,165 @@ export default function Landing() {
     return <Navigate to="/dashboard" replace />
   }
 
+  const starterQuestions = typicalQuestions(STARTER_CREDITS)
+
   return (
     <div className="min-h-screen bg-bg flex flex-col">
-      {/* Hero */}
-      <section className="flex-1 flex flex-col items-center justify-center pt-10 pb-6 px-4 text-center">
-        <p className="mb-3 text-sm font-medium uppercase tracking-[0.14em] text-accent">Hasit ecosystem · Create</p>
-        <h1 className="text-4xl font-bold text-content mb-4 tracking-tight">
-          Put AI to work on your ideas.
+      {/* Hero: one proposition, one primary action */}
+      <section className="px-4 pt-10 pb-8 text-center sm:pt-16 sm:pb-10">
+        <p className="mb-3 text-sm font-medium uppercase tracking-[0.14em] text-accent">{HERO.eyebrow}</p>
+        <h1 className="mx-auto max-w-3xl text-3xl font-bold leading-tight tracking-tight text-content sm:text-4xl md:text-5xl">
+          {HERO.headline}
         </h1>
-        <p className="text-lg text-muted mb-8 max-w-2xl mx-auto leading-relaxed">
-          Chat with a shared pool of models, compare their strengths, and build with a compatible API. See usage costs before you send.
+        <p className="mx-auto mt-4 max-w-2xl text-base leading-relaxed text-muted sm:text-lg">
+          {HERO.subhead}
         </p>
-        <div className="flex flex-col sm:flex-row gap-4 justify-center">
-          <Link to="/chat" className="btn-primary px-8 py-3 text-sm font-medium">
+        <div className="mx-auto mt-8 flex w-full max-w-sm flex-col gap-3 sm:max-w-none sm:flex-row sm:justify-center">
+          <Link to={HERO.primaryCta.href} className="btn-primary flex min-h-[48px] items-center justify-center px-8 text-sm font-medium">
+            {HERO.primaryCta.label} →
+          </Link>
+          <Link
+            to={HERO.secondaryCta.href}
+            className="flex min-h-[48px] items-center justify-center rounded-lg border border-line px-6 text-sm text-content transition-colors hover:bg-surface-2"
+          >
+            {HERO.secondaryCta.label}
+          </Link>
+        </div>
+        <p className="mt-4 text-sm text-muted">
+          New accounts start with {STARTER_CREDITS.toLocaleString('en-US')} credits — roughly {starterQuestions} questions. No card required.
+        </p>
+      </section>
+
+      {/* The product: four concrete doors */}
+      <section className="border-t border-line bg-surface/30" aria-labelledby="pillars-heading">
+        <div className="mx-auto max-w-5xl px-4 py-12">
+          <h2 id="pillars-heading" className="text-center text-xl font-bold text-content sm:text-2xl">
+            What you can do here
+          </h2>
+          <div className="mt-8 grid gap-4 sm:grid-cols-2">
+            {PRODUCT_PILLARS.map((pillar) => (
+              <Link key={pillar.to} to={pillar.to} className="group block focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg rounded-xl">
+                <Card className="flex h-full flex-col gap-2 p-5 transition-colors group-hover:border-accent/60">
+                  <h3 className="text-base font-semibold text-content">{pillar.title}</h3>
+                  <p className="flex-1 text-sm leading-relaxed text-muted">{pillar.body}</p>
+                  <span className="mt-2 text-sm font-medium text-accent group-hover:underline" aria-hidden="true">
+                    {pillar.cta} →
+                  </span>
+                </Card>
+              </Link>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Developer proof: a real request, not a promise */}
+      <section className="border-t border-line bg-bg" aria-labelledby="dev-heading">
+        <div className="mx-auto max-w-5xl px-4 py-12">
+          <div className="grid gap-6 md:grid-cols-2 md:items-center">
+            <div>
+              <h2 id="dev-heading" className="text-xl font-bold text-content sm:text-2xl">
+                Drop-in for OpenAI-compatible clients
+              </h2>
+              <p className="mt-3 text-sm leading-relaxed text-muted">
+                Point your existing client at the Pool and keep your code. Same request shape, one key, and
+                metering you can see in Usage. Chat Completions, Responses and Anthropic-style Messages are all served
+                by the same gateway.
+              </p>
+              <Link to="/developers" className="mt-4 inline-flex min-h-[44px] items-center text-sm font-medium text-accent hover:underline">
+                Full API reference →
+              </Link>
+            </div>
+            <Card className="overflow-hidden p-0">
+              <div className="border-b border-line px-4 py-2 text-xs font-medium uppercase tracking-wide text-muted">
+                chat/completions
+              </div>
+              <pre className="overflow-x-auto p-4 text-xs leading-relaxed text-content"><code>{developerSnippet()}</code></pre>
+            </Card>
+          </div>
+        </div>
+      </section>
+
+      {/* Trust, stated plainly */}
+      <section className="border-t border-line bg-surface/30" aria-labelledby="trust-heading">
+        <div className="mx-auto max-w-3xl px-4 py-10 text-center">
+          <h2 id="trust-heading" className="text-lg font-bold text-content sm:text-xl">
+            Your data, handled honestly
+          </h2>
+          <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-muted">{trustSummary()}</p>
+          <Link to="/trust" className="mt-4 inline-flex min-h-[44px] items-center text-sm font-medium text-accent hover:underline">
+            Read how data is handled →
+          </Link>
+        </div>
+      </section>
+
+      {/* Ad slot - after the product story, never before it */}
+      <section className="border-t border-line bg-bg py-4" aria-label="Advertisement">
+        <div className="mx-auto max-w-4xl px-4">
+          <AdSlot format="horizontal" className="mx-auto" />
+        </div>
+      </section>
+
+      {/* Rewards: present, but demoted below the product story */}
+      <section className="border-t border-line bg-bg">
+        <div className="mx-auto max-w-4xl px-4 py-12">
+          <div className="text-center">
+            <h2 className="text-lg font-bold text-content sm:text-xl">How you earn credits</h2>
+            <p className="mx-auto mt-2 max-w-lg text-sm text-muted">
+              Running low? Check in daily, invite a friend, or play the arcade — all optional.
+            </p>
+          </div>
+          <div className="mt-8 grid gap-4 sm:grid-cols-3">
+            <div className="card p-5 text-center">
+              <div className="text-accent text-2xl mb-2" aria-hidden="true">🔥</div>
+              <h3 className="font-semibold text-content">Daily check-in</h3>
+              <p className="mt-1 text-sm leading-relaxed text-muted">
+                +50,000 credits base, with streak bonuses at 7 and 30 days.
+              </p>
+            </div>
+            <div className="card p-5 text-center">
+              <div className="text-gain text-2xl mb-2" aria-hidden="true">🤝</div>
+              <h3 className="font-semibold text-content">Refer a friend</h3>
+              <p className="mt-1 text-sm leading-relaxed text-muted">
+                Up to +500,000 credits each as your friend verifies and starts using the Pool.
+              </p>
+            </div>
+            <div className="card p-5 text-center">
+              <div className="text-accent text-2xl mb-2" aria-hidden="true">🎮</div>
+              <h3 className="font-semibold text-content">Play the arcade</h3>
+              <p className="mt-1 text-sm leading-relaxed text-muted">
+                Up to 61,000 credits a day through skill-based games.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Final CTA */}
+      <section className="border-t border-line bg-surface/30">
+        <div className="mx-auto max-w-3xl px-4 py-12 text-center">
+          <h2 className="text-xl font-bold text-content sm:text-2xl">Try it with the balance you already get</h2>
+          <p className="mx-auto mt-2 max-w-md text-sm text-muted">
+            {STARTER_CREDITS.toLocaleString('en-US')} credits on signup — no card, no commitment.
+          </p>
+          <Link to="/chat" className="btn-primary mt-6 inline-flex min-h-[48px] items-center justify-center px-8 text-sm font-medium">
             Start a chat →
           </Link>
-          <Link to="/models" className="text-sm text-muted underline underline-offset-4 hover:text-content">
-            See available models
-          </Link>
-          <Link to="/login" className="text-sm text-muted underline underline-offset-4 hover:text-content">
-            Sign in with Google
-          </Link>
-        </div>
-      </section>
-
-      {/* Ad slot - Hero banner (auto-ads mode) */}
-            <section className="border-t border-line bg-surface/30 py-4" aria-label="Advertisement">
-              <div className="mx-auto max-w-4xl px-4">
-                      <AdSlot format="horizontal" className="mx-auto" />
-              </div>
-            </section>
-
-            {/* The Pool */}
-      <section className="border-t border-line bg-surface/30">
-        <div className="mx-auto max-w-4xl px-4 py-12">
-          <Link to="/models" className="block group">
-            <Card className="h-full overflow-hidden hover:scale-[1.02] transition-all duration-200 border-2 border-gain/40 bg-surface group-hover:border-gain/60">
-              <div className="flex items-center justify-between border-b border-line px-6 py-4">
-                <h2 className="text-sm font-semibold tracking-wide text-gain uppercase">
-                  The Pool
-                </h2>
-              </div>
-              <div className="p-6">
-                <p className="text-sm text-muted mb-4">
-                  Browse and use AI models
-                </p>
-                <div className="space-y-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 bg-gain rounded-full flex items-center justify-center text-white text-sm">
-                      🔍
-                    </div>
-                    <span className="text-sm text-content">
-                      Browse AI models in The Pool
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 bg-gain rounded-full flex items-center justify-center text-white text-sm">
-                      💬
-                    </div>
-                    <span className="text-sm text-content">
-                      Chat directly from browser
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 bg-gain rounded-full flex items-center justify-center text-white text-sm">
-                      ⚡
-                    </div>
-                    <span className="text-sm text-content">
-                      Pool billing, failover included
-                    </span>
-                  </div>
-                </div>
-                <span className="mt-6 block w-full rounded-lg bg-gain py-3 text-center font-medium text-white transition-colors group-hover:opacity-90">
-                  Browse Models →
-                </span>
-              </div>
-            </Card>
-          </Link>
-        </div>
-      </section>
-
-      {/* Door 3: Provider Directory */}
-      <section className="border-t border-line bg-bg">
-        <div className="mx-auto max-w-4xl px-4 py-12">
-          <div className="text-center mb-8">
-              <h2 className="text-2xl font-bold text-content mb-3">Building with your own provider?</h2>
-            <p className="text-muted max-w-lg mx-auto">
-              Not sure which provider to use? Compare 20+ free LLM APIs and local runners side by side.
-            </p>
-          </div>
-          <Link to="/providers" className="block group">
-            <Card className="max-w-2xl mx-auto overflow-hidden hover:scale-[1.02] transition-all duration-200 border-2 border-blue-500/40 bg-surface group-hover:border-blue-500/60">
-              <div className="p-6">
-                <div className="flex items-center gap-3 mb-4">
-                  <div className="w-10 h-10 bg-blue-500/20 rounded-full flex items-center justify-center text-blue-400 text-xl">
-                    📊
-                  </div>
-                  <div>
-                    <h3 className="font-semibold text-content">Free LLM Providers & Gateways</h3>
-                    <p className="text-sm text-muted">OpenRouter, Together, Groq, Fireworks, OpenAI, Anthropic, Google, Mistral, Cohere, xAI + local runners</p>
-                  </div>
-                </div>
-                <ul className="space-y-2 text-sm text-muted">
-                  <li className="flex items-center gap-2"><span className="text-green-500">✓</span> Rate limits, free tier models, features compared</li>
-                  <li className="flex items-center gap-2"><span className="text-green-500">✓</span> Gateways, direct providers, local runners categorized</li>
-                  <li className="flex items-center gap-2"><span className="text-green-500">✓</span> Signup bonuses, pricing, best-for tags</li>
-                  <li className="flex items-center gap-2"><span className="text-green-500">✓</span> Affiliate links help support Hasit AI</li>
-                </ul>
-                <span className="mt-6 block w-full rounded-lg bg-blue-500 py-3 text-center font-medium text-white transition-colors group-hover:opacity-90">
-                  Compare Providers →
-                </span>
-              </div>
-            </Card>
-          </Link>
-        </div>
-      </section>
-
-      {/* Ad slot - Mid content (auto-ads mode) */}
-            <section className="border-t border-line bg-surface/30 py-4" aria-label="Advertisement">
-              <div className="mx-auto max-w-4xl px-4">
-                      <AdSlot format="rectangle" className="mx-auto" />
-              </div>
-            </section>
-
-            {/* How you earn — no games, real contribution */}
-      <section className="border-t border-line bg-bg">
-        <div className="mx-auto max-w-4xl px-4 py-16">
-          <div className="text-center mb-12">
-            <h2 className="text-2xl font-bold text-content mb-3">How you earn credits</h2>
-            <p className="text-muted max-w-lg mx-auto">
-              Check in, play the arcade, and invite friends. Earn by using and contributing to the product itself.
-            </p>
-          </div>
-          <div className="grid md:grid-cols-3 gap-6">
-            <div className="card p-6 text-center">
-              <div className="text-accent text-2xl mb-3" aria-hidden="true">🔥</div>
-              <h3 className="font-semibold text-content mb-2">Daily check-in</h3>
-              <p className="text-muted text-sm leading-relaxed">
-                Check in every day: +50,000 credits base, with streak bonuses at 7 and 30 days.
-                Sign in with Google to start.
-              </p>
-            </div>
-            <div className="card p-6 text-center">
-              <div className="text-gain text-2xl mb-3" aria-hidden="true">🤝</div>
-              <h3 className="font-semibold text-content mb-2">Refer a friend</h3>
-              <p className="text-muted text-sm leading-relaxed">
-                Send your referral link. You both earn milestone rewards as your friend verifies,
-                checks in, stays 7 days, and uses 200,000 tokens — up to +500,000 credits each.
-              </p>
-            </div>
-            <div className="card p-6 text-center">
-              <div className="text-accent text-2xl mb-3" aria-hidden="true">🎮</div>
-              <h3 className="font-semibold text-content mb-2">Play the arcade</h3>
-              <p className="text-muted text-sm leading-relaxed">
-                Earn credits through skill-based games on the arcade page — up to 61,000 credits a day.
-              </p>
-            </div>
-          </div>
         </div>
       </section>
 
       {/* Support Section */}
-      <section className="bg-surface/30 border-t border-line">
-        <div className="mx-auto max-w-4xl px-4 py-12 text-center">
-          <div className="inline-flex items-center gap-2 px-6 py-3 bg-surface-2 rounded-full">
-            <span className="text-muted text-sm">
-              Need help?
-            </span>
+      <section className="border-t border-line bg-bg">
+        <div className="mx-auto max-w-4xl px-4 py-10 text-center">
+          <div className="inline-flex flex-wrap items-center justify-center gap-2 px-4 py-3 bg-surface-2 rounded-full">
+            <span className="text-muted text-sm">Need help?</span>
             <a
               href="mailto:help@hasit.in"
-              className="text-accent font-medium hover:text-accent-hover underline decoration-dotted"
+              className="text-accent font-medium hover:text-accent-hover underline decoration-dotted inline-flex min-h-[44px] items-center px-1"
               onClick={(e) => e.stopPropagation()}
             >
               help@hasit.in
             </a>
-            <span className="text-muted text-sm">
-              • We usually respond within 2 hours
-            </span>
+            <span className="text-muted text-sm">• We usually respond within 2 hours</span>
           </div>
         </div>
       </section>
