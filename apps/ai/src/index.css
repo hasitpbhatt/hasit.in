@@ -16,6 +16,29 @@
    --surface. Kept unlayered so it resolves after /theme.css. */
 :root {
   --surface-2: var(--surface-hover);
+  --surface-3: #ECE8DD;
+  --accent-fg: #FFFFFF;
+  --success-text: #1A7A45;
+  --warning-text: #7A4F00;
+  --danger-text: #B02A2A;
+}
+
+html.dark-theme {
+  --surface-3: #2C2A23;
+  --accent-fg: #14130F;
+  --success-text: #3DBE73;
+  --warning-text: #E6BB66;
+  --danger-text: #E26C6C;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light-theme) {
+    --surface-3: #2C2A23;
+    --accent-fg: #14130F;
+    --success-text: #3DBE73;
+    --warning-text: #E6BB66;
+    --danger-text: #E26C6C;
+  }
 }
 
 @layer base {
@@ -38,8 +61,12 @@
 }
 
 @layer utilities {
+  .card {
+    @apply rounded-xl border border-line bg-surface;
+  }
+
   .input {
-    @apply rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm text-content placeholder:text-muted focus:border-accent focus:outline-none;
+    @apply w-full min-w-0 rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm text-content placeholder:text-muted focus:border-accent focus:outline-none;
     min-height: 44px;
   }
   /* 16px on touch screens kills iOS Safari auto-zoom on focus. */
@@ -202,4 +229,100 @@
   .earn-tile-grid {
     grid-template-columns: 2fr 1fr 1fr;
   }
+}
+
+/* Memory game cards — ported from the polished TRX flip interaction. */
+.memory-card {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  border-radius: 12px;
+  cursor: pointer;
+  perspective: 600px;
+  transition: transform 0.2s ease;
+  user-select: none;
+}
+
+.memory-card:hover:not(.flipped):not(.matched) {
+  transform: translateY(-2px) scale(1.03);
+}
+
+.memory-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.memory-card-back,
+.memory-card-front {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  backface-visibility: hidden;
+  transition: transform 0.25s ease, opacity 0.25s ease, background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.memory-card-back {
+  z-index: 2;
+  border: 2px solid var(--border-strong);
+  background: var(--surface-hover);
+  color: var(--accent);
+  font-size: 1.5rem;
+  font-weight: 700;
+  transform: rotateY(0deg);
+}
+
+.memory-card:hover .memory-card-back {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+}
+
+.memory-card-front {
+  z-index: 1;
+  opacity: 0;
+  transform: rotateY(180deg);
+  border: 2px solid var(--accent);
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 1.75rem;
+}
+
+.memory-card.flipped .memory-card-back {
+  z-index: 1;
+  opacity: 0;
+  transform: rotateY(180deg);
+}
+
+.memory-card.flipped .memory-card-front,
+.memory-card.matched .memory-card-front {
+  z-index: 2;
+  opacity: 1;
+  transform: rotateY(0deg);
+}
+
+.memory-card.matched {
+  cursor: default;
+}
+
+.memory-card.matched .memory-card-back {
+  display: none;
+}
+
+.memory-card.matched .memory-card-front {
+  border-color: var(--success);
+  background: var(--success-subtle);
+  color: var(--text-primary);
+  animation: matchPulse 0.4s ease-out;
+}
+
+@keyframes matchPulse {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.08); }
+  100% { transform: scale(1); }
 }

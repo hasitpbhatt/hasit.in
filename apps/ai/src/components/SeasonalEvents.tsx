@@ -132,7 +132,7 @@ export default function SeasonalEvents() {
 
   if (events.length === 0) {
     return (
-      <Card className="p-6 text-center" id="seasonal-events-section">
+      <Card className="p-6 text-center" id="seasonal-events-panel">
         <div className="space-y-3">
           <span className="text-4xl" aria-hidden="true">🎉</span>
           <h4 className="font-medium">No active events</h4>
@@ -152,7 +152,7 @@ export default function SeasonalEvents() {
     const cosmetics = event.cosmetics ?? []
 
     return (
-      <Card className="p-4 space-y-4" id="seasonal-events-section" style={{ borderColor: event.banner_color }}>
+      <Card className="p-4 space-y-4" id="seasonal-events-panel" style={{ borderColor: event.banner_color }}>
         <button
           type="button"
           onClick={() => { setSelectedEvent(null); setParticipation(null) }}
@@ -162,7 +162,7 @@ export default function SeasonalEvents() {
           ←
         </button>
 
-        <div className="flex items-center gap-3" style={{ background: event.banner_color, opacity: 0.15 }} role="banner">
+        <div className="flex items-center gap-3 rounded-lg p-3" style={{ background: `color-mix(in srgb, ${event.banner_color} 15%, transparent)` }}>
           <span className="text-3xl" aria-hidden="true">{event.icon}</span>
           <div>
             <h3 className="font-bold text-lg">{event.name}</h3>
@@ -272,7 +272,7 @@ export default function SeasonalEvents() {
 
   // List view
   return (
-    <Card className="p-4 space-y-3" id="seasonal-events-section">
+    <Card className="p-4 space-y-3" id="seasonal-events-panel">
       <h3 className="font-semibold flex items-center gap-2">
         <span aria-hidden="true">🎉</span>
         Seasonal Events

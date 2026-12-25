@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { api, ApiError } from '../lib/api'
 import { useAuth } from '../lib/useAuth'
+import { loginHref } from '../lib/login-redirect'
 import { Button, Card, AdSlot } from '../components/ui'
 import ArcadePanel, { type ArcadeSessionStats } from '../components/ArcadePanel'
 import TodayCard from '../components/TodayCard'
@@ -86,15 +87,17 @@ type GamesStatus = {
 
 export default function Earn() {
   const { user, loading, refresh } = useAuth()
+  const location = useLocation()
   const { pulse } = useHaptics()
   const [state, setState] = useState<EarnState | null>(null)
+  const [loadError, setLoadError] = useState('')
   const [gamesStatus, setGamesStatus] = useState<GamesStatus | null>(null)
   const [code, setCode] = useState('')
   const [redeemStatus, setRedeemStatus] = useState<{ kind: 'ok' | 'err'; message: string } | null>(null)
   const [busyAction, setBusyAction] = useState<string | null>(null)
   const [banner, setBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
-  const [verifyLink, setVerifyLink] = useState<string | null>(null)
   const [openedTask, setOpenedTask] = useState<string | null>(null)
+  const [completingTask, setCompletingTask] = useState<string | null>(null)
   const [redemptions, setRedemptions] = useState<{ credits: number; created_at: number; code: string; model_label: string | null }[]>([])
   const [arcadeStats, setArcadeStats] = useState<ArcadeSessionStats>({
     typingPlaysUsed: 0,
@@ -106,6 +109,7 @@ export default function Earn() {
   const [expandedTile, setExpandedTile] = useState<string | null>(null)
 
   const load = useCallback(async () => {
+    setLoadError('')
     try {
       const [earn, mine, games] = await Promise.all([
         api.get<EarnState>('/earn'),
@@ -121,7 +125,7 @@ export default function Earn() {
       const nextReset = now + 86_400_000 - (now % 86_400_000)
       setNextResetMs(nextReset)
     } catch {
-      // unauthenticated visitors fall through to the CTA below
+      setLoadError('Could not load your earnings. Check your connection and try again.')
     }
   }, [])
 
@@ -131,6 +135,15 @@ export default function Earn() {
       void load()
     }
   }, [user, load])
+
+  useEffect(() => {
+    if (!state || !gamesStatus || !location.hash) return
+    const id = location.hash.slice(1)
+    const frame = requestAnimationFrame(() => {
+      document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [state, gamesStatus, location.hash])
 
   async function run(action: string, fn: () => Promise<unknown>, success: string) {
     setBusyAction(action)
@@ -179,8 +192,15 @@ export default function Earn() {
   }
 
   const handleOpenArcade = () => {
-    const section = document.getElementById('arcade-section')
+    const section = document.getElementById('arcade-panel')
     section?.scrollIntoView({ behavior: 'smooth' })
+  }
+
+  const handleOnboardingAction = (stepId: 'checkin' | 'arcade' | 'referral') => {
+    const targetId = stepId === 'checkin' ? 'today-section' : stepId === 'arcade' ? 'arcade-panel' : 'referral-section'
+    requestAnimationFrame(() => {
+      document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    })
   }
 
   const makeTileExpandHandler = (tileId: string) => (expanded: boolean) => {
@@ -198,7 +218,7 @@ export default function Earn() {
           redeem promo codes.
         </p>
         <div className="mt-4 flex justify-center gap-3">
-          <Link to="/login"><Button>Sign in with Google</Button></Link>
+          <Link to={loginHref('/earn')} className="btn-primary">Sign in with Google</Link>
         </div>
       </Card>
     )
@@ -340,12 +360,37 @@ export default function Earn() {
             </span>
             <span className="num ml-auto shrink-0 text-xs">{task.completed ? 'Done' : `+${task.reward.toLocaleString()}`}</span>
             {!task.completed && (
-              <Button size="sm" variant={openedTask === task.id ? 'primary' : 'secondary'} onClick={(e) => {
-                e.stopPropagation()
-                setOpenedTask(openedTask === task.id ? null : task.id)
-                if (task.url && openedTask !== task.id) window.open(task.url, '_blank', 'noopener')
-              }}>
-                {openedTask === task.id ? 'Confirm' : 'Do it'}
+              <Button
+                size="sm"
+                variant={openedTask === task.id ? 'primary' : 'secondary'}
+                disabled={completingTask === task.id}
+                onClick={async (e) => {
+                  e.stopPropagation()
+                  if (openedTask !== task.id) {
+                    setOpenedTask(task.id)
+                    if (task.url) window.open(task.url, '_blank', 'noopener')
+                    return
+                  }
+                  setCompletingTask(task.id)
+                  try {
+                    const result = await api.post<{ reward?: number }>(`/tasks/${task.slug}/complete`)
+                    setOpenedTask(null)
+                    setBanner({
+                      kind: 'ok',
+                      text: `Task complete — +${(result.reward ?? task.reward).toLocaleString('en-US')} cr!`,
+                    })
+                    await Promise.all([load(), refresh()])
+                  } catch (err) {
+                    setBanner({
+                      kind: 'err',
+                      text: err instanceof ApiError ? err.message : 'Could not complete that task.',
+                    })
+                  } finally {
+                    setCompletingTask(null)
+                  }
+                }}
+              >
+                {completingTask === task.id ? 'Confirming…' : openedTask === task.id ? 'Confirm' : 'Do it'}
               </Button>
             )}
           </div>
@@ -387,6 +432,8 @@ export default function Earn() {
         <EarnOnboarding
           onComplete={() => {}}
           onSkip={() => {}}
+          onAction={handleOnboardingAction}
+          referralLink={state.referral.link}
         />
       )}
 
@@ -394,10 +441,19 @@ export default function Earn() {
         <div>
           <h1 className="text-xl font-semibold">Earn credits</h1>
           <p className="mt-1 text-sm text-muted">
-            Credits spend 1:1 on tokens in The Pool. Your own key is always free.
+            Credits spend 1:1 on tokens in The Pool.
           </p>
           <p className="mt-1 text-xs text-accent">{creditsToMessages(50000)} per daily check-in</p>
         </div>
+
+      {loadError && !state && (
+        <Card className="p-4 text-center">
+          <p role="alert" className="text-sm text-loss-text">{loadError}</p>
+          <Button variant="secondary" className="mt-3" onClick={() => void load()}>
+            Retry
+          </Button>
+        </Card>
+      )}
 
       {banner && (
         <p role={banner.kind === 'err' ? 'alert' : 'status'} className={`flex flex-wrap items-center gap-2 text-sm ${banner.kind === 'ok' ? 'text-gain' : 'text-loss'}`}>
@@ -426,20 +482,12 @@ export default function Earn() {
               disabled={busyAction !== null}
               className="shrink-0 mt-1"
               onClick={() =>
-                void run('resend', async () => {
-                  const data = await api.post<{ dev_link?: string }>('/auth/resend-verification')
-                  if (data.dev_link) setVerifyLink(data.dev_link)
-                }, `Verification link sent to ${user.email} — check your inbox.`)
+                void run('verify-refresh', () => refresh(), 'Email verification status refreshed.')
               }
             >
-              {busyAction === 'resend' ? 'Sending…' : 'Resend link'}
+              {busyAction === 'verify-refresh' ? 'Refreshing…' : 'Refresh status'}
             </Button>
           </div>
-          {verifyLink && (
-            <p className="mt-2 text-xs text-muted">
-              dev link: <a href={verifyLink} className="text-accent hover:underline">{verifyLink}</a>
-            </p>
-          )}
         </Card>
       )}
 

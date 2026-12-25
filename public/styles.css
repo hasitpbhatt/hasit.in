@@ -83,7 +83,7 @@ img, svg { display: block; }
 }
 .nav-logo img { display: block; width: 26px; height: 26px; border-radius: var(--space-2); }
 .nav-logo:hover { opacity: 1; }
-.nav-links { display: flex; gap: 2rem; }
+.nav-links { display: flex; align-items: center; gap: 2rem; }
 .nav-link {
   font-size: 0.875rem;
   font-weight: 500;
@@ -108,7 +108,7 @@ img, svg { display: block; }
 
 /* Nav dropdown */
 .nav-dropdown { position: relative; }
-.nav-dropdown-trigger { background: none; border: none; cursor: pointer; font: inherit; }
+.nav-dropdown-trigger { display: inline-flex; align-items: center; padding: 0; background: none; border: none; cursor: pointer; font: inherit; }
 .nav-dropdown-menu {
   display: none;
   position: absolute;

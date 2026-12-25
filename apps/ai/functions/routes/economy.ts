@@ -97,6 +97,21 @@ export async function ensureWeeklyQuests(db: D1Database, weekStart: number, week
   await db.batch(statements)
 }
 
+/** Merges one progress event; memory_moves is a lower-is-better quest. */
+export function mergeQuestProgress(
+  questType: string,
+  previous: number | null,
+  value: number,
+  targetValue: number,
+): { current: number; completed: boolean } {
+  const lowerIsBetter = questType === 'memory_moves'
+  const current = lowerIsBetter
+    ? Math.min(previous ?? value, value)
+    : Math.max(previous ?? 0, value)
+  const completed = lowerIsBetter ? current <= targetValue : current >= targetValue
+  return { current, completed }
+}
+
 // Helper: update weekly quest progress
 export async function updateWeeklyQuestProgress(
   db: D1Database,
@@ -115,8 +130,9 @@ export async function updateWeeklyQuestProgress(
 
   const progress = await db.prepare('SELECT current_value, completed FROM freellm_weekly_quest_progress WHERE user_id = ? AND quest_id = ?').bind(userId, quest.id).first<{ current_value: number; completed: number }>()
 
-  const newValue = Math.max(progress?.current_value ?? 0, value)
-  const completed = newValue >= quest.target_value ? 1 : 0
+  const merged = mergeQuestProgress(questType, progress?.current_value ?? null, value, quest.target_value)
+  const newValue = merged.current
+  const completed = merged.completed ? 1 : 0
 
   if (progress) {
     await db.prepare('UPDATE freellm_weekly_quest_progress SET current_value = ?, completed = ? WHERE user_id = ? AND quest_id = ?').bind(newValue, completed, userId, quest.id).run()
@@ -431,31 +447,42 @@ async function checkedInOn(db: D1Database, userId: string, date: string): Promis
   return !!row
 }
 
-async function checkinState(db: D1Database, userId: string) {
-  const today = utcDate(now())
-  const rows = await db
-    .prepare(
-      "SELECT checkin_date, streak, reward FROM freellm_checkins WHERE user_id = ? AND checkin_date >= date('now', '-6 days') ORDER BY checkin_date DESC",
-    )
-    .bind(userId)
-    .all<{ checkin_date: string; streak: number; reward: number }>()
+export type CheckinPreviewRow = { checkin_date: string; streak: number; reward: number }
 
-  const last = rows.results[0]
+/** Computes the current streak and today's projected reward without discarding yesterday's streak. */
+export function computeCheckinPreview(rows: CheckinPreviewRow[], timestamp: number = now()) {
+  const today = utcDate(timestamp)
+  const yesterday = utcDate(timestamp - 86_400_000)
+  const last = rows[0]
   const checkedInToday = last?.checkin_date === today
-  const streak = checkedInToday ? last.streak : 0
-  const streakIfCheckedIn = streak + 1
+  const continuesStreak = checkedInToday || last?.checkin_date === yesterday
+  const streak = continuesStreak ? (last?.streak ?? 0) : 0
+  const streakIfCheckedIn = checkedInToday ? streak : streak + 1
   const nextMilestone = CHECKIN_MILESTONES.find((m) => m.day > streak) ?? null
-  const bonusIfCheckedIn = nextMilestone && nextMilestone.day === streakIfCheckedIn ? nextMilestone.bonus : 0
+  const bonusIfCheckedIn = !checkedInToday && nextMilestone?.day === streakIfCheckedIn
+    ? nextMilestone.bonus
+    : 0
 
   return {
     checked_in_today: checkedInToday,
     streak,
     streak_if_checked_in: streakIfCheckedIn,
     today_reward: CHECKIN_BASE_REWARD + bonusIfCheckedIn,
-    calendar: rows.results.map((r) => r.checkin_date),
+    calendar: rows.map((r) => r.checkin_date),
     milestones: CHECKIN_MILESTONES,
     next_milestone: nextMilestone ? { ...nextMilestone, days_away: nextMilestone.day - streak } : null,
   }
+}
+
+async function checkinState(db: D1Database, userId: string) {
+  const rows = await db
+    .prepare(
+      "SELECT checkin_date, streak, reward FROM freellm_checkins WHERE user_id = ? AND checkin_date >= date('now', '-6 days') ORDER BY checkin_date DESC",
+    )
+    .bind(userId)
+    .all<CheckinPreviewRow>()
+
+  return computeCheckinPreview(rows.results, now())
 }
 
 // =====================================================================
@@ -505,7 +532,7 @@ app.get('/api/earn', centralAuthMiddleware, async (c) => {
     .all<{ task_id: string }>()
   const completionsSet = new Set(completions.results.map((r) => r.task_id))
 
-  const origin = c.env.PUBLIC_ORIGIN ?? new URL(c.req.url).origin
+  const origin = new URL(c.req.url).origin
   const rows = await Promise.all(
     referralRows.results.map(async (row) => {
       const usage = await c.env.DB.prepare(
@@ -558,13 +585,57 @@ app.get('/api/earn', centralAuthMiddleware, async (c) => {
 app.get('/api/referrals', centralAuthMiddleware, async (c) => {
   const user = getCentralUser(c)
   await qualifyReferrals(c.env.DB, user.id)
-  const origin = c.env.PUBLIC_ORIGIN ?? new URL(c.req.url).origin
+  const origin = new URL(c.req.url).origin
   return c.json({
     code: user.referral_code,
     link: `${origin}${appPath(`/r/${user.referral_code}`, c.env.APP_BASE_PATH)}`,
     reward: REFERRAL_REWARD,
     milestone: { tenure_days: REFERRAL_TENURE_DAYS, tokens: REFERRAL_TOKENS },
   })
+})
+
+// POST /api/referrals/claim — attach a stashed invite code to a new account
+app.post('/api/referrals/claim', centralAuthMiddleware, async (c) => {
+  const user = getCentralUser(c)
+  const body = await c.req.json().catch(() => null) as { code?: unknown } | null
+  const code = typeof body?.code === 'string' ? body.code.trim().toLowerCase() : ''
+  if (!code) return c.json({ error: 'invalid_code', message: 'A referral code is required.' }, 400)
+  if (user.referred_by) return c.json({ ok: true, already_claimed: true })
+  if (now() - user.created_at > 30 * 86_400_000) {
+    return c.json({ error: 'referral_expired', message: 'Referral codes can only be applied to new accounts.' }, 409)
+  }
+
+  const referrer = await c.env.DB.prepare(
+    'SELECT id FROM freellm_users WHERE lower(referral_code) = ?',
+  ).bind(code).first<{ id: string }>()
+  if (!referrer || referrer.id === user.id) {
+    return c.json({ error: 'invalid_code', message: 'That referral code is not valid.' }, 400)
+  }
+
+  const existing = await c.env.DB.prepare(
+    'SELECT id FROM freellm_referrals WHERE referred_id = ?',
+  ).bind(user.id).first<{ id: string }>()
+  if (existing) return c.json({ ok: true, already_claimed: true })
+
+  try {
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        `INSERT INTO freellm_referrals (id, referrer_id, referred_id, status, created_at)
+         VALUES (?, ?, ?, 'waiting', ?)`,
+      ).bind(newId(), referrer.id, user.id, now()),
+      c.env.DB.prepare(
+        'UPDATE freellm_users SET referred_by = ?, updated_at = ? WHERE id = ? AND referred_by IS NULL',
+      ).bind(referrer.id, now(), user.id),
+    ])
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('UNIQUE constraint failed')) {
+      return c.json({ ok: true, already_claimed: true })
+    }
+    throw err
+  }
+
+  await qualifyReferrals(c.env.DB, referrer.id)
+  return c.json({ ok: true })
 })
 
 // GET /api/referrals/friends-streaks — get streaks of referred users
@@ -715,6 +786,7 @@ app.post('/api/tasks/:slug/complete', centralAuthMiddleware, async (c) => {
   }
 
   return c.json({ ok: true, reward: task.reward, balance: user.balance_credits + task.reward })
+})
 
 // =====================================================================
 // Weekly Quests
@@ -805,7 +877,6 @@ app.post('/api/weekly-quests/:id/claim', centralAuthMiddleware, async (c) => {
 // =====================================================================
 // Usage dashboard
 // =====================================================================
-})
 app.get('/api/usage', centralAuthMiddleware, async (c) => {
   const user = getCentralUser(c)
 

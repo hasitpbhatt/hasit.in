@@ -4,6 +4,7 @@ import { api } from '../lib/api'
 import { useAuth } from '../lib/useAuth'
 import { Button, Card, CardHeader, AdSlot } from '../components/ui'
 import { formatDelta } from '../lib/format'
+import { loginHref } from '../lib/login-redirect'
 
 type LedgerEntry = { delta: number; reason: string; meta: Record<string, unknown> | null; created_at: number }
 
@@ -23,6 +24,12 @@ const REASON_LABELS: Record<string, string> = {
   chat_spend: 'Pool chat',
   promo_code: 'Promo code',
   game_reward: 'Arcade game',
+  weekly_quest: 'Weekly quest',
+  badge_reward: 'Badge reward',
+  seasonal_event: 'Seasonal event',
+  streak_freeze_used: 'Streak freeze used',
+  promo_expiry: 'Promo expired',
+  grant_expiry: 'Grant expired',
   refund: 'Refund',
 }
 
@@ -31,6 +38,7 @@ export default function Dashboard() {
   const [ledger, setLedger] = useState<LedgerEntry[] | null>(null)
   const [earn, setEarn] = useState<EarnState | null>(null)
   const [loadError, setLoadError] = useState(false)
+  const [actionError, setActionError] = useState('')
   const [checkingIn, setCheckingIn] = useState(false)
 
   const loadData = useCallback(async () => {
@@ -57,14 +65,14 @@ export default function Dashboard() {
     }
   }, [user, loading, loadData])
 
-  if (loading) return <p className="py-12 text-center text-sm text-muted">Loading…</p>
+  if (loading) return <p className="py-12 text-center text-sm text-muted" role="status">Loading…</p>
   if (!user) {
     return (
       <Card className="mx-auto max-w-md p-8 text-center">
         <h1 className="text-lg font-semibold">Dashboard</h1>
         <p className="mt-2 text-sm text-muted">Sign in to see your balance and activity.</p>
         <div className="mt-4 flex justify-center gap-3">
-          <Link to="/login"><Button>Sign in with Google</Button></Link>
+          <Link to={loginHref('/dashboard')} className="btn-primary">Sign in with Google</Link>
         </div>
       </Card>
     )
@@ -97,9 +105,12 @@ export default function Dashboard() {
 
    async function checkIn() {
      setCheckingIn(true)
+     setActionError('')
      try {
        await api.post('/checkin')
        await Promise.all([loadData(), refresh()])
+     } catch (err) {
+       setActionError(err instanceof Error ? err.message : 'Could not check in. Try again.')
      } finally {
        setCheckingIn(false)
      }
@@ -107,11 +118,13 @@ export default function Dashboard() {
 
   return (
     <div className="flex flex-col gap-6">
+      <h1 className="sr-only">Dashboard</h1>
+      {actionError && <p role="alert" className="text-sm text-loss-text">{actionError}</p>}
       {/* Quick actions */}
       <div className="flex flex-wrap gap-2">
-        <Link to="/chat"><Button size="sm">Start chat</Button></Link>
-        <Link to="/earn#arcade-section"><Button size="sm" variant="secondary">Earn more credits</Button></Link>
-        <Link to="/models"><Button size="sm" variant="ghost">Browse models</Button></Link>
+        <Link to="/chat" className="btn-primary btn-sm">Start chat</Link>
+        <Link to="/earn#arcade-section" className="btn-secondary btn-sm">Earn more credits</Link>
+        <Link to="/models" className="btn-ghost btn-sm">Browse models</Link>
       </div>
       <div className="grid gap-4 sm:grid-cols-3">
         {/* Balance */}
@@ -143,7 +156,7 @@ export default function Dashboard() {
             </>
           ) : (
             <Button className="mt-2" variant="secondary" disabled={checkingIn} onClick={() => void checkIn()}>
-              {checkingIn ? 'Checking in…' : 'Check in +50k'}
+              {checkingIn ? 'Checking in…' : `Check in +${(earn?.checkin.today_reward ?? 50_000).toLocaleString('en-US')}`}
             </Button>
           )}
         </Card>
@@ -195,7 +208,7 @@ export default function Dashboard() {
       {/* Recent activity */}
       <Card>
         <CardHeader title="Recent activity" action={<Link to="/usage" className="text-sm text-accent hover:underline">All usage →</Link>} />
-        {ledger === null && <p className="p-4 text-sm text-muted">Loading…</p>}
+        {ledger === null && <p className="p-4 text-sm text-muted" role="status">Loading…</p>}
         {ledger?.length === 0 && <p className="p-4 text-sm text-muted">Nothing yet — check in to get started.</p>}
         <div className="flex flex-col divide-y divide-line">
           {ledger?.slice(0, 8).map((entry, index) => (

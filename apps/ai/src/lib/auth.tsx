@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { AuthContext } from './authContext'
+import { refreshAccessToken } from './session-refresh'
 import type { User } from './types'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -39,12 +40,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     []
   )
 
-  const loadUser = useCallback(async (token: string) => {
+  const loadUser = useCallback(async (token: string): Promise<'ok' | 'unauthorized' | 'error'> => {
     try {
       const data = await makeAuthenticatedFetch(token)('/me') as { user: User | null }
       setUserState(data.user)
-    } catch {
+      return 'ok'
+    } catch (err) {
       setUserState(null)
+      return (err as { status?: number }).status === 401 ? 'unauthorized' : 'error'
     } finally {
       setLoadingState(false)
     }
@@ -56,7 +59,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoadingState(false)
       return
     }
-    await loadUser(accessToken)
+    const first = await loadUser(accessToken)
+    if (first !== 'unauthorized') return
+
+    // Access tokens last 15 minutes; try the central refresh cookie before
+    // treating the user as signed out.
+    const refreshed = await refreshAccessToken()
+    if (!refreshed) return
+    setAccessTokenState(refreshed)
+    if (typeof window !== 'undefined') localStorage.setItem('freellm_access_token', refreshed)
+    await loadUser(refreshed)
   }, [accessToken, loadUser])
 
   useEffect(() => {

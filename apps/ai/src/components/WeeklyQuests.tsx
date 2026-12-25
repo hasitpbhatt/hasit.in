@@ -73,7 +73,7 @@ export default function WeeklyQuests() {
   const weekEndStr = weekEndDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 
   return (
-    <Card className="p-4 space-y-3" id="weekly-quests-section">
+    <Card className="p-4 space-y-3" id="weekly-quests-panel">
       <div className="flex items-center justify-between">
         <h3 className="font-semibold flex items-center gap-2">
           <span aria-hidden="true">📋</span>

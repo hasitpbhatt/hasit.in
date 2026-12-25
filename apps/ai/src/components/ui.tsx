@@ -138,10 +138,10 @@ export function StatusBadge({
   children: ReactNode
 }) {
   const colors = {
-    ready: 'text-gain',
-    partial: 'text-warn',
+    ready: 'text-gain-text',
+    partial: 'text-warn-text',
     done: 'text-muted',
-    locked: 'text-line',
+    locked: 'text-muted',
   }
   return (
     <span className={`flex items-center gap-1.5 text-xs font-medium ${colors[status]}`}>
@@ -348,11 +348,64 @@ export function ConfirmModal({
   variant?: 'danger' | 'primary'
   loading?: boolean
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const cancelRef = useRef<HTMLButtonElement>(null)
+  const previousFocusRef = useRef<HTMLElement | null>(null)
+
+  useEffect(() => {
+    if (!isOpen) {
+      if (previousFocusRef.current) {
+        previousFocusRef.current.focus()
+        previousFocusRef.current = null
+      }
+      return
+    }
+
+    previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    cancelRef.current?.focus()
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        onClose()
+        return
+      }
+      if (e.key !== 'Tab' || !dialogRef.current) return
+      const focusable = Array.from(
+        dialogRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((element) => element.offsetParent !== null)
+      if (focusable.length === 0) {
+        e.preventDefault()
+        dialogRef.current.focus()
+        return
+      }
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === dialogRef.current)) {
+        e.preventDefault()
+        last.focus()
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault()
+        first.focus()
+      }
+    }
+
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [isOpen, onClose])
+
   if (!isOpen) return null
 
   return (
     <div className="modal-overlay animate-slide-up" onClick={onClose} role="dialog" aria-modal="true" aria-labelledby="confirm-title">
-      <div className="modal-content bg-surface rounded-xl border border-line animate-slide-up" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="modal-content bg-surface rounded-xl border border-line animate-slide-up outline-none"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="p-4 border-b border-line">
           <h2 id="confirm-title" className="text-lg font-semibold text-content">{title}</h2>
         </div>
@@ -360,12 +413,23 @@ export function ConfirmModal({
           <p className="text-sm text-muted">{message}</p>
         </div>
         <div className="flex items-center justify-end gap-2 p-4 border-t border-line">
-          <Button variant="ghost" size="sm" onClick={onClose} disabled={loading}>
+          <button
+            ref={cancelRef}
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={onClose}
+            disabled={loading}
+          >
             {cancelText}
-          </Button>
-          <Button variant={variant} size="sm" onClick={onConfirm} disabled={loading} autoFocus>
+          </button>
+          <button
+            type="button"
+            className={variant === 'danger' ? 'btn btn-danger btn-sm' : 'btn btn-primary btn-sm'}
+            onClick={onConfirm}
+            disabled={loading}
+          >
             {loading ? '…' : confirmText}
-          </Button>
+          </button>
         </div>
       </div>
     </div>

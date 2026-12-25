@@ -1,5 +1,6 @@
 import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../lib/useAuth'
+import { loginHref } from '../lib/login-redirect'
 import AdminModels from '../components/AdminModels'
 import AdminPromos from '../components/AdminPromos'
 import AdminUsers from '../components/AdminUsers'
@@ -34,7 +35,7 @@ export default function Admin() {
     return (
       <div className="mx-auto max-w-md py-12 text-center">
         <p className="text-sm text-muted">Sign in as an admin to open this console.</p>
-        <Link to="/login" className="btn-primary mt-4 inline-block">Sign in</Link>
+        <Link to={loginHref('/admin')} className="btn-primary mt-4 inline-block">Sign in</Link>
       </div>
     )
   }

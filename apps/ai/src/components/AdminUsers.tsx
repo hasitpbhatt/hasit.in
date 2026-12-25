@@ -82,7 +82,7 @@ export default function AdminUsers() {
   const [tierFilters, setTierFilters] = useState<string[]>([])
   const [verifiedFilters, setVerifiedFilters] = useState<string[]>([])
 
-  const { confirm } = useConfirm()
+  const { confirm, ConfirmModal } = useConfirm()
   const { addToast } = useToast()
 
   const load = useCallback(async () => {
@@ -473,6 +473,8 @@ const verifiedFilterChips: FilterChip[] = useMemo(
           onSubmit={submitGrant}
         />
       )}
+
+      {ConfirmModal}
     </div>
   )
 }

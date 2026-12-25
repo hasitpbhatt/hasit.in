@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { Link } from "react-router-dom"
 import { api } from "../lib/api"
 import { useAuth } from "../lib/useAuth"
+import { loginHref } from "../lib/login-redirect"
 import { Card, CardHeader, Credits } from "../components/ui"
 
 type Usage = {
@@ -32,20 +33,43 @@ type Usage = {
 }
 
 
-function exportUsage(format: "csv" | "json", days: number) {
-  const url = `/api/usage/export?format=${format}&days=${days}`
-  const a = document.createElement("a")
-  a.href = url
-  a.download = `hasit-ai-usage-${new Date().toISOString().split("T")[0]}.${format}`
-  document.body.appendChild(a)
-  a.click()
-  document.body.removeChild(a)
-}
-
 export default function Usage() {
-  const { user, loading } = useAuth()
+  const { user, accessToken, loading } = useAuth()
   const [usage, setUsage] = useState<Usage | null>(null)
   const [error, setError] = useState("")
+  const [exporting, setExporting] = useState<"csv" | "json" | null>(null)
+  const [exportError, setExportError] = useState("")
+
+  async function exportUsage(format: "csv" | "json", days: number) {
+    if (!accessToken) {
+      setExportError("Sign in to export usage.")
+      return
+    }
+    setExporting(format)
+    setExportError("")
+    try {
+      const response = await fetch(`/api/usage/export?format=${format}&days=${days}`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        credentials: "same-origin",
+      })
+      if (!response.ok) {
+        throw new Error(response.status === 401 ? "Your session expired. Sign in again to export." : "Could not export usage.")
+      }
+      const blob = await response.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement("a")
+      a.href = url
+      a.download = `hasit-ai-usage-${new Date().toISOString().split("T")[0]}.${format}`
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      setTimeout(() => URL.revokeObjectURL(url), 0)
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : "Could not export usage.")
+    } finally {
+      setExporting(null)
+    }
+  }
 
   useEffect(() => {
     if (!user) return
@@ -61,7 +85,7 @@ export default function Usage() {
       <Card className="mx-auto max-w-md p-8 text-center">
         <h1 className="text-lg font-semibold">Usage</h1>
         <p className="mt-2 text-sm text-muted">Sign in to see your credit spend.</p>
-        <Link to="/login" className="btn-primary mt-4 inline-block">Sign in</Link>
+        <Link to={loginHref('/usage')} className="btn-primary mt-4 inline-block">Sign in</Link>
       </Card>
     )
   }
@@ -102,21 +126,29 @@ export default function Usage() {
         </div>
         <div className="flex flex-wrap gap-2">
           <button
-            onClick={() => exportUsage("csv", 365)}
+            type="button"
+            onClick={() => void exportUsage("csv", 365)}
+            disabled={exporting !== null}
             className="btn-secondary btn-sm"
             title="Download all usage as CSV"
           >
-            Export CSV
+            {exporting === 'csv' ? 'Exporting…' : 'Export CSV'}
           </button>
           <button
-            onClick={() => exportUsage("json", 365)}
+            type="button"
+            onClick={() => void exportUsage("json", 365)}
+            disabled={exporting !== null}
             className="btn-secondary btn-sm"
             title="Download all usage as JSON"
           >
-            Export JSON
+            {exporting === 'json' ? 'Exporting…' : 'Export JSON'}
           </button>
         </div>
       </div>
+
+      {exportError && (
+        <p role="alert" className="text-sm text-loss">{exportError}</p>
+      )}
 
       {/* Summary */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
@@ -213,11 +245,15 @@ export default function Usage() {
       {/* Recent requests */}
       <Card>
         <CardHeader title="Recent requests" />
+        <p className="px-4 pt-3 text-xs text-muted">Latest 25 requests, newest first.</p>
         {usage.recent.length === 0 && <p className="p-4 text-sm text-muted">No pool requests yet.</p>}
         <div className="flex flex-col divide-y divide-line">
           {usage.recent.map((event, index) => (
             <div key={index} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
               <span className="text-sm">{event.model}</span>
+              <span className="num text-2xs text-muted">
+                {new Date(event.created_at).toLocaleString()}
+              </span>
               <span
                 className={`rounded px-1.5 py-0.5 text-xs ${
                   event.status === "completed"

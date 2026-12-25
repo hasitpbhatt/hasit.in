@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, ApiError, normalizeCatalogModel, type CatalogModel } from '../lib/api'
 import { useAuth } from '../lib/useAuth'
+import { loginHref } from '../lib/login-redirect'
 import { Button, Card, CardHeader, Input, Tabs, TabsList, TabsTrigger } from '../components/ui'
 
 /** Base URL follows the deployment — prod, preview, or local emulator. */
@@ -26,7 +27,7 @@ const SURFACES: Surface[] = [
     label: 'Chat Completions',
     endpoint: 'POST /v1/chat/completions',
     bestFor: 'Default choice: any OpenAI-compatible client or existing code.',
-    auth: 'Bearer fl_… key or session cookie.',
+    auth: 'Authorization: Bearer fl_… or x-api-key: fl_… (Hasit JWT for first-party apps).',
     details: (
       <>
         OpenAI request/response. Accepts <code className="num">model</code>, <code className="num">messages</code>,{' '}
@@ -690,7 +691,7 @@ print(res.json()['decision'])`,
       ) : (
         <Card className="p-6 text-center">
           <p className="text-sm text-muted">
-            <Link to="/login" className="text-accent hover:underline">Sign in</Link> to create an API key.
+            <Link to={loginHref('/developers')} className="text-accent hover:underline">Sign in</Link> to create an API key.
           </p>
         </Card>
       )}
@@ -803,7 +804,8 @@ print(res.json()['decision'])`,
               Uses <code className="num">messages</code>, <code className="num">max_tokens</code>,{' '}
               <code className="num">temperature</code>, <code className="num">top_p</code>,{' '}
               <code className="num">stream</code>, <code className="num">stream_options.include_usage</code>.
-              Auth: Bearer <code className="num">fl_…</code> key or session cookie. Errors: OpenAI envelope.
+              Auth: <code className="num">Authorization: Bearer fl_…</code>,{' '}
+              <code className="num">x-api-key: fl_…</code>, or a first-party Hasit JWT. Errors: OpenAI envelope.
             </span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-x-4 gap-y-1 py-2.5">
@@ -815,8 +817,9 @@ print(res.json()['decision'])`,
               <code className="num">tool_choice</code>. Non-streaming only. Function tools return{' '}
               <code className="num">function_call</code> output items; caller-executed outputs go back as{' '}
               <code className="num">function_call_output</code> input items. Stored responses are rejected.
-              Send an <code className="num">Idempotency-Key</code> to replay for 24h. Auth: Bearer key or{' '}
-              <code className="num">x-api-key</code>. Errors: OpenAI envelope.
+              Send an <code className="num">Idempotency-Key</code> to replay for 24h. Auth:{' '}
+              <code className="num">Authorization: Bearer fl_…</code> or <code className="num">x-api-key: fl_…</code>.
+              Errors: OpenAI envelope.
             </span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-x-4 gap-y-1 py-2.5">
@@ -861,7 +864,8 @@ print(res.json()['decision'])`,
           <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-x-4 gap-y-1 py-2.5">
             <code className="num text-xs text-accent">POST /api/chat</code>
             <span className="text-sm">
-              Native metering endpoint (session cookie only): explicit <code className="num">request_id</code>{' '}
+              Native metering endpoint (<code className="num">{'Authorization: Bearer <Hasit access token>'}</code>,
+              no cookie auth): explicit <code className="num">request_id</code>{' '}
               idempotency and <code className="num">usage</code>/<code className="num">settled</code> SSE events.
             </span>
           </div>
@@ -879,8 +883,28 @@ print(res.json()['decision'])`,
         </p>
         <div className="flex flex-col divide-y divide-line">
           <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-x-4 gap-y-1 py-2">
+            <code className="num text-xs text-accent">400 invalid_messages</code>
+            <span className="text-sm">Invalid role/content or unsupported options. The message names the offending index or field.</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-x-4 gap-y-1 py-2">
+            <code className="num text-xs text-accent">401 unauthorized</code>
+            <span className="text-sm">Missing or invalid credential. Send Authorization: Bearer fl_… or x-api-key: fl_….</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-x-4 gap-y-1 py-2">
             <code className="num text-xs text-accent">402 insufficient_credits</code>
             <span className="text-sm">Top up on <Link to="/earn" className="text-accent hover:underline">/earn</Link>.</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-x-4 gap-y-1 py-2">
+            <code className="num text-xs text-accent">409 request_already_settled</code>
+            <span className="text-sm">The request_id was already billed. Use a new request_id for a new request.</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-x-4 gap-y-1 py-2">
+            <code className="num text-xs text-accent">413 payload_too_large</code>
+            <span className="text-sm">The request body is too large for the gateway limit.</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-x-4 gap-y-1 py-2">
+            <code className="num text-xs text-accent">429 rate_limited</code>
+            <span className="text-sm">Slow down and retry after Retry-After seconds.</span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-x-4 gap-y-1 py-2">
             <code className="num text-xs text-accent">403 upgrade_required</code>
@@ -902,6 +926,12 @@ print(res.json()['decision'])`,
             </span>
           </div>
         </div>
+        <p className="text-muted">
+          Rate limits: 60 requests/minute per user and 600 requests/minute global on Chat Completions.
+          A 429 response includes <code className="num">Retry-After: 60</code>. API key creation is limited to
+          5/hour; public validation is limited to 10/minute per IP. Stopped streams bill the flat rate;
+          failed upstream calls are free.
+        </p>
         <p className="text-muted">
           <code className="num">/v1/chat/completions</code>, <code className="num">/v1/responses</code> and{' '}
           <code className="num">/v1/decisions</code> report failures as OpenAI&apos;s{' '}

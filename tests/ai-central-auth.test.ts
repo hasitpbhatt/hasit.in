@@ -33,6 +33,14 @@ function fakeD1(users: Row[] = [], identities: Row[] = []) {
           throw new Error(`unexpected SELECT: ${sql}`);
         },
         async run() {
+          if (/UPDATE freellm_users SET email_verified = 1/.test(sql)) {
+            const row = userRows.get(String(args[1]));
+            if (row) {
+              row.email_verified = 1;
+              row.updated_at = args[0];
+            }
+            return { success: true };
+          }
           if (/UPDATE freellm_users SET role = 'admin'/.test(sql)) {
             const row = userRows.get(String(args[1]));
             if (row) {
@@ -109,8 +117,28 @@ test('central auth links an existing FreeLLM user by email', async () => {
   const resolved = await resolveFreellmUser(db, jwt, 'admin@example.com');
 
   assert.equal(resolved.id, 'user-2');
+  assert.equal(resolved.email_verified, 1, 'Google-verified sign-in refreshes the account flag');
+  assert.equal(userRows.get('user-2')?.email_verified, 1);
   assert.equal(userRows.size, 1);
   assert.equal(identityRows.get(`google:${jwt.sub}`)?.user_id, 'user-2');
+});
+
+test('central auth refreshes email verification for an existing Google identity', async () => {
+  const user = {
+    id: 'user-unverified', email: 'user@example.com', username: 'user', display_name: null,
+    avatar_url: null, password_hash: null, referral_code: 'abc23456', balance_credits: 0,
+    role: 'user', tier: 'free', email_verified: 0, referred_by: null,
+    created_at: 1, updated_at: 2,
+  };
+  const { db, userRows } = fakeD1([user], [{
+    id: 'identity-unverified', user_id: 'user-unverified', provider: 'google', subject: jwt.sub,
+    email: user.email, email_verified: 1, created_at: 1,
+  }]);
+
+  const resolved = await resolveFreellmUser(db, jwt, 'admin@example.com');
+
+  assert.equal(resolved.email_verified, 1);
+  assert.equal(userRows.get('user-unverified')?.email_verified, 1);
 });
 
 test('central auth provisions a new FreeLLM user with the admin role when configured', async () => {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import { useAuth } from '../lib/useAuth'
+import { loginHref } from '../lib/login-redirect'
 import { Card } from '../components/ui'
 
 export default function VerifyEmail() {
@@ -24,8 +25,13 @@ export default function VerifyEmail() {
         await refresh()
       })
       .catch((err: unknown) => {
+        const raw = err instanceof Error ? err.message : 'Verification failed.'
         setStatus('error')
-        setMessage(err instanceof Error ? err.message : 'Verification failed.')
+        setMessage(
+          raw.startsWith('No route for /api/auth/verify-email')
+            ? 'Email verification links are no longer needed. Sign in again to refresh your verified status.'
+            : raw,
+        )
       })
   }, [token, refresh])
 
@@ -43,8 +49,7 @@ export default function VerifyEmail() {
       </p>
       {status === 'error' && (
         <p className="mt-2 text-sm text-muted">
-          Links expire after 24 hours and work only for the signed-in Google account they were sent to.{' '}
-          <Link to="/earn" className="text-accent hover:underline">Get a fresh link on the Earn page →</Link>
+          <Link to={loginHref('/earn')} className="text-accent hover:underline">Sign in again to refresh verification →</Link>
         </p>
       )}
       {status !== 'working' && (

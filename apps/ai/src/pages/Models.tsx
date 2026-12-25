@@ -84,25 +84,41 @@ export default function Models() {
       )}
 
       <div className="flex flex-wrap gap-2">
-        <div className="relative flex-1 min-w-[180px]">
-          <input className="input pl-8" placeholder="Search models…" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <div className="relative min-w-[180px] flex-1">
+          <input
+            className="input pl-11"
+            placeholder="Search models…"
+            aria-label="Search models"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
           {search && (
             <button
               type="button"
               onClick={() => setSearch('')}
-              className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-muted hover:text-content"
+              className="absolute left-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center text-xs text-muted hover:text-content"
               aria-label="Clear search"
             >
               ✕
             </button>
           )}
         </div>
-        <select className="input" value={sort} onChange={(e) => setSort(e.target.value as any)}>
+        <label htmlFor="model-sort" className="sr-only">Sort models</label>
+        <select id="model-sort" className="input w-auto" value={sort} onChange={(e) => setSort(e.target.value as any)}>
           <option value="status">Sort: status</option>
           <option value="label">Sort: name</option>
           <option value="context">Sort: context</option>
         </select>
       </div>
+
+      {models.length > 0 && visibleModels.length === 0 && (
+        <div className="rounded-xl border border-line bg-surface p-8 text-center text-sm text-muted">
+          No models match “{search.trim()}”.
+          <button type="button" onClick={() => setSearch('')} className="ml-2 text-accent hover:underline">
+            Clear search
+          </button>
+        </div>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {visibleModels.map((model) => (
@@ -135,6 +151,10 @@ export default function Models() {
               <dt>Billing</dt>
               <dd className="text-left text-content min-[380px]:text-right">
                 Usage-based · 1 cr = 1 token
+              </dd>
+              <dt>Fallback</dt>
+              <dd className="text-left text-content min-[380px]:text-right">
+                flat {model.flat_rate_credits.toLocaleString('en-US')} cr if usage unreported
               </dd>
               <dt>Provider configs</dt>
               <dd className="text-left text-content min-[380px]:text-right">{model.provider_count}</dd>

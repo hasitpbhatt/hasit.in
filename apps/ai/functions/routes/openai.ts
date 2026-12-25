@@ -64,6 +64,25 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
 
 app.use('/v1/*', cors(GATEWAY_CORS_OPTIONS))
 
+// Keep the shared gateway auth middleware protocol-neutral while giving the
+// OpenAI-shaped surfaces an OpenAI-shaped 401 envelope.
+const openAiGatewayAuth = async (
+  c: Context<{ Bindings: Bindings; Variables: Variables }>,
+  next: () => Promise<void>,
+) => {
+  const maybeResponse = await aiGatewayAuthMiddleware(c, next)
+  if (maybeResponse instanceof Response && maybeResponse.status === 401) {
+    const body = await maybeResponse.clone().json().catch(() => null) as { message?: unknown } | null
+    const hasCredential = c.req.header('Authorization') !== undefined || c.req.header('x-api-key') !== undefined
+    const message = !hasCredential
+      ? 'Missing API key. Send Authorization: Bearer fl_… or x-api-key: fl_….'
+      : typeof body?.message === 'string'
+        ? body.message
+        : 'Sign in to continue.'
+    c.res = c.json(openAiBody('invalid_request_error', message, 'unauthorized'), 401)
+  }
+}
+
 // A single shared token fronts every fitness scan, so cap both the caller and
 // the service. The global ceiling protects upstream quotas from a runaway
 // client; the per-user ceiling keeps one account from starving the rest.
@@ -202,7 +221,7 @@ app.get('/v1/models', async (c) => {
 // OpenAI Responses API compatibility: this first iteration is intentionally
 // synchronous/non-streaming and maps into the same authenticated, metered chat
 // completion path. Unsupported stateful/tools/streaming fields fail explicitly.
-app.post('/v1/responses', aiGatewayAuthMiddleware, async (c) => {
+app.post('/v1/responses', openAiGatewayAuth, async (c) => {
   const parsedBody = await readJsonBody<unknown>(c.req.raw)
   if (!parsedBody.ok) {
     return c.json(openAiBody('invalid_request_error', 'Request body is too large.', 'payload_too_large'), 413)
@@ -393,7 +412,7 @@ function parseCapabilities(raw: string | null): string[] {
 
 // ------------------------------------------------------------- chat completions
 
-app.post('/v1/chat/completions', aiGatewayAuthMiddleware, async (c) => {
+app.post('/v1/chat/completions', openAiGatewayAuth, async (c) => {
   const user = getCentralUser(c)
   const perUser = await allowRequest(
     c.env.freellm_sessions,

@@ -46,12 +46,16 @@ export async function resolveFreellmUser(
 
   const configuredAdmins = adminEmails(adminEmail);
   const bySubject = await db.prepare(IDENTITY_SQL).bind(sub).first<UserRow>();
-  if (bySubject) return ensureConfiguredAdmin(db, bySubject, configuredAdmins);
+  if (bySubject) {
+    const verified = await ensureVerifiedEmail(db, bySubject, identity);
+    return ensureConfiguredAdmin(db, verified, configuredAdmins);
+  }
 
   const byEmail = await db.prepare(EMAIL_SQL).bind(email).first<UserRow>();
   if (byEmail) {
     await linkIdentity(db, byEmail.id, sub, email, identity.email_verified !== false);
-    return ensureConfiguredAdmin(db, byEmail, configuredAdmins);
+    const verified = await ensureVerifiedEmail(db, byEmail, identity);
+    return ensureConfiguredAdmin(db, verified, configuredAdmins);
   }
 
   const now = Date.now();
@@ -88,6 +92,18 @@ export async function resolveFreellmUser(
   const finalUser = created ?? user;
   await linkIdentity(db, finalUser.id, sub, email, finalUser.email_verified === 1);
   return finalUser;
+}
+
+async function ensureVerifiedEmail(
+  db: D1Database,
+  user: UserRow,
+  identity: CentralIdentity,
+): Promise<UserRow> {
+  if (identity.email_verified === false || user.email_verified === 1) return user;
+  const updatedAt = Date.now();
+  await db.prepare("UPDATE freellm_users SET email_verified = 1, updated_at = ? WHERE id = ?")
+    .bind(updatedAt, user.id).run();
+  return { ...user, email_verified: 1, updated_at: updatedAt };
 }
 
 async function ensureConfiguredAdmin(

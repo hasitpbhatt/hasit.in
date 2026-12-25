@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { SyntheticEvent } from 'react'
 import { Button, Card, StatusBadge } from './ui'
 
@@ -32,6 +32,10 @@ export default function EarnTile({
   const [isExpanded, setIsExpanded] = useState(expanded)
   const [isHovered, setIsHovered] = useState(false)
 
+  useEffect(() => {
+    setIsExpanded(expanded)
+  }, [expanded])
+
   const handleSummaryToggle = (e: React.SyntheticEvent) => {
     // Prevent the summary click from bubbling if we have an onExpand handler
     if (onExpand && children) {
@@ -56,9 +60,23 @@ export default function EarnTile({
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
-      <div className="flex flex-col h-full" onClick={handleSummaryToggle} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSummaryToggle(e as unknown as SyntheticEvent); } }} aria-expanded={isExpanded} aria-label={`Expand ${title}`}>
-        <div className="p-4 flex flex-col gap-3 cursor-pointer">
-          <div className="flex items-start gap-3">
+      <div className="flex flex-col h-full">
+        <div className="p-4 flex flex-col gap-3">
+          <div
+            className="flex items-start gap-3 cursor-pointer"
+            onClick={handleSummaryToggle}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.target !== e.currentTarget) return
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                handleSummaryToggle(e as unknown as SyntheticEvent)
+              }
+            }}
+            aria-expanded={isExpanded}
+            aria-label={`Expand ${title}`}
+          >
             {icon && <span className="shrink-0 text-[22px]" aria-hidden="true">{icon}</span>}
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between gap-2">
@@ -78,7 +96,7 @@ export default function EarnTile({
         </div>
 
         {children && isExpanded && (
-          <div className="px-4 pb-4 pt-2 border-t border-line animate-slide-down">
+          <div className="px-4 pb-4 pt-2 border-t border-line animate-slide-down" onClick={(e) => e.stopPropagation()}>
             {children}
           </div>
         )}

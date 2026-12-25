@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Button, Card, Input } from '../components/ui'
 
 type DebugRequest = {
@@ -94,21 +95,29 @@ async function postJson(path: string, payload: unknown): Promise<JsonResult> {
 }
 
 function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false)
   return (
     <Button
       variant="secondary"
       size="sm"
       onClick={() => {
-        void navigator.clipboard.writeText(text).catch(() => {})
+        void navigator.clipboard.writeText(text)
+          .then(() => {
+            setCopied(true)
+            setTimeout(() => setCopied(false), 1500)
+          })
+          .catch(() => setCopied(false))
       }}
-      aria-label="Copy"
+      aria-label={copied ? 'Copied' : 'Copy'}
     >
-      Copy
+      {copied ? 'Copied' : 'Copy'}
     </Button>
   )
 }
 
-function HeaderList({ headers }: { headers: Record<string, string> }) {
+const SENSITIVE_HEADER = /^(authorization|x-api-key)$/i
+
+function HeaderList({ headers, revealSecrets }: { headers: Record<string, string>; revealSecrets: boolean }) {
   const entries = Object.entries(headers)
   if (entries.length === 0) return <p className="mt-1 text-xs text-muted">No headers.</p>
   return (
@@ -116,7 +125,11 @@ function HeaderList({ headers }: { headers: Record<string, string> }) {
       {entries.map(([name, value]) => (
         <div key={name} className="contents">
           <dt className="font-mono text-muted">{name}</dt>
-          <dd className="break-all font-mono">{value}</dd>
+          <dd className="break-all font-mono">
+            {!revealSecrets && SENSITIVE_HEADER.test(name)
+              ? /^bearer\s/i.test(value) ? 'Bearer ••••••••' : '••••••••'
+              : value}
+          </dd>
         </div>
       ))}
     </dl>
@@ -138,9 +151,11 @@ function RawBlock({ title, text }: { title: string; text: string }) {
 }
 
 function ExchangePanel({ debug, label, defaultOpen = false }: { debug: ExchangeDebug; label: string; defaultOpen?: boolean }) {
+  const [revealSecrets, setRevealSecrets] = useState(false)
+  const hasSensitiveHeader = Object.keys(debug.request.headers).some((name) => SENSITIVE_HEADER.test(name))
   return (
     <details className="group" open={defaultOpen || undefined}>
-      <summary className="flex cursor-pointer list-none items-center gap-2 text-xs text-muted select-none">
+      <summary className="flex min-h-[44px] cursor-pointer list-none items-center gap-2 text-xs text-muted select-none">
         <span>{label}</span>
         <span className="ml-auto text-xs text-muted opacity-60">
           {debug.response ? `${debug.request.method} ${debug.response.status}` : debug.error?.code ?? 'no response'}
@@ -148,9 +163,20 @@ function ExchangePanel({ debug, label, defaultOpen = false }: { debug: ExchangeD
       </summary>
       <div className="mt-3 flex flex-col gap-4 rounded-lg border border-line p-3">
         <section>
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted">Request</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted">Request</p>
+            {hasSensitiveHeader && (
+              <button
+                type="button"
+                className="ml-auto text-xs text-accent hover:underline"
+                onClick={() => setRevealSecrets((revealed) => !revealed)}
+              >
+                {revealSecrets ? 'Hide credentials' : 'Reveal credentials'}
+              </button>
+            )}
+          </div>
           <p className="mt-1 break-all font-mono text-xs">{debug.request.method} {debug.request.url}</p>
-          <HeaderList headers={debug.request.headers} />
+          <HeaderList headers={debug.request.headers} revealSecrets={revealSecrets} />
           {debug.request.body !== null && <RawBlock title="Body" text={debug.request.body} />}
         </section>
         <section>
@@ -161,7 +187,7 @@ function ExchangePanel({ debug, label, defaultOpen = false }: { debug: ExchangeD
               {debug.finalUrl && debug.finalUrl !== debug.request.url && (
                 <p className="mt-1 break-all font-mono text-xs text-muted">final URL: {debug.finalUrl}</p>
               )}
-              <HeaderList headers={debug.response.headers} />
+              <HeaderList headers={debug.response.headers} revealSecrets={revealSecrets} />
               <RawBlock
                 title={debug.response.truncated ? 'Body (truncated)' : 'Body'}
                 text={debug.response.body || '(empty)'}
@@ -242,7 +268,6 @@ export default function Validate() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Validation could not be completed.')
     } finally {
-      setApiKey('')
       setBusy(false)
     }
   }
@@ -255,6 +280,10 @@ export default function Validate() {
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
           Test an OpenAI-compatible endpoint, API key, and model without signing in. Your key is used only for this request and is never saved by Hasit.
         </p>
+        <div className="mt-2 flex flex-wrap gap-3 text-xs">
+          <Link to="/developers" className="text-accent hover:underline">API docs</Link>
+          <Link to="/models" className="text-accent hover:underline">Model catalog</Link>
+        </div>
       </header>
 
       <Card className="p-4 sm:p-6">
@@ -262,7 +291,16 @@ export default function Validate() {
           <label className="flex flex-col gap-1.5 text-sm font-medium">
             API base URL
             <Input value={endpoint} onChange={(event) => setEndpoint(event.target.value)} placeholder="https://api.example.com/v1" required autoComplete="url" />
-            <span className="text-xs font-normal text-muted">Use the provider&apos;s public OpenAI-compatible base URL.</span>
+            <span className="flex flex-wrap items-center gap-2 text-xs font-normal text-muted">
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => setEndpoint(`${window.location.origin}/v1`)}
+              >
+                Use Hasit AI
+              </button>
+              Use the provider&apos;s public OpenAI-compatible base URL.
+            </span>
           </label>
           <label className="flex flex-col gap-1.5 text-sm font-medium">
             API key
@@ -291,12 +329,27 @@ export default function Validate() {
             <ExchangePanel debug={modelExchange} label="Models API request / response" defaultOpen />
           )}
           <p className="text-xs leading-relaxed text-muted">
-          <strong>Before you continue:</strong> Fetch models sends your temporary key through Hasit to the endpoint above. Test connection sends the key and test prompt the same way. Hasit does not retain the key; the field is cleared after a test attempt (model discovery does not clear it). Only enter a key for an endpoint you trust.
+          <strong>Before you continue:</strong> Fetch models sends your temporary key through Hasit to the endpoint above. Test connection sends the key and test prompt the same way. Hasit does not retain the key; it stays in this form for retries and is cleared when you clear the result. Debug headers mask credentials until you choose to reveal them. Only enter a key for an endpoint you trust.
           </p>
           {error && <p className="text-sm text-loss" role="alert">{error}</p>}
           <div className="flex flex-wrap items-center gap-3">
             <Button type="submit" disabled={busy || apiKey.length === 0}>{busy ? 'Checking…' : 'Test connection'}</Button>
-            <button type="button" className="btn-secondary" onClick={() => { setResult(null); setExchange(null); setError(''); setApiKey('') }}>Clear result</button>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                setResult(null)
+                setExchange(null)
+                setError('')
+                setApiKey('')
+                setModels([])
+                setModelMessage('')
+                setModelResult(null)
+                setModelExchange(null)
+              }}
+            >
+              Clear result
+            </button>
           </div>
         </form>
       </Card>

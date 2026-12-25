@@ -178,9 +178,9 @@ export default function Providers() {
         </header>
 
         <div className="flex flex-wrap gap-2">
-          <div className="relative flex-1 min-w-[180px]">
+          <div className="relative min-w-[180px] flex-1">
             <input
-              className="input pl-8"
+              className="input pl-11"
               placeholder="Search providers, models, features, use cases…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -190,7 +190,7 @@ export default function Providers() {
               <button
                 type="button"
                 onClick={() => setSearch("")}
-                className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-muted hover:text-content"
+                className="absolute left-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center text-xs text-muted hover:text-content"
                 aria-label="Clear search"
               >
                 ✕

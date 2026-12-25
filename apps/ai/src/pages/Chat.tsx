@@ -11,6 +11,7 @@ import {
 } from '../lib/chat'
 import { getClientToolDefinitions, runClientToolCalls } from '../lib/tools'
 import { chatComposerPlaceholder, composerMaxHeight, shouldSubmitOnEnter } from '../lib/chat-mobile'
+import { loginHref } from '../lib/login-redirect'
 import { api, normalizeCatalogModel, type CatalogModel } from '../lib/api'
 import { fileToImageDataUrl } from '../lib/image'
 import { useAuth } from '../lib/useAuth'
@@ -45,6 +46,7 @@ type Message = {
     source: string
     status: string
     model: string | null
+    provider?: string | null
     latencyMs: number | null
     firstTokenMs: number | null
     tokensPerSec: number | null
@@ -58,8 +60,9 @@ const MAX_TOOL_ROUNDS = 5
 // was billed — provider-reported usage, the flat rate when usage never
 // arrived, or the flat rate charged for a stream the caller stopped early.
 function billingNote(cost: NonNullable<Message['cost']>): string {
+  if (cost.status === 'unknown') return ' · billing did not finish — check Usage'
   if (cost.status === 'aborted') return ' · flat rate — stream stopped'
-  if (cost.source === 'reported') return ` · reported by ${cost.model ?? 'provider'}`
+  if (cost.source === 'reported') return ` · reported by ${cost.provider ?? cost.model ?? 'provider'}`
   if (cost.source === 'flat_rate') return ' · flat rate — usage unreported'
   return ''
 }
@@ -102,12 +105,18 @@ export default function Chat() {
   const { user, accessToken, loading: authLoading, refresh } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const [models, setModels] = useState<Model[]>([])
+  const [catalogState, setCatalogState] = useState<'loading' | 'ready' | 'empty' | 'error'>('loading')
   const [selected, setSelected] = useState<string>(() => loadChatPersisted().selectedModel ?? '')
-  const [toolsEnabled, setToolsEnabled] = useState<boolean>(() => loadChatPersisted().toolsEnabled ?? true)
+  const [toolsEnabled, setToolsEnabled] = useState<boolean>(() => loadChatPersisted().toolsEnabled ?? false)
   const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
-  const [banner, setBanner] = useState<{ kind: 'warn' | 'err'; text: string; action?: { label: string; to: string } } | null>(null)
+  const [liveStatus, setLiveStatus] = useState('')
+  const [banner, setBanner] = useState<{
+    kind: 'warn' | 'err'
+    text: string
+    action?: { label: string; to?: string; onClick?: () => void }
+  } | null>(null)
   const [attachments, setAttachments] = useState<string[]>([])
   const [attaching, setAttaching] = useState(false)
   const abortRef = useRef<AbortController | null>(null)
@@ -117,6 +126,7 @@ export default function Chat() {
   const lastInputRef = useRef('')
   const [retryAvailable, setRetryAvailable] = useState(false)
   const [failedDraft, setFailedDraft] = useState('')
+  const [failedTurnIds, setFailedTurnIds] = useState<string[]>([])
   const [modelDetailsOpen, setModelDetailsOpen] = useState(false)
   const [lowBalanceDismissed, setLowBalanceDismissed] = useState(false)
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -127,17 +137,24 @@ export default function Chat() {
   const [pinned, setPinned] = useState(true)
 
   const loadModels = useCallback(async () => {
+    setCatalogState('loading')
     try {
       const data = await api.get<{ models: unknown }>('/models')
       const catalog = Array.isArray(data?.models) ? data.models.map(normalizeCatalogModel) : []
       setModels(catalog)
+      setCatalogState(catalog.length > 0 ? 'ready' : 'empty')
       const wanted = searchParams.get('model')
       const saved = loadChatPersisted().selectedModel
       if (wanted && catalog.some((m) => m.slug === wanted)) setSelected(wanted)
       else if (saved && catalog.some((m) => m.slug === saved)) setSelected(saved)
       else if (catalog.length > 0) setSelected((prev) => prev || catalog[0].slug)
     } catch {
-      setBanner({ kind: 'err', text: 'Could not load the model catalog.' })
+      setCatalogState('error')
+      setBanner({
+        kind: 'err',
+        text: 'Could not load the model catalog.',
+        action: { label: 'Retry', onClick: () => void loadModels() },
+      })
     }
   }, [searchParams])
 
@@ -303,6 +320,7 @@ export default function Chat() {
     const previousFailedDraft = failedDraft
     lastInputRef.current = content
     setRetryAvailable(false)
+    setFailedTurnIds([])
     if (content) {
       setFailedDraft(content)
       try { localStorage.setItem(FAILED_DRAFT_KEY, content) } catch { /* best effort */ }
@@ -339,11 +357,15 @@ export default function Chat() {
     abortRef.current = controller
 
     try {
+      let anySettled = false
+      const turnMessageIds: string[] = [userMessage.id]
+      setLiveStatus('Assistant is responding.')
       for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
         if (controller.signal.aborted) break
 
         const callId = crypto.randomUUID()
         const assistantId = `a-${callId}`
+        turnMessageIds.push(assistantId)
         const startedAt = requestClock()
         let firstTokenMs: number | null = null
         let latestUsage: { input: number | null; output: number | null; total: number | null; source: string } | null = null
@@ -410,6 +432,7 @@ export default function Chat() {
               )
             },
             onSettled: (settled: Extract<ChatSseEvent, { type: 'settled' }>) => {
+              anySettled = true
               flushPending(assistantId)
               const latencyMs = requestClock() - startedAt
               const output = latestUsage?.output ?? null
@@ -423,6 +446,7 @@ export default function Chat() {
                 source: latestUsage?.source ?? 'flat_rate',
                 status: settled.status,
                 model: requestModelLabel,
+                provider: settled.provider ?? null,
                 latencyMs,
                 firstTokenMs,
                 tokensPerSec,
@@ -467,6 +491,8 @@ export default function Chat() {
                   : { ...m, streaming: false },
               ),
             )
+            setFailedTurnIds(turnMessageIds)
+            setLiveStatus(`Chat failed: ${result.error ?? 'unknown error'}`)
             if (result.status === 402) {
               setBanner({
                 kind: 'err',
@@ -478,11 +504,19 @@ export default function Chat() {
             } else if (result.status === 403) {
               setBanner({ kind: 'err', text: result.error ?? 'Chat failed.' })
             } else {
-              setBanner({ kind: 'err', text: `${result.error ?? 'Chat failed.'} Nothing was charged.` })
+              const chargeNotice = anySettled
+                ? 'This step failed and was not charged; earlier tool steps were billed separately.'
+                : 'Nothing was charged.'
+              setBanner({ kind: 'err', text: `${result.error ?? 'Chat failed.'} ${chargeNotice}` })
               setRetryAvailable(!hadImages && round === 0)
             }
           } else if (result.error === 'aborted') {
-            setBanner({ kind: 'warn', text: `Stream stopped — ${requestFlatRate.toLocaleString('en-US')} cr flat rate charged.` })
+            setBanner({
+              kind: 'warn',
+              text: `Stream stopped — charges may apply at the flat rate (${requestFlatRate.toLocaleString('en-US')} cr base). Balance will update shortly.`,
+            })
+            setLiveStatus('Response stopped.')
+            await refresh()
           } else {
             // stream completed without settled (e.g., no usage block) — still stop streaming UI
             setRetryAvailable(false)
@@ -503,8 +537,12 @@ export default function Chat() {
 
         if (requestedToolCalls.length === 0) {
           setRetryAvailable(false)
+          setFailedTurnIds([])
+          setLiveStatus('Assistant finished.')
           return
         }
+
+        setLiveStatus(`Using ${requestedToolCalls.length} browser tool${requestedToolCalls.length === 1 ? '' : 's'}.`)
 
         const toolsCanRun = toolsEnabled && toolDefinitions.length > 0
         const initialViews: ToolCallView[] = requestedToolCalls.map((call) => ({
@@ -518,6 +556,7 @@ export default function Chat() {
 
         if (!toolsCanRun) {
           setBanner({ kind: 'err', text: 'The model asked to run a tool, but tools are turned off for this model.' })
+          setLiveStatus('The model asked to run a tool, but browser tools are turned off.')
           return
         }
 
@@ -566,6 +605,12 @@ export default function Chat() {
                 : m,
             ),
           )
+          setBanner({
+            kind: 'warn',
+            text: 'Stream stopped during tool execution. Remaining tools were cancelled; any completed rounds may be billed.',
+          })
+          setLiveStatus('Stopped during tool execution.')
+          await refresh()
           return
         }
 
@@ -587,6 +632,7 @@ export default function Chat() {
             kind: 'warn',
             text: `Stopped after ${MAX_TOOL_ROUNDS} tool rounds. Send a message to continue.`,
           })
+          setLiveStatus(`Stopped after ${MAX_TOOL_ROUNDS} tool rounds.`)
           return
         }
       }
@@ -605,9 +651,42 @@ export default function Chat() {
 
   function restoreFailedDraft() {
     if (!failedDraft) return
+    if (input.trim() && input !== failedDraft) {
+      setBanner({ kind: 'warn', text: 'The composer already has text. Clear it before restoring the failed prompt.' })
+      return
+    }
     setInput(failedDraft)
+    setFailedDraft('')
     setAttachments([])
     setRetryAvailable(false)
+    setBanner(null)
+    if (failedTurnIds.length > 0) {
+      const ids = new Set(failedTurnIds)
+      setMessages((prev) => prev.filter((message) => !ids.has(message.id)))
+      setFailedTurnIds([])
+    }
+    try { localStorage.removeItem(FAILED_DRAFT_KEY) } catch { /* best effort */ }
+    requestAnimationFrame(() => inputRef.current?.focus())
+  }
+
+  function startNewChat() {
+    if (messages.length > 0 && typeof window !== 'undefined' && !window.confirm('Start a new chat? This clears the current conversation.')) {
+      return
+    }
+    abortRef.current?.abort()
+    abortRef.current = null
+    setBusy(false)
+    setMessages([])
+    setInput('')
+    setAttachments([])
+    setBanner(null)
+    setRetryAvailable(false)
+    setFailedDraft('')
+    setFailedTurnIds([])
+    setPinned(true)
+    stickRef.current = true
+    setLiveStatus('New chat started.')
+    try { localStorage.removeItem(FAILED_DRAFT_KEY) } catch { /* best effort */ }
   }
 
   function chooseSuggestion(prompt: string) {
@@ -637,7 +716,7 @@ export default function Chat() {
             <Link to="/earn" className="text-accent hover:underline">earn page</Link>.
           </p>
           <div className="mt-4 flex justify-center gap-3">
-            <Link to="/login"><Button>Sign in with Google</Button></Link>
+            <Link to={loginHref('/chat')} className="btn-primary">Sign in with Google</Link>
           </div>
         </Card>
       </div>
@@ -651,15 +730,22 @@ export default function Chat() {
 
   const hasPrompt = !!input.trim() || (modelHasVision && attachments.length > 0)
   const canSend = !!model && !modelLocked && model.status !== 'down' && hasPrompt
-  const sendBlockReason = !model
-    ? 'Waiting for the model catalog to load.'
-    : modelLocked
-      ? `${model.label} needs ${model.access_tier} tier — ask an admin to upgrade, or pick a free model.`
-      : model.status === 'down'
-        ? `${model.label} is down right now — pick another model; failed requests are never charged.`
-        : !hasPrompt
-          ? 'Type a message or attach an image.'
-          : ''
+  const sendBlockReason = catalogState === 'error'
+    ? 'Could not load the model catalog. Use Retry above.'
+    : catalogState === 'empty'
+      ? 'No models are available right now.'
+      : catalogState === 'loading' || !model
+        ? 'Waiting for the model catalog to load.'
+        : modelLocked
+          ? `${model.label} needs ${model.access_tier} tier — ask an admin to upgrade, or pick a free model.`
+          : model.status === 'down'
+            ? `${model.label} is down right now — pick another model; failed requests are never charged.`
+            : !hasPrompt
+              ? 'Type a message or attach an image.'
+              : ''
+  const showSendBlockReason =
+    !canSend && Boolean(sendBlockReason) &&
+    (catalogState !== 'ready' || modelLocked || model?.status === 'down' || hasPrompt)
 
   // Build dropdown options
   const poolOptions = models.map((m) => {
@@ -698,11 +784,21 @@ export default function Chat() {
               className="w-full"
               value={selected}
               onChange={setSelected}
+              disabled={busy}
               placeholder="Select a model…"
               options={poolOptions}
             />
           </div>
         </div>
+        <button
+          type="button"
+          onClick={startNewChat}
+          className="flex min-h-[44px] shrink-0 items-center rounded-md px-2 text-xs font-medium text-muted hover:bg-surface-2 hover:text-content sm:text-sm"
+          aria-label="New chat"
+        >
+          <span className="sm:hidden">New</span>
+          <span className="hidden sm:inline">New chat</span>
+        </button>
         <p className="hidden text-xs text-muted lg:block">
           Uses credits (1 credit = 1 token). Earn more on Earn.
         </p>
@@ -772,6 +868,8 @@ export default function Chat() {
           </>
         )}
 
+        <div className="sr-only" role="status" aria-live="polite">{liveStatus}</div>
+
         {/* Messages */}
         <div className="relative flex min-h-0 flex-1 flex-col">
           <div
@@ -780,7 +878,6 @@ export default function Chat() {
             role="log"
             aria-label="Chat messages"
             aria-busy={busy}
-            aria-live="polite"
             tabIndex={0}
             className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 sm:p-4"
           >
@@ -865,9 +962,10 @@ export default function Chat() {
                         {m.cost && (
                           <p className="num ml-1 text-xs text-muted">
                             {m.cost.credits == null
-                              ? 'billing pending'
+                              ? m.cost.status === 'unknown' ? 'billing did not finish' : 'billing pending'
                               : `${m.cost.credits.toLocaleString('en-US')} cr`}
                             <span className="sm:hidden">
+                              {billingNote(m.cost)}
                               {m.cost.latencyMs != null ? ` · ${(m.cost.latencyMs / 1000).toFixed(2)}s` : ''}
                             </span>
                             <span className="hidden sm:inline">
@@ -909,7 +1007,7 @@ export default function Chat() {
         {banner && (
           <div
             role="alert"
-            className={`flex shrink-0 flex-col gap-1 border-t border-line px-3 py-2 text-xs sm:px-4 sm:text-sm ${banner.kind === 'err' ? 'text-loss' : 'text-warn'} bg-surface/50`}
+            className={`flex shrink-0 flex-col gap-1 border-t border-line px-3 py-2 text-xs sm:px-4 sm:text-sm ${banner.kind === 'err' ? 'text-loss-text' : 'text-warn-text'} bg-surface/50`}
           >
             <div className="flex items-start gap-2">
               <span className="min-w-0 flex-1 break-words leading-relaxed">{banner.text}</span>
@@ -926,11 +1024,15 @@ export default function Chat() {
             </div>
             {(banner.action || (!busy && retryAvailable)) && (
               <div className="-mt-2 flex flex-wrap items-center gap-2">
-                {banner.action && (
+                {banner.action && (banner.action.to ? (
                   <Link to={banner.action.to} className="inline-flex min-h-[44px] items-center px-1 text-accent hover:underline">
                     {banner.action.label}
                   </Link>
-                )}
+                ) : (
+                  <button type="button" onClick={banner.action.onClick} className="inline-flex min-h-[44px] items-center px-1 text-accent hover:underline">
+                    {banner.action.label}
+                  </button>
+                ))}
                 {!busy && retryAvailable && (
                   <button type="button" onClick={restoreFailedDraft} className="inline-flex min-h-[44px] items-center px-1 text-accent hover:underline">
                     Restore failed prompt
@@ -945,7 +1047,7 @@ export default function Chat() {
         {user.balance_credits < 100_000 && !lowBalanceDismissed && (
           <div
             role="status"
-            className="flex shrink-0 items-center gap-1 border-t border-line bg-surface/50 px-3 text-xs text-warn sm:px-4 sm:text-sm"
+            className="flex shrink-0 items-center gap-1 border-t border-line bg-surface/50 px-3 text-xs text-warn-text sm:px-4 sm:text-sm"
           >
             <span className="min-w-0 flex-1 py-2">
               Low balance: <Credits value={user.balance_credits} /> cr
@@ -1060,7 +1162,7 @@ export default function Chat() {
                   <span className="hidden sm:inline">{toolsEnabled ? 'Tools: on' : 'Tools: off'}</span>
                 </Button>
               )}
-              {failedDraft && !retryAvailable && (
+              {failedDraft && (
                 <button
                   type="button"
                   onClick={restoreFailedDraft}
@@ -1077,14 +1179,31 @@ export default function Chat() {
                 {user.balance_credits.toLocaleString('en-US')} cr
               </span>
               {busy ? (
-                <Button type="button" variant="secondary" onClick={stop} title="Stop (Esc)">Stop</Button>
+                <Button type="button" variant="secondary" onClick={stop} title="Stop (Esc) — flat-rate charge may apply">Stop</Button>
               ) : (
-                <Button type="submit" disabled={!canSend} title={canSend ? 'Send message' : sendBlockReason}>Send</Button>
+                <Button
+                  type="submit"
+                  disabled={!canSend}
+                  aria-describedby={showSendBlockReason ? 'send-block-reason' : undefined}
+                  title={canSend ? 'Send message' : sendBlockReason}
+                >
+                  Send
+                </Button>
               )}
             </div>
           </div>
+          {showSendBlockReason && (
+            <p id="send-block-reason" role="status" className="px-1 text-xs text-warn">
+              {sendBlockReason}
+            </p>
+          )}
+          {modelHasTools && (
+            <p className="px-1 text-2xs text-muted">
+              Browser tools can read the time and this page&apos;s title/address only.
+            </p>
+          )}
         </form>
-        <p className="num hidden shrink-0 px-4 pb-3 text-xs text-muted sm:block">
+        <p className="num hidden shrink-0 px-4 pb-3 text-xs text-muted min-[768px]:block">
           spendable: <Credits value={user.balance_credits} /> cr · Enter sends, Shift+Enter for a new line · Esc stops
         </p>
       </section>

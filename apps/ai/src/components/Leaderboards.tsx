@@ -41,33 +41,38 @@ export default function Leaderboards() {
     typing: [], memory: [], streak: [], referrals: []
   })
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
   const [weekStart, setWeekStart] = useState<number | null>(null)
 
   // Ref cache: holds fetched leaderboard data so switching tabs is instant.
   // Kept in a ref (not state) to avoid the effect re-triggering on every
   // write, which would cause a redundant render and a cascading setState.
-  const cacheRef = useRef<Record<LeaderboardType, LeaderboardEntry[]>>({
-    typing: [], memory: [], streak: [], referrals: []
-  })
+  const cacheRef = useRef<Partial<Record<LeaderboardType, LeaderboardEntry[]>>>({})
 
   useEffect(() => {
     const cached = cacheRef.current[activeTab]
-    if (cached) {
+    if (cached !== undefined) {
       setData((prev) => ({ ...prev, [activeTab]: cached }))
+      setError('')
       return
     }
     let mounted = true
     setLoading(true)
+    setError('')
+    setWeekStart(null)
     api.get<LeaderboardResponse>(leaderboardConfig[activeTab].endpoint)
       .then((res) => {
         if (mounted) {
           setData((prev) => ({ ...prev, [activeTab]: res.entries }))
           cacheRef.current[activeTab] = res.entries
-          if (res.week_start) setWeekStart(res.week_start)
+          setWeekStart(res.week_start ?? null)
         }
       })
       .catch(() => {
-        if (mounted) setData((prev) => ({ ...prev, [activeTab]: [] }))
+        if (mounted) {
+          setData((prev) => ({ ...prev, [activeTab]: [] }))
+          setError('Could not load this leaderboard. Try again later.')
+        }
       })
       .finally(() => { if (mounted) setLoading(false) })
     return () => { mounted = false }
@@ -77,7 +82,7 @@ export default function Leaderboards() {
   const config = leaderboardConfig[activeTab]
 
   return (
-    <Card className="p-4 space-y-4" id="leaderboards-section">
+    <Card className="p-4 space-y-4" id="leaderboards-panel">
       <div className="flex items-center justify-between">
         <h3 className="font-semibold flex items-center gap-2">
           <span aria-hidden="true">🏆</span>
@@ -109,6 +114,8 @@ export default function Leaderboards() {
                 <div className="w-6 h-6 border-2 border-accent border-t-transparent rounded-full animate-spin" aria-hidden="true" />
                 <span className="ml-2">Loading…</span>
               </div>
+            ) : error ? (
+              <p className="py-8 text-center text-xs text-loss" role="alert">{error}</p>
             ) : entries.length === 0 ? (
               <p className="text-center text-muted py-8">No entries yet — be the first!</p>
             ) : (

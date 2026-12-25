@@ -32,7 +32,7 @@ const templates = [
     platform: 'email',
     label: 'Email',
     icon: '✉️',
-    text: (link: string) => `subject=Free AI chat + earn credits&body=Hey, check out Hasit AI — free AI models, daily check-in rewards, and referral bonuses. Join me: ${link}`,
+    text: (link: string) => `Hey, check out Hasit AI — free AI models, daily check-in rewards, and referral bonuses. Join me: ${link}`,
     color: 'hover:bg-[#EA4335] hover:text-white',
     isMailto: true,
   },
@@ -58,27 +58,42 @@ export default function InviteComposer({ link }: InviteComposerProps) {
   const { pulse } = useHaptics()
   const [copied, setCopied] = useState<string | null>(null)
 
+  const showFeedback = (value: string) => {
+    setCopied(value)
+    setTimeout(() => setCopied((current) => (current === value ? null : current)), 2500)
+  }
+
   const handleShare = async (template: typeof templates[0]) => {
     try {
       if (template.isCopy) {
-        await navigator.clipboard.writeText(template.text(link))
-        setCopied('copy')
-        setTimeout(() => setCopied(null), 2000)
+        await navigator.clipboard.writeText(link)
+        showFeedback('copy')
         pulse('referral')
       } else if (template.isMailto) {
-        window.location.href = `mailto:?${template.text(link)}`
+        const params = new URLSearchParams({
+          subject: 'Free AI chat + earn credits',
+          body: template.text(link),
+        })
+        window.location.href = `mailto:?${params.toString()}`
       } else if (template.isSms) {
         window.location.href = `sms:?body=${encodeURIComponent(template.text(link))}`
+      } else if (template.platform === 'discord') {
+        // Discord has no web compose intent; copy the invite text to paste there.
+        await navigator.clipboard.writeText(template.text(link))
+        showFeedback('discord')
+        pulse('referral')
+      } else if (template.platform === 'linkedin') {
+        const url = `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(link)}`
+        window.open(url, '_blank', 'noopener,noreferrer,width=550,height=420')
       } else {
         const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(template.text(link))}`
         window.open(url, '_blank', 'noopener,noreferrer,width=550,height=420')
       }
-      // Track share event
       if (typeof window !== 'undefined' && (window as any).gtag) {
         (window as any).gtag('event', 'referral_share', { platform: template.platform })
       }
     } catch {
-      // Ignore errors (e.g., clipboard blocked)
+      showFeedback('error')
     }
   }
 
@@ -103,7 +118,13 @@ export default function InviteComposer({ link }: InviteComposerProps) {
         ))}
       </div>
       {copied && (
-        <p className="text-center text-xs text-gain animate-pulse">Copied to clipboard!</p>
+        <p role="status" className={`text-center text-xs ${copied === 'error' ? 'text-loss' : 'text-gain'}`}>
+          {copied === 'error'
+            ? 'Copy failed — select the link manually.'
+            : copied === 'discord'
+              ? 'Copied for Discord — paste it in a server or DM.'
+              : 'Copied to clipboard!'}
+        </p>
       )}
       <p className="text-center text-xs text-muted">
         Your link: <code className="num break-all">{link}</code>

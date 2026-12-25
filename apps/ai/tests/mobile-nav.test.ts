@@ -59,9 +59,12 @@ test("mobile drawer: touch targets meet the 44px minimum", () => {
   assert.ok(mobileMenu.includes("min-w-[44px]"), "close button is >=44px wide")
 })
 
-test("signed-out mobile drawer still exposes the public Validate page", () => {
+test("signed-out mobile drawer exposes public destinations and sign-in", () => {
   assert.ok(mobileMenu.includes("if (!mounted) return null"))
-  assert.ok(mobileMenu.includes("!user && <NavLink to=\"/validate\""))
+  for (const to of ["/models", "/providers", "/validate", "/developers"]) {
+    assert.ok(mobileMenu.includes(`to: '${to}'`), "public drawer includes " + to)
+  }
+  assert.ok(mobileMenu.includes("Sign in with Google"), "public drawer offers sign-in")
 })
 
 test("app shell: desktop nav and mobile controls are mutually exclusive", () => {
@@ -82,12 +85,9 @@ test("app shell: still renders every primary destination on desktop", () => {
   assert.ok(appShell.includes("user?.role === \"admin\""), "admin link stays gated by role")
 })
 
-test("app shell: signed-in desktop header exposes Validate only once, in the primary nav", () => {
+test("app shell: header exposes Validate only once (primary nav on desktop, drawer on mobile)", () => {
   const utilityRow = appShell.slice(appShell.indexOf('<div className="ml-auto flex min-h-[44px]'))
-  assert.equal((utilityRow.match(/to="\/validate"/g) ?? []).length, 1, "only the signed-out utility link remains")
-  assert.ok(
-    utilityRow.includes('className="flex min-h-[44px] items-center text-sm text-muted hover:text-content md:hidden">Validate</Link>'),
-    "the remaining utility link is signed-out-only and hidden once the primary nav appears",
-  )
+  assert.equal((utilityRow.match(/to="\/validate"/g) ?? []).length, 0, "no duplicate utility Validate link")
   assert.equal((appShell.match(/label: 'Validate'/g) ?? []).length, 1, "primary nav contains Validate once")
+  assert.ok(appShell.includes("aria-label=\"Open menu\""), "mobile drawer remains available in every auth state")
 })

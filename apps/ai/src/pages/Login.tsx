@@ -3,6 +3,7 @@ import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { Card } from '../components/ui'
 import { GoogleButton } from '../components/GoogleButton'
 import { useAuth } from '../lib/useAuth'
+import { api } from '../lib/api'
 
 import { exchangeCode } from '../../../../src/lib/auth/browser'
 
@@ -49,11 +50,19 @@ export default function Login() {
     exchangeCode(code)
       .then(async ({ accessToken }) => {
         await setToken(accessToken)
+        if (referral) {
+          try {
+            await api.post('/referrals/claim', { code: referral })
+            localStorage.removeItem('freellm_ref')
+          } catch {
+            // A referral failure must never block signing in.
+          }
+        }
         navigate(redirectTo, { replace: true })
       })
       .catch((err) => {
         console.error('OAuth exchange failed:', err)
-        navigate('/login?error=auth_failed', { replace: true })
+        navigate(`/login?error=auth_failed&next=${encodeURIComponent(redirectTo)}`, { replace: true })
       })
   }, [navigate, redirectTo, searchParams, setToken])
 
@@ -75,7 +84,7 @@ export default function Login() {
         </p>
         <div className="mt-5 flex flex-col gap-3">
           {oauthError && (
-            <p role="alert" className="rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-warn">
+            <p role="alert" className="rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-warn-text">
               Google sign-in failed: {oauthError}. Try again.
             </p>
           )}

@@ -11,7 +11,7 @@ export default function Landing() {
   }
 
   return (
-    <main className="min-h-screen bg-bg flex flex-col">
+    <div className="min-h-screen bg-bg flex flex-col">
       {/* Hero */}
       <section className="flex-1 flex flex-col items-center justify-center pt-10 pb-6 px-4 text-center">
         <p className="mb-3 text-sm font-medium uppercase tracking-[0.14em] text-accent">Hasit ecosystem · Create</p>
@@ -81,9 +81,9 @@ export default function Landing() {
                     </span>
                   </div>
                 </div>
-                <button className="w-full mt-6 py-3 bg-gain text-white rounded-lg font-medium group-hover:opacity-90 transition-colors">
+                <span className="mt-6 block w-full rounded-lg bg-gain py-3 text-center font-medium text-white transition-colors group-hover:opacity-90">
                   Browse Models →
-                </button>
+                </span>
               </div>
             </Card>
           </Link>
@@ -117,9 +117,9 @@ export default function Landing() {
                   <li className="flex items-center gap-2"><span className="text-green-500">✓</span> Signup bonuses, pricing, best-for tags</li>
                   <li className="flex items-center gap-2"><span className="text-green-500">✓</span> Affiliate links help support Hasit AI</li>
                 </ul>
-                <button className="w-full mt-6 py-3 bg-blue-500 text-white rounded-lg font-medium group-hover:opacity-90 transition-colors">
+                <span className="mt-6 block w-full rounded-lg bg-blue-500 py-3 text-center font-medium text-white transition-colors group-hover:opacity-90">
                   Compare Providers →
-                </button>
+                </span>
               </div>
             </Card>
           </Link>
@@ -190,6 +190,6 @@ export default function Landing() {
           </div>
         </div>
       </section>
-    </main>
+    </div>
   )
 }

@@ -45,6 +45,7 @@ export default function MemoryGame() {
   }, [load])
 
   async function start() {
+    if (playsLeft === 0) return
     busy.current = false
     setFaces(Array<string | null>(CARDS).fill(null))
     setFlipped([])
@@ -96,9 +97,9 @@ export default function MemoryGame() {
       setMatched((m) => [...m, first, index])
       setFlipped([])
       setMoves(nextMoves)
+      setThinking(false)
       if (matched.length + 2 === CARDS && nextMoves <= MAX_MOVES) {
         // Final pair — claim after a beat so the player sees the board.
-        setThinking(false)
         setTimeout(() => void claimWithMoves(nextMoves), 400)
         return
       }
@@ -111,13 +112,13 @@ export default function MemoryGame() {
         setRoundId(null)
         return
       }
-      // Keep both cards visible briefly so the mismatch is visible, then hide.
+      // Keep the board locked until the mismatch timeout hides both cards.
       setTimeout(() => {
         setFlipped([])
         setFaces((f) => f.map((v, i) => (i === first || i === index ? null : v)))
+        setThinking(false)
       }, 800)
     }
-    setThinking(false)
   }
 
   const claimWithMoves = async (finalMoves: number) => {
@@ -157,35 +158,36 @@ export default function MemoryGame() {
           pays 8,000 cr, any clear pays 4,000 cr. A perfect board is 6.
         </p>
         {phase.name === 'idle' && (
-          <Button onClick={() => void start()} className="w-full sm:w-auto sm:self-start">
-            Deal a board
+          <Button
+            onClick={() => void start()}
+            disabled={playsLeft === 0}
+            className="w-full sm:w-auto sm:self-start"
+          >
+            {playsLeft === 0 ? 'Daily limit reached' : 'Deal a board'}
           </Button>
         )}
         {phase.name === 'playing' && (
           <>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2" role="group" aria-label="Memory board">
+            <div className="mx-auto grid w-full max-w-md grid-cols-4 gap-2 self-center sm:gap-3" role="group" aria-label="Memory board">
               {Array.from({ length: CARDS }, (_, i) => i).map((i) => {
-                const shown = matched.includes(i) || flipped.includes(i) ? faces[i] ?? CARD_BACK : CARD_BACK
+                const shown = faces[i] ?? null
+                const revealed = matched.includes(i) || flipped.includes(i)
                 return (
                   <button
                     key={i}
-                    onClick={() => onCard(i)}
+                    type="button"
+                    onClick={() => void onCard(i)}
                     disabled={thinking || matched.includes(i)}
-                    aria-label={matched.includes(i) || flipped.includes(i) ? `Card ${i + 1}: revealed` : `Card ${i + 1}: hidden`}
-                    className={`num flex aspect-square items-center justify-center rounded-lg border text-[22px] transition-colors sm:text-[26px] ${
-                      matched.includes(i)
-                        ? 'border-gain/40 bg-gain/10 text-content'
-                        : flipped.includes(i)
-                          ? 'border-accent bg-accent/10 text-content'
-                          : 'border-line bg-surface-2 text-muted hover:border-accent/50'
-                    } ${thinking || matched.includes(i) ? 'cursor-default' : 'cursor-pointer'}`}
+                    aria-label={revealed ? `Card ${i + 1}: ${shown ?? 'revealed'}` : `Card ${i + 1}: hidden`}
+                    className={`memory-card ${matched.includes(i) ? 'matched' : flipped.includes(i) ? 'flipped' : ''}`}
                   >
-                    {shown}
+                    <span className="memory-card-back" aria-hidden="true">{CARD_BACK}</span>
+                    <span className="memory-card-front num" aria-hidden="true">{shown ?? ''}</span>
                   </button>
                 )
               })}
             </div>
-            <p className="num text-xs text-muted" role="status">
+            <p className="num text-center text-xs text-muted" role="status">
               pair-attempts {moves} · {matched.length}/{CARDS} cards matched
               {moves >= MAX_MOVES ? ' — attempt limit reached, start a fresh board' : ''}
             </p>
@@ -196,8 +198,8 @@ export default function MemoryGame() {
             <p role="status" className={`text-sm ${phase.kind === 'ok' ? 'text-gain' : 'text-loss'}`}>
               {phase.text}
             </p>
-            <Button variant="secondary" onClick={() => void start()}>
-              Play again
+            <Button variant="secondary" disabled={playsLeft === 0} onClick={() => void start()}>
+              {playsLeft === 0 ? 'Daily limit reached' : 'Play again'}
             </Button>
           </div>
         )}

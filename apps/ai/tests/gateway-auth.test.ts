@@ -97,19 +97,21 @@ after(async () => {
   if (dispose) await dispose()
 })
 
-test('gateway rejects a request with no Authorization header', async () => {
+test('gateway rejects a request with no Authorization header in the OpenAI error envelope', async () => {
   const response = await postChat({})
   assert.equal(response.status, 401)
-  assert.equal((await response.json() as { message: string }).message, 'Sign in to continue.')
+  const body = await response.json() as { error: { code: string; message: string; type: string } }
+  assert.equal(body.error.code, 'unauthorized')
+  assert.equal(body.error.type, 'invalid_request_error')
+  assert.match(body.error.message, /Authorization: Bearer|fl_/)
 })
 
 test('gateway rejects an unknown fl_ token without falling through to JWT auth', async () => {
   const response = await postChat({ Authorization: 'Bearer fl_ffffffffffffffffffffffffffffffff' })
   assert.equal(response.status, 401)
-  assert.equal(
-    (await response.json() as { message: string }).message,
-    'That API token is not valid. Create one on /developers.',
-  )
+  const body = await response.json() as { error: { code: string; message: string } }
+  assert.equal(body.error.code, 'unauthorized')
+  assert.equal(body.error.message, 'That API token is not valid. Create one on /developers.')
 })
 
 test('gateway accepts a valid fl_ API token and attributes usage', async () => {
@@ -135,10 +137,9 @@ test('gateway accepts an x-api-key credential for Anthropic-shaped clients', asy
 test('gateway rejects an unknown x-api-key token', async () => {
   const response = await postChat({ 'x-api-key': 'fl_ffffffffffffffffffffffffffffffff' })
   assert.equal(response.status, 401)
-  assert.equal(
-    (await response.json() as { message: string }).message,
-    'That API token is not valid. Create one on /developers.',
-  )
+  const body = await response.json() as { error: { code: string; message: string } }
+  assert.equal(body.error.code, 'unauthorized')
+  assert.equal(body.error.message, 'That API token is not valid. Create one on /developers.')
 })
 
 test('gateway accepts a study-scoped Hasit JWT and provisions the central user', async () => {

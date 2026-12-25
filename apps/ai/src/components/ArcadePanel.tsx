@@ -103,7 +103,7 @@ export default function ArcadePanel({ onSessionStats }: ArcadePanelProps) {
   }
 
   return (
-    <div className="flex flex-col gap-4" id="arcade-section">
+    <div className="flex flex-col gap-4" id="arcade-panel">
       {/* Level claim banner (only shows when pending) */}
       {level?.pending && (
         <Card className="border-gain/30 bg-gain/5">

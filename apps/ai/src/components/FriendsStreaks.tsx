@@ -57,7 +57,7 @@ export default function FriendsStreaks() {
   const sortedFriends = [...data.friends].sort((a, b) => b.streak - a.streak)
 
   return (
-    <Card className="p-4 space-y-3" id="friends-streaks-section">
+    <Card className="p-4 space-y-3" id="friends-streaks-panel">
       <div className="flex items-center justify-between">
         <h3 className="font-semibold flex items-center gap-2">
           <span aria-hidden="true">👥</span>

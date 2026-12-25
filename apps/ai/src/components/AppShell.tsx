@@ -48,7 +48,7 @@ export default function AppShell() {
         Skip to content
       </a>
       <header className="sticky top-0 z-30 border-b border-line bg-bg/90 backdrop-blur">
-        <div className="mx-auto flex min-h-[48px] max-w-6xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-1">
+        <div className="mx-auto flex min-h-[48px] max-w-6xl flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1 sm:gap-x-4 sm:px-4">
           <div className="flex min-h-[44px] items-center">
             <a href="https://hasit.in" className="brand-lockup min-h-[44px]" aria-label="Hasit home">
               <img src="/brand/mark.svg" alt="" width={22} height={22} />
@@ -84,11 +84,11 @@ export default function AppShell() {
               </NavLink>
             )}
           </nav>
-          <div className="ml-auto flex min-h-[44px] items-center gap-3">
+          <div className="ml-auto flex min-h-[44px] items-center gap-2 sm:gap-3">
             <a href="https://hasit.in#progress" className="hidden min-h-[44px] items-center text-sm text-muted hover:text-content lg:flex">Explore Hasit</a>
             <ThemeToggle />
             {loading ? (
-              <span className="text-sm text-muted" role="status">Checking sign-in…</span>
+              <span className="text-xs text-muted sm:text-sm" role="status">Checking…</span>
             ) : user ? (
               <>
                 <Link
@@ -106,26 +106,23 @@ export default function AppShell() {
                 >
                   Sign out
                 </button>
-                <button
-                  ref={menuButtonRef}
-                  type="button"
-                  onClick={() => setMenuOpen(true)}
-                  className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-muted hover:bg-surface-2 hover:text-content md:hidden"
-                  aria-label="Open menu"
-                  aria-expanded={menuOpen}
-                  aria-controls="mobile-menu"
-                >
-                  <svg className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.5} viewBox="0 0 24 24" aria-hidden="true">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
-                  </svg>
-                </button>
               </>
             ) : (
-              <>
-                <Link to="/validate" className="flex min-h-[44px] items-center text-sm text-muted hover:text-content md:hidden">Validate</Link>
-                <Link to="/login" className="btn-primary">Sign in</Link>
-              </>
+              <Link to="/login" className="btn-primary !px-3 sm:!px-4">Sign in</Link>
             )}
+            <button
+              ref={menuButtonRef}
+              type="button"
+              onClick={() => setMenuOpen(true)}
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-muted hover:bg-surface-2 hover:text-content md:hidden"
+              aria-label="Open menu"
+              aria-expanded={menuOpen}
+              aria-controls="mobile-menu"
+            >
+              <svg className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.5} viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
+              </svg>
+            </button>
           </div>
         </div>
       </header>
