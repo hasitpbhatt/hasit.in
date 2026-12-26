@@ -28,8 +28,10 @@ function d1(db: DatabaseSync) {
 
 function freshDb() {
   const db = new DatabaseSync(':memory:');
+  // Match production: the legacy table only permits these two kinds.
   db.exec(`CREATE TABLE trx_locks (
-    kind TEXT NOT NULL, key TEXT NOT NULL, expires_at INTEGER NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('ip', 'address')),
+    key TEXT NOT NULL, expires_at INTEGER NOT NULL,
     PRIMARY KEY (kind, key))`);
   return db;
 }
@@ -74,8 +76,16 @@ test('a claim session can be spent once and stays spent', async () => {
   const db = freshDb();
   const D1 = d1(db);
   const csrf = '6f1c2a0e-session-token';
-  assert.equal(await trx.locks.acquire(D1, 'session', csrf, 30), true, 'first use spends the session');
+  assert.equal(await trx.locks.acquireSession(D1, csrf, 30), true, 'first use spends the session');
   // The claim route never releases a session lock, so later attempts are refused.
-  assert.equal(await trx.locks.acquire(D1, 'session', csrf, 30), false, 'replay is refused');
-  assert.equal(await trx.locks.acquire(D1, 'session', 'other-session', 30), true, 'other sessions are unaffected');
+  assert.equal(await trx.locks.acquireSession(D1, csrf, 30), false, 'replay is refused');
+  assert.equal(await trx.locks.acquireSession(D1, 'other-session', 30), true, 'other sessions are unaffected');
+
+  const row = db.prepare('SELECT kind, key FROM trx_locks WHERE key = ?').get(`session:${csrf}`) as { kind: string; key: string };
+  assert.equal(row.kind, 'ip', 'session locks fit the production CHECK constraint');
+  assert.equal(row.key, `session:${csrf}`);
+  assert.deepEqual(
+    db.prepare('SELECT DISTINCT kind FROM trx_locks ORDER BY kind').all().map((r) => (r as { kind: string }).kind),
+    ['ip'],
+  );
 });

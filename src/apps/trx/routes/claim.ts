@@ -268,7 +268,7 @@ claimRoutes.post(
       // Spend the claim session. The JWT itself is stateless and would
       // otherwise be replayable for 30 minutes. The lock is never released,
       // so this session cannot pay twice, even if the first attempt fails.
-      const sessionSpent = await trx.locks.acquire(c.env.DB, 'session', session.csrf, 30);
+      const sessionSpent = await trx.locks.acquireSession(c.env.DB, session.csrf, 30);
       if (!sessionSpent) {
         return flashBack(c, 'Your session expired — reload the page and try again.');
       }

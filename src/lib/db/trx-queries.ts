@@ -9,11 +9,21 @@ export function toSettingsMap(rows: Record<string, unknown>[]): Map<string, stri
 
 // TRX Faucet queries (existing tables with trx_ prefix)
 /**
- * 'ip' and 'address' are short claim locks. 'session' records that a claim
- * session has been spent: it is acquired and never released, so it blocks
- * reuse for the session's whole lifetime (the claim JWT lasts 30 minutes).
+ * Production's legacy trx_locks table has CHECK (kind IN ('ip', 'address')),
+ * so session locks must use one of those kinds with a namespaced key rather
+ * than a new kind value.
  */
-export type TrxLockKind = 'ip' | 'address' | 'session';
+export type TrxLockKind = 'ip' | 'address';
+
+export const TRX_SESSION_LOCK_PREFIX = 'session:';
+
+/**
+ * Key namespace for one-shot claim-session locks. The lock row is acquired
+ * and never released, so it blocks replay for the claim JWT lifetime.
+ */
+export function trxSessionLockKey(csrf: string): string {
+  return `${TRX_SESSION_LOCK_PREFIX}${csrf}`;
+}
 
 export const trx = {
   settings: {
@@ -132,6 +142,13 @@ export const trx = {
       `).bind(kind, key, ttlMinutes, kind, key).run()
       return (result.meta?.changes ?? 0) > 0
     },
+    /**
+     * Spend a claim session once. Stored as an `ip`-kind row because the
+     * production table's CHECK constraint predates session locks; the
+     * `session:` key prefix keeps it separate from real IP locks.
+     */
+    acquireSession: (db: D1Database, sessionId: string, ttlMinutes = 30): Promise<boolean> =>
+      trx.locks.acquire(db, 'ip', trxSessionLockKey(sessionId), ttlMinutes),
     release: (db: D1Database, kind: TrxLockKind, key: string) =>
       db.prepare('DELETE FROM trx_locks WHERE kind = ? AND key = ?').bind(kind, key).run(),
     isLocked: (db: D1Database, kind: TrxLockKind, key: string) =>
