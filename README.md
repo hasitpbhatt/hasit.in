@@ -84,6 +84,8 @@ hasit.in/
 │   │   ├── cmc-widget.ts        # Coinmarketcap widget and footer links
 │   │   ├── coingecko.ts         # CoinGecko client (Cache API backing)
 │   │   ├── faucetpay.ts         # FaucetPay payouts
+│   │   ├── trx-recipient.ts     # Email normalization and public masking
+│   │   ├── trx-referrals.ts     # Opaque referral tokens and legacy resolution
 │   │   ├── streak.ts            # Daily claim streaks
 │   │   ├── validator.ts         # Address validation, Turnstile, bans
 │   │   └── html.ts              # Escaping helper
@@ -167,11 +169,12 @@ an `onClick` to a `[data-theme-toggle]` element — a second handler cancels the
 | Prefix | Tables | Purpose |
 |--------|--------|---------|
 | `core_` | `users`, `user_apps`, `sessions` | Shared identity and auth |
-| `trx_` | `settings`, `claimlog`, `ips`, `addresses`, `refs`, `pages`, `locks`, `ProxyCheck`, `NH_Log`, `streaks` | Faucet state and security checks |
+| `trx_` | `settings`, `claimlog`, `ips`, `addresses`, `refs`, `referral_tokens`, `pages`, `locks`, `ProxyCheck`, `NH_Log`, `streaks` | Faucet state, private referral links, and security checks |
 | `freellm_` | User, auth, usage, key, and service tables; `runtime_state` | Hasit AI API and expiring runtime state (legacy schema prefix) |
 | `fitness_` | `workouts`, `goals`, `streaks` | Fitness tracker |
 | `blog_` | `posts`, `tags`, `post_tags` | Blog |
 | `analytics_` | `events` | Cross-app analytics |
+| `hasit_hp_` | `wallets`, `ledger`, `redemptions` | Anonymous shared HP wallet and AI conversion receipts |
 
 Table names above are suffixes of their prefix (`core_users`, `analytics_events`, …).
 `trx_claimlog` intentionally has **no** shortlink column; shortlinks were removed.
@@ -189,6 +192,9 @@ Table names above are suffixes of their prefix (`core_users`, `analytics_events`
 | `011_trx_streaks.sql` | Daily claim streaks |
 | `012_freellm_runtime_state.sql` | D1-backed Hasit AI sessions and rate-limit counters |
 | `013_freellm_remove_user_credentials.sql` | Deletes personal vault rows and token bindings |
+| `020_shared_hp_wallet.sql` | Shared HP wallet, ledger, and idempotent HP→AI conversion |
+| `021_hp_wallet_links.sql` | Explicit AI-account links for recovering HP wallets |
+| `022_trx_private_referrals.sql` | Hashed opaque tokens for private FaucetPay-email referral links |
 
 ```bash
 npm run db:migrate:local    # local D1
@@ -209,6 +215,14 @@ The TRX faucet is unauthenticated by design and does not use Google sign-in; it 
 Turnstile plus its own claim session. Hasit AI uses the shared broker for every login and maps
 the verified Google identity to a Hasit AI account. Only admins provision upstream pool keys;
 users spend credits and never supply provider credentials.
+
+### TRX Faucet recipients and referrals
+
+New TRX claims use the email registered with the claimant's FaucetPay account. The existing FaucetPay v1 client passes that normalized email as the `/send` `to` recipient; no v2 migration or reward-rate change is involved. Legacy `?r=<TRON address>` links still resolve for referral attribution and commission.
+
+New referral links are created by `POST /api/referral` with the claim page's CSRF session. The email stays in the POST body and private database rows; the public URL contains only a random token. D1 stores the token's SHA-256 hash and referral row ID, never the raw token. Public payout history and public referral/claim API responses mask email recipients. The old `disallow_email_claiming` setting is retired because it belonged to the TRON-only flow.
+
+Apply `migrations/022_trx_private_referrals.sql` before deploying this referral flow. Migrations are not applied automatically on deploy.
 
 ## Interview
 

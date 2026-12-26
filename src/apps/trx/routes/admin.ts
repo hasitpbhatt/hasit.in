@@ -17,6 +17,7 @@ import { escapeHtml } from '../../../lib/html';
 import { THEME_HEAD, THEME_RUNTIME, renderThemeToggle } from '../../../lib/theme';
 
 import { formatTRX, FAUCETPAY_UNITS_PER_COIN, getClientIP } from '../../../lib/validator';
+import { maskTrxRecipient, normalizeTrxRecipient } from '../../../lib/trx-recipient.ts';
 import { TRX_ADMIN_ROBOTS_TAG } from '../../../lib/trx-seo';
 import type { Env } from '../../../env';
 import { limitRequest } from '../../../lib/rate-limit';
@@ -153,7 +154,7 @@ adminRoutes.get('/', async (c) => {
     totalPaid: Number(totalPaid?.total ?? 0),
     recentClaims: recentClaims.results.map((row) => ({
       time: Number(row.time ?? 0),
-      address: String(row.address ?? ''),
+      address: maskTrxRecipient(String(row.address ?? '')),
       reward: Number(row.reward ?? 0),
       ip: String(row.ip ?? ''),
     })),
@@ -212,10 +213,11 @@ adminRoutes.post('/send', async (c) => {
     return c.json({ error: 'Invalid CSRF token' }, 403);
   }
 
-  const address = (formData.get('address') as string) || '';
+  const rawAddress = (formData.get('address') as string) || '';
+  const recipient = normalizeTrxRecipient(rawAddress);
   const amount = parseFloat((formData.get('amount') as string) || '0');
 
-  if (!address || !amount) {
+  if (!recipient || !amount) {
     return c.body(null, 302, {
       Location: '/admin',
       'Set-Cookie': createFlashCookie('Invalid address or amount', 'error', c.env),
@@ -231,8 +233,9 @@ adminRoutes.post('/send', async (c) => {
     });
   }
 
+  const address = recipient.value;
   const result = await faucetpay.sendCoins(c.env, address, Math.floor(amount * FAUCETPAY_UNITS_PER_COIN), '127.0.0.1');
-  console.info('trx admin send', { address, amount, success: result.success });
+  console.info('trx admin send', { recipient: maskTrxRecipient(address), amount, success: result.success });
 
   return c.body(null, 302, {
     Location: '/admin',
@@ -365,14 +368,14 @@ function renderAdminDashboard(data: AdminDashboardData): string {
       <div class="card-header">Recent Claims</div>
       <div class="table-responsive">
         <table class="table table-striped">
-          <thead><tr><th>Time</th><th>Address</th><th class="text-right">Reward</th><th>IP</th></tr></thead>
+          <thead><tr><th>Time</th><th>Recipient</th><th class="text-right">Reward</th><th>IP</th></tr></thead>
           <tbody>
             ${data.recentClaims
               .map(
                 (claim) => `
               <tr>
                 <td>${escapeHtml(new Date(claim.time * 1000).toLocaleString())}</td>
-                <td>${escapeHtml(claim.address.slice(0, 8))}...${escapeHtml(claim.address.slice(-6))}</td>
+                <td>${escapeHtml(claim.address)}</td>
                 <td class="text-right">${escapeHtml(formatTRX(claim.reward))}</td>
                 <td>${escapeHtml(claim.ip)}</td>
               </tr>`
@@ -389,7 +392,7 @@ function renderAdminDashboard(data: AdminDashboardData): string {
         <form method="post" action="/admin/send" class="form-inline">
           <input type="hidden" name="csrf" value="${escapeHtml(data.csrf)}">
           <div class="form-group">
-            <input type="text" name="address" class="form-control" placeholder="TRX Address" required style="width: 300px;">
+            <input type="text" name="address" class="form-control" placeholder="FaucetPay email or legacy TRON address" required style="width: 300px;">
           </div>
           <div class="form-group">
             <input type="number" name="amount" class="form-control" placeholder="Amount (TRX)" step="0.000001" min="0.000001" required style="width: 150px;">
@@ -406,7 +409,6 @@ function renderAdminDashboard(data: AdminDashboardData): string {
 
 function renderAdminSettings(settings: Map<string, string>, csrf: string): string {
   const get = (key: string, def = '') => settings.get(key) || def;
-  const checked = (key: string) => (get(key) === 'on' ? 'checked' : '');
   // Never echo stored secrets back into the page
   const hidden = (key: string) => (settings.get(key) ? '•••••••• (saved)' : '');
 
@@ -490,10 +492,8 @@ function renderAdminSettings(settings: Map<string, string>, csrf: string): strin
             <label>Daily Claim Limit</label>
             <input type="number" name="limit_number_of_claims_per_24h" class="form-control" value="${escapeHtml(get('limit_number_of_claims_per_24h', '3'))}" min="0">
           </div>
-          <div class="checkbox">
-            <input type="checkbox" name="disallow_email_claiming" ${checked('disallow_email_claiming')}>
-            <label>Disallow email addresses</label>
-          </div>
+          <input type="hidden" name="disallow_email_claiming" value="off">
+          <p class="text-muted small">New claims use the email registered with FaucetPay. Legacy TRON referral links remain supported; the old email-block setting is retired.</p>
         </div>
       </div>
 

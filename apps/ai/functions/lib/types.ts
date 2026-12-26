@@ -26,6 +26,8 @@ export type Bindings = {
   // JWT keys for centralized auth middleware
   JWT_PRIVATE_KEY: string
   JWT_PUBLIC_KEY: string
+  HP_TRX_UNITS_PER_HP?: string
+  HP_AI_CREDITS_PER_HP?: string
 }
 
 import type { ModelTier } from './tiers'
