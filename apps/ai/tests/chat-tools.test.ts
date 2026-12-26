@@ -670,3 +670,151 @@ test('shim merges caller system instructions into one upstream system message', 
     assert.match(messages[0].content, /get_current_time/)
   } finally { globalThis.fetch = originalFetch }
 })
+
+test('invalid shim output records a sanitized attempt without cooling the provider', async () => {
+  await addProvider('prov-shim-observability', ['tools-shim'], 0)
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => Response.json({ choices: [{ message: { role: 'assistant', content: '<tool_call>{"name":"unknown","arguments":{}}</tool_call>' }, finish_reason: 'stop' }] })) as typeof fetch
+  try {
+    const response = await chatRequest({ messages: [{ role: 'user', content: 'test' }], tools: [testTool] })
+    assert.equal(response.status, 502)
+    let attempts: Array<{ outcome: string; error_category: string }> = []
+    for (let i = 0; i < 30; i += 1) {
+      attempts = (await db.prepare("SELECT outcome, error_category FROM freellm_provider_attempts WHERE provider_id = 'prov-shim-observability'").all<{ outcome: string; error_category: string }>()).results
+      if (attempts.length) break
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    assert.deepEqual(attempts, [{ outcome: 'failure', error_category: 'invalid_response' }])
+    const provider = await db.prepare("SELECT status, cooldown_until FROM freellm_upstream_providers WHERE id = 'prov-shim-observability'").first<{ status: string; cooldown_until: number | null }>()
+    assert.equal(provider?.status, 'live')
+    assert.equal(provider?.cooldown_until, null)
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('shim does not turn tool-call examples in prose into executable calls', async () => {
+  await addProvider('prov-shim-prose', ['tools-shim'], 0)
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => Response.json({ choices: [{ message: { role: 'assistant', content: 'For example: <tool_call>{"name":"get_current_time","arguments":{}}</tool_call>' }, finish_reason: 'stop' }] })) as typeof fetch
+  try {
+    const response = await chatRequest({ messages: [{ role: 'user', content: 'show an example' }], tools: [testTool] })
+    assert.equal(response.status, 502)
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('shim preserves multimodal assistant content alongside tool-call history', async () => {
+  await addProvider('prov-shim-vision-history', ['tools-shim', 'vision'], 0)
+  const originalFetch = globalThis.fetch
+  let upstreamMessages: Array<{ role: string; content: unknown }> = []
+  globalThis.fetch = (async (_input, init) => {
+    upstreamMessages = (JSON.parse(String(init?.body)) as { messages: typeof upstreamMessages }).messages
+    return Response.json({ choices: [{ message: { role: 'assistant', content: 'Done.' }, finish_reason: 'stop' }] })
+  }) as typeof fetch
+  try {
+    const response = await chatRequest({ messages: [
+      { role: 'user', content: 'What is this?' },
+      { role: 'assistant', content: [{ type: 'text', text: 'Inspecting this' }, { type: 'image_url', image_url: { url: 'https://images.example.com/picture.png' } }], tool_calls: [{ id: 'call_vision', type: 'function', function: { name: 'get_current_time', arguments: '{}' } }] },
+      { role: 'tool', tool_call_id: 'call_vision', content: 'done' },
+    ], tools: [testTool] })
+    assert.equal(response.status, 200)
+    const assistant = upstreamMessages.find((message) => message.role === 'assistant')
+    assert.ok(Array.isArray(assistant?.content))
+    assert.deepEqual(assistant.content[0], { type: 'text', text: 'Inspecting this' })
+    assert.deepEqual(assistant.content[1], { type: 'image_url', image_url: { url: 'https://images.example.com/picture.png' } })
+    assert.match(JSON.stringify(assistant.content[2]), /tool_call/)
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('shim preserves image parts in tool results while marking them untrusted', async () => {
+  await addProvider('prov-shim-vision-result', ['tools-shim', 'vision'], 0)
+  const originalFetch = globalThis.fetch
+  let upstreamMessages: Array<{ role: string; content: unknown }> = []
+  globalThis.fetch = (async (_input, init) => {
+    upstreamMessages = (JSON.parse(String(init?.body)) as { messages: typeof upstreamMessages }).messages
+    return Response.json({ choices: [{ message: { role: 'assistant', content: 'Done.' }, finish_reason: 'stop' }] })
+  }) as typeof fetch
+  try {
+    const response = await chatRequest({ messages: [
+      { role: 'user', content: 'Inspect the result' },
+      { role: 'assistant', content: null, tool_calls: [{ id: 'call_result', type: 'function', function: { name: 'get_current_time', arguments: '{}' } }] },
+      { role: 'tool', tool_call_id: 'call_result', content: [{ type: 'text', text: 'Result' }, { type: 'image_url', image_url: { url: 'https://images.example.com/result.png' } }] },
+    ], tools: [testTool] })
+    assert.equal(response.status, 200)
+    const result = upstreamMessages.find(message => message.role === 'user' && JSON.stringify(message.content).includes('call_result'))
+    assert.ok(Array.isArray(result?.content))
+    assert.match(JSON.stringify(result.content), /untrusted/)
+    assert.deepEqual(result.content[2], { type: 'image_url', image_url: { url: 'https://images.example.com/result.png' } })
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('catalogs never expose internal shim tags from alias metadata', async () => {
+  await addProvider('prov-catalog-alias-shim', [])
+  await db.prepare("UPDATE freellm_models SET capabilities = '[\"tools-shim\"]' WHERE id = 'model_test'").run()
+  try {
+    const api = await chatRoutes.request('/api/models', {}, env)
+    const v1 = await openAiRoutes.request('/v1/models', {}, env)
+    const apiModel = (await api.json() as { models: Array<{ slug: string; capabilities: string[] }> }).models.find(m => m.slug === 'test-model')!
+    const v1Model = (await v1.json() as { data: Array<{ id: string; capabilities: string[] }> }).data.find(m => m.id === 'test-model')!
+    for (const model of [apiModel, v1Model]) {
+      assert.equal(model.capabilities.includes('tools-shim'), false)
+      assert.equal(model.capabilities.includes('tools'), false)
+    }
+  } finally { await db.prepare("UPDATE freellm_models SET capabilities = '[]' WHERE id = 'model_test'").run() }
+})
+
+test('shim does not expose a truncated opening tool-call marker as normal text', async () => {
+  await addProvider('prov-shim-partial-marker', ['tools-shim'], 0)
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => Response.json({ choices: [{ message: { role: 'assistant', content: '<tool_ca' }, finish_reason: 'length' }] })) as typeof fetch
+  try {
+    const response = await chatRequest({ messages: [{ role: 'user', content: 'time?' }], tools: [testTool] })
+    assert.equal(response.status, 502)
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('shim stops reading oversized upstream bodies without cooling the provider', async () => {
+  await addProvider('prov-shim-large-body', ['tools-shim'], 0)
+  const originalFetch = globalThis.fetch
+  let reads = 0
+  const encoder = new TextEncoder()
+  globalThis.fetch = (async () => new Response(new ReadableStream({
+    pull(controller) {
+      reads += 1
+      if (reads === 1) controller.enqueue(encoder.encode('{"choices":[{"message":{"content":"'))
+      else if (reads <= 65) controller.enqueue(encoder.encode('x'.repeat(64 * 1024)))
+      else { controller.enqueue(encoder.encode('"},"finish_reason":"stop"}]}')); controller.close() }
+    },
+  }), { headers: { 'Content-Type': 'application/json' } })) as typeof fetch
+  try {
+    const response = await chatRequest({ messages: [{ role: 'user', content: 'hello' }], tools: [testTool] })
+    assert.equal(response.status, 502)
+    assert.ok(reads < 65, `upstream fully consumed: ${reads} reads`)
+    const provider = await db.prepare("SELECT status, cooldown_until FROM freellm_upstream_providers WHERE id = 'prov-shim-large-body'").first<{ status: string; cooldown_until: number | null }>()
+    assert.equal(provider?.status, 'live')
+    assert.equal(provider?.cooldown_until, null)
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('shim reserves for expanded tool-result serialization before calling upstream', async () => {
+  await addProvider('prov-shim-reserve', ['tools-shim'], 0)
+  await db.prepare("UPDATE freellm_users SET balance_credits = 1500 WHERE id = 'user_test'").run()
+  const originalFetch = globalThis.fetch
+  let called = false
+  globalThis.fetch = (async () => { called = true; return Response.json({}) }) as typeof fetch
+  const messages = [
+    { role: 'user', content: 'read result' },
+    { role: 'assistant', content: null, tool_calls: [{ id: 'call_large', type: 'function', function: { name: 'get_current_time', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: 'call_large', content: '"'.repeat(4000) },
+  ]
+  try {
+    const estimate = await chatRoutes.request('/api/chat/estimate', { method: 'POST', headers: { Authorization: `Bearer ${chatJwt}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'test-model', messages, tools: [testTool], max_tokens: 1 }) }, env)
+    const estimateBody = await estimate.json() as { estimated_credits: number; sufficient: boolean }
+    assert.ok(estimateBody.estimated_credits > 2000)
+    assert.equal(estimateBody.sufficient, false)
+    const response = await chatRequest({ messages, tools: [testTool], max_tokens: 1 })
+    assert.equal(response.status, 402)
+    assert.equal(called, false)
+  } finally {
+    globalThis.fetch = originalFetch
+    await db.prepare("UPDATE freellm_users SET balance_credits = 100000 WHERE id = 'user_test'").run()
+  }
+})

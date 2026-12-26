@@ -829,3 +829,77 @@ test('fully read buffered stream settles reported usage exactly once', async () 
     assert.deepEqual(events.results, [{ status: 'completed', source: 'reported', credits_charged: 18 }])
   } finally { globalThis.fetch = originalFetch }
 })
+
+test('structured output with active tools does not route to a text-only shim', async () => {
+  await addProvider('prov-shim-structured', 0, ['tools-shim'])
+  const originalFetch = globalThis.fetch
+  let called = false
+  globalThis.fetch = (async () => { called = true; return Response.json({}) }) as typeof fetch
+  try {
+    const response = await chatCompletionsRequest({ messages: [{ role: 'user', content: 'time?' }], tools: [testTool], tool_choice: 'required', response_format: { type: 'json_object' } })
+    assert.equal(response.status, 400)
+    const body = await response.json() as { error: { code: string } }
+    assert.equal(body.error.code, 'unsupported_option')
+    assert.equal(called, false)
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('structured tool requests never fall back from native to shim', async () => {
+  await addProvider('prov-native-structured', 0, ['tools'])
+  await addProvider('prov-shim-structured-fallback', 0, ['tools-shim'])
+  const now = Date.now()
+  await db.batch([
+    db.prepare("UPDATE freellm_upstream_providers SET base_url = 'https://native.example/v1' WHERE id = 'prov-native-structured'"),
+    db.prepare("UPDATE freellm_upstream_providers SET base_url = 'https://shim.example/v1' WHERE id = 'prov-shim-structured-fallback'"),
+    db.prepare("INSERT INTO freellm_model_providers (id, model_id, upstream_provider_id, upstream_model, priority, active, messages_served, created_at, updated_at) VALUES ('mapping-native-structured', 'model_test', 'prov-native-structured', 'anthropic-model', 0, 1, 0, ?, ?)").bind(now, now),
+  ])
+  const originalFetch = globalThis.fetch
+  const hosts: string[] = []
+  globalThis.fetch = (async (input) => {
+    hosts.push(new URL(String(input)).host)
+    return new Response('unavailable', { status: 503 })
+  }) as typeof fetch
+  try {
+    const response = await chatCompletionsRequest({ messages: [{ role: 'user', content: 'time?' }], tools: [testTool], tool_choice: 'required', response_format: { type: 'json_object' } })
+    assert.equal(response.status, 502)
+    assert.deepEqual(hosts, ['native.example'])
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('shim permits JSON output with tools explicitly disabled', async () => {
+  await addProvider('prov-shim-structured-none', 0, ['tools-shim'])
+  const originalFetch = globalThis.fetch
+  let upstreamBody: Record<string, unknown> = {}
+  globalThis.fetch = (async (_input, init) => {
+    upstreamBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+    return Response.json({ choices: [{ message: { role: 'assistant', content: '{"ok":true}' }, finish_reason: 'stop' }], usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 } })
+  }) as typeof fetch
+  try {
+    const response = await chatCompletionsRequest({ messages: [{ role: 'user', content: 'say ok' }], tools: [testTool], tool_choice: 'none', response_format: { type: 'json_object' } })
+    assert.equal(response.status, 200)
+    assert.deepEqual(upstreamBody.response_format, { type: 'json_object' })
+    assert.equal(upstreamBody.tools, undefined)
+    const body = await response.json() as { choices: Array<{ message: { content: string } }> }
+    assert.deepEqual(JSON.parse(body.choices[0].message.content), { ok: true })
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('v1 reserves for the emulated prompt before calling upstream', async () => {
+  await addProvider('prov-v1-shim-reserve', 0, ['tools-shim'])
+  await db.prepare("UPDATE freellm_users SET balance_credits = 1500 WHERE id = 'user_test'").run()
+  const originalFetch = globalThis.fetch
+  let called = false
+  globalThis.fetch = (async () => { called = true; return Response.json({}) }) as typeof fetch
+  try {
+    const response = await chatCompletionsRequest({ max_tokens: 1, tools: [testTool], messages: [
+      { role: 'user', content: 'read result' },
+      { role: 'assistant', content: null, tool_calls: [{ id: 'call_large', type: 'function', function: { name: 'get_current_time', arguments: '{}' } }] },
+      { role: 'tool', tool_call_id: 'call_large', content: '"'.repeat(4000) },
+    ] })
+    assert.equal(response.status, 402)
+    assert.equal(called, false)
+  } finally {
+    globalThis.fetch = originalFetch
+    await db.prepare("UPDATE freellm_users SET balance_credits = 100000 WHERE id = 'user_test'").run()
+  }
+})

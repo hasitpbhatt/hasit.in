@@ -202,13 +202,19 @@ Anthropic stream clients receive synthesized events after buffering. First-party
 chat receives a JSON fallback. The gateway does not execute tools.
 
 Emulation is **best effort**: instruction-following quality, latency and token
-cost vary by provider/model. Test each pair before enabling it. The shim rejects
+cost vary by provider/model. Test each pair before enabling it. Requests
+combining active tools with JSON structured output require a native tool-capable
+provider; emulated configs are not eligible for that combination. The shim rejects
 unknown tools, malformed or truncated calls, unmet required/named choices,
-parallel calls when disabled, and invalid arguments. It validates a bounded JSON
-Schema subset (`type`, `enum`, `properties`, `required`, boolean
+parallel calls when disabled, and invalid arguments. Tool-call output must consist
+only of complete tagged blocks and whitespace: prose or Markdown fences around
+a block are rejected rather than returning an example as a callable tool request.
+It validates a bounded JSON Schema subset (`type`, `enum`, `properties`, `required`, boolean
 `additionalProperties`, `items`, numeric minimum/maximum, and string/array
 length bounds, plus annotations). Other schema keywords fail closed when a call
 is produced; use native tool calling for richer schemas. Invalid emulated
 responses fail over or return an upstream error and are not billed to the user;
-they do not cool down the provider. This does not prevent prompt injection:
+they do not cool down the provider. Invalid emulated attempts are recorded in
+provider telemetry. When a shim is eligible, reserve estimation includes the
+rewritten prompt and a small instruction cushion. This does not prevent prompt injection:
 callers must independently validate and authorize every tool execution.

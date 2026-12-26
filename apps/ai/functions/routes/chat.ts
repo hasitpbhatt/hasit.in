@@ -12,9 +12,9 @@
 
 import { Hono } from 'hono'
 import { centralAuthMiddleware, getCentralUser, getTokenId, canAccessCentralUserModel } from '../lib/middleware'
-import { estimateReserve, computeSpendable, placeHold, settleRequest, IMAGE_RESERVE_TOKENS, resolveMaxOutputTokens, type Usage } from '../lib/metering'
+import { computeSpendable, placeHold, settleRequest, IMAGE_RESERVE_TOKENS, resolveMaxOutputTokens, type Usage } from '../lib/metering'
 import { contentImageCount, contentTextLength, parseOpenAiMessages } from '../lib/openai-messages'
-import { aliasSupportsTools, aliasSupportsVision, loadAlias, openCall, recordOutcome, resolveCandidates, type ModelProviderRow, type UpstreamProviderWithModel } from '../lib/providers' // up_labels is unused and can be removed in future
+import { aliasSupportsTools, aliasSupportsVision, estimateAliasReserve, loadAlias, openCall, recordOutcome, resolveCandidates, type ModelProviderRow, type UpstreamProviderWithModel } from '../lib/providers' // up_labels is unused and can be removed in future
 import { readJsonBody } from '../lib/request-body'
 import { recordProviderStreamLifecycleFailure } from '../lib/telemetry'
 import { tierGatedMessage } from '../lib/tiers'
@@ -84,7 +84,7 @@ app.post('/api/chat/estimate', centralAuthMiddleware, async (c) => {
     return c.json({ error: 'model_unavailable', message: `"${slug}" is not in The Pool right now.` }, 404)
   }
   const maxTokens = resolveMaxOutputTokens(payload?.max_tokens, alias.model.max_output_tokens)
-  const reserve = estimateReserve(parsedMessages.messages, maxTokens, parsedTools.tools)
+  const reserve = estimateAliasReserve(alias, parsedMessages.messages, maxTokens, parsedTools.tools)
   const spendable = await computeSpendable(
     c.env.DB,
     user.id,
@@ -240,7 +240,7 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
   if (!alias) {
       return c.json({ error: 'model_unavailable', message: `"${slug}" is not in The Pool right now.` }, 404)
     }
-    const reserve = estimateReserve(messages, maxTokens, tools)
+    const reserve = estimateAliasReserve(alias, messages, maxTokens, tools)
     const spendable = await computeSpendable(c.env.DB, user.id, user.balance_credits, alias.model.id, requestId)
     // Scoped-only aliases spend this alias's grant balance only — global
     // credits cannot buy into scarce provider capacity.
@@ -679,6 +679,7 @@ app.get('/api/models', async (c) => {
     capabilities: [...model.capabilities]
       .filter((capability) => capability !== 'vision' || visionServable)
       .filter((capability) => capability !== 'tools' || toolsServable)
+      .filter((capability) => capability !== 'tools-shim')
       .sort(),
     provider_count: statuses.length,
     // A provider row can say "live" while every key is cooled down; only

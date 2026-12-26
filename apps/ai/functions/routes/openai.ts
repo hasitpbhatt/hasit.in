@@ -20,9 +20,9 @@ import { Hono, type Context } from 'hono'
 import { aiGatewayAuthMiddleware, getCentralUser, getTokenId, canAccessCentralUserModel } from '../lib/middleware'
 import { cors } from 'hono/cors'
 import { GATEWAY_CORS_OPTIONS } from '../lib/gateway-cors'
-import { computeSpendable, estimateReserve, placeHold, settleRequest, IMAGE_RESERVE_TOKENS, resolveMaxOutputTokens, type Usage } from '../lib/metering'
+import { computeSpendable, placeHold, settleRequest, IMAGE_RESERVE_TOKENS, resolveMaxOutputTokens, type Usage } from '../lib/metering'
 import { contentImageCount, contentTextLength, parseOpenAiMessages } from '../lib/openai-messages'
-import { aliasSupportsTools, aliasSupportsVision, loadAlias, openCall, recordOutcome } from '../lib/providers'
+import { aliasSupportsTools, aliasSupportsVision, estimateAliasReserve, loadAlias, openCall, recordOutcome } from '../lib/providers'
 import {
   addToolCapability,
   finalizeToolCalls,
@@ -217,6 +217,7 @@ app.get('/v1/models', async (c) => {
       capabilities: Array.from(capabilities)
         .filter((capability) => capability !== 'vision' || visionServable)
         .filter((capability) => capability !== 'tools' || toolsServable)
+        .filter((capability) => capability !== 'tools-shim')
         .sort(),
     })),
   })
@@ -582,6 +583,12 @@ app.post('/v1/chat/completions', openAiGatewayAuth, async (c) => {
     )
   }
 
+  // A forced JSON response cannot carry the shim's tagged text envelope.
+  // Do not forward contradictory instructions or silently violate the format.
+  if (responseFormat && tools.length > 0 && parsedToolChoice.toolChoice !== 'none' && !aliasSupportsTools(alias, true)) {
+    return c.json(openAiBody('invalid_request_error', 'Structured output with active tools requires a native tool-capable provider.', 'unsupported_option'), 400)
+  }
+
   // Tier gate runs before any reserve/hold so a denied caller is never charged.
     if (!canAccessCentralUserModel(user, alias.model)) {
     return c.json(
@@ -621,7 +628,7 @@ app.post('/v1/chat/completions', openAiGatewayAuth, async (c) => {
         .bind(requestId, user.id).run()
     }
   }
-  const reserve = estimateReserve(messages, maxTokens, tools)
+  const reserve = estimateAliasReserve(alias, messages, maxTokens, tools, !(responseFormat && tools.length > 0 && parsedToolChoice.toolChoice !== 'none'))
   const spendable = await computeSpendable(c.env.DB, user.id, user.balance_credits, alias.model.id, requestId)
   // Scoped-only aliases spend this alias's grant balance only — global
   // credits cannot buy into scarce provider capacity.

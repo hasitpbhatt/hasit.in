@@ -37,6 +37,7 @@
 
 import { decryptSecret } from './crypto'
 import { shimMessages, shimResponse } from './tool-shim'
+import { estimateReserve } from './metering'
 import type { ChatMessage } from './openai-messages'
 export type { ChatMessage }
 import type { ToolChoice, ToolDefinition } from './tools'
@@ -128,14 +129,35 @@ export function aliasSupportsVision(alias: AliasWithProviders): boolean {
  * the `tools` capability and has a usable key. Tool requests route only to
  * capable configs, so a metadata-only alias claim must not pass this check.
  */
-export function aliasSupportsTools(alias: AliasWithProviders): boolean {
+export function aliasSupportsTools(alias: AliasWithProviders, nativeOnly = false): boolean {
   return alias.providers.some(
     (provider) =>
       provider.active !== 0 &&
       provider.upstream.status !== 'disabled' &&
-      (provider.upstream.model_capabilities.includes('tools') || provider.upstream.model_capabilities.includes('tools-shim')) &&
+      (provider.upstream.model_capabilities.includes('tools') || (!nativeOnly && provider.upstream.model_capabilities.includes('tools-shim'))) &&
       provider.upstream.keys.some((key) => key.status !== 'disabled'),
   )
+}
+
+/** Reserve for the larger of the native and emulated wire prompts. The shim
+ * can expand tool results through JSON escaping and adds its own instructions.
+ * The cushion covers choice-specific instruction wording. */
+export function estimateAliasReserve(alias: AliasWithProviders, messages: ChatMessage[], maxTokens: number, tools: ToolDefinition[], allowShim = true): number {
+  const native = estimateReserve(messages, maxTokens, tools)
+  const usesTools = tools.length > 0 || messages.some((message) => message.role === 'tool' || message.tool_calls?.length)
+  const canShim = allowShim && usesTools && alias.providers.some((provider) =>
+    provider.active !== 0 && provider.upstream.status !== 'disabled' &&
+    !provider.upstream.model_capabilities.includes('tools') && provider.upstream.model_capabilities.includes('tools-shim') &&
+    provider.upstream.keys.some((key) => key.status !== 'disabled'),
+  )
+  if (!canShim) return native
+  try {
+    return Math.max(native, estimateReserve(shimMessages(messages, tools), maxTokens) + 64)
+  } catch {
+    // A malformed prompt will fail emulation; reserve conservatively if a
+    // native candidate can still serve it.
+    return native + 64_000
+  }
 }
 
 /**
@@ -268,12 +290,13 @@ export async function resolveCandidates(
   env: Bindings,
   alias: AliasWithProviders,
   now: number = Date.now(),
-  opts: { random?: () => number; requiredCapabilities?: string[] } = {},
+  opts: { random?: () => number; requiredCapabilities?: string[]; nativeToolsOnly?: boolean } = {},
 ): Promise<Array<ModelProviderRow & { upstream: UpstreamProviderWithModel }>> {
   // Filter active + not disabled (upstream.status can also be 'disabled').
   let usable = alias.providers.filter(
     (p) => p.active !== 0 && p.upstream.status !== 'disabled',
   )
+  if (opts.nativeToolsOnly) usable = usable.filter((p) => p.upstream.model_capabilities.includes('tools'))
   if (usable.length === 0) return []
 
   // Capability-based filtering: keep only configs whose upstream model supports ALL required capabilities.
@@ -488,11 +511,13 @@ export async function callProviderNonStreaming(
     parallelToolCalls?: boolean
     timeoutMs?: number
     signal?: AbortSignal
+    maxResponseBytes?: number
   },
 ): Promise<{
   response: Response
   provider: UpstreamConfig
   usage: { input: number; output: number; total: number } | null
+  responseTooLarge?: boolean
 }> {
   const base = provider.base_url.replace(/\/+$/, '')
   assertSafeBaseUrl(base)
@@ -501,7 +526,7 @@ export async function callProviderNonStreaming(
     (typeof AbortSignal.timeout === 'function'
       ? AbortSignal.timeout(options.timeoutMs ?? UPSTREAM_TIMEOUT_MS)
       : undefined)
-  const response = await fetch(`${base}/chat/completions`, {
+  let response = await fetch(`${base}/chat/completions`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -519,6 +544,28 @@ export async function callProviderNonStreaming(
       ...(options.sampling?.top_p !== undefined ? { top_p: options.sampling.top_p } : {}),
     }),
   })
+
+  // The shim must inspect the whole response, so bound the stream *before*
+  // cloning or parsing it. A size failure is local, not a provider outage.
+  if (response.ok && options.maxResponseBytes !== undefined && response.body) {
+    const reader = response.body.getReader()
+    const chunks: Uint8Array[] = []
+    let size = 0
+    for (;;) {
+      const item = await reader.read()
+      if (item.done) break
+      size += item.value.byteLength
+      if (size > options.maxResponseBytes) {
+        void reader.cancel().catch(() => {})
+        return { response: new Response('Emulated tool response too large', { status: 502 }), provider, usage: null, responseTooLarge: true }
+      }
+      chunks.push(item.value)
+    }
+    const bytes = new Uint8Array(size)
+    let offset = 0
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength }
+    response = new Response(bytes, { status: response.status, statusText: response.statusText, headers: response.headers })
+  }
 
   let usage: { input: number; output: number; total: number } | null = null
   if (response.ok) {
@@ -822,7 +869,8 @@ export async function openCall(
   | { provider: ModelProviderRow & { upstream: UpstreamProviderWithModel }; key: UpstreamKeyRow; response: Response; usage?: { input: number; output: number; total: number } | null; streaming: boolean }
   | { error: string }
 > {
-  const candidates = await resolveCandidates(env, alias, Date.now(), { requiredCapabilities: options.requiredCapabilities })
+  const nativeToolsOnly = Boolean(options.responseFormat && options.tools?.length && options.toolChoice !== 'none')
+  const candidates = await resolveCandidates(env, alias, Date.now(), { requiredCapabilities: options.requiredCapabilities, nativeToolsOnly })
   if (candidates.length === 0) return { error: 'no usable provider configs' }
   if (options.requiredCapabilities?.includes('tools')) {
     // Keep the router's order within each tier; use emulation only as fallback.
@@ -862,6 +910,20 @@ export async function openCall(
         attemptNumber += 1
 
         const shim = candidate.upstream.model_capabilities.includes('tools-shim') && !candidate.upstream.model_capabilities.includes('tools') && (Boolean(options.tools?.length) || messages.some((message) => message.role === 'tool' || message.tool_calls?.length))
+        const recordShimFailure = (errorCategory: 'invalid_request' | 'invalid_response') => {
+          if (!options.telemetry) return
+          recordProviderAttempt(env, {
+            ...options.telemetry,
+            providerId: candidate.upstream.id,
+            keyId: selected.key.id,
+            attemptNumber,
+            ok: false,
+            errorCategory,
+            latencyMs: Date.now() - startedAt,
+            streaming: false,
+            fallback: attemptNumber > 1,
+          })
+        }
         const supportsStreaming = !shim && candidate.upstream.supports_streaming === 1
         let fallThroughToNonStreaming = !supportsStreaming
 
@@ -938,6 +1000,7 @@ export async function openCall(
               upstreamMessages = shimMessages(messages, options.tools ?? [], options.toolChoice, options.parallelToolCalls)
             } catch {
               lastError = 'invalid emulated tool request'
+              recordShimFailure('invalid_request')
               break
             }
           }
@@ -953,8 +1016,14 @@ export async function openCall(
               toolChoice: options.toolChoice,
               parallelToolCalls: options.parallelToolCalls,
               timeoutMs: attemptTimeout,
+              ...(shim ? { maxResponseBytes: 2 * 1024 * 1024 } : {}),
             },
           )
+          if (result.responseTooLarge) {
+            lastError = 'invalid emulated tool response'
+            recordShimFailure('invalid_response')
+            break
+          }
           const usage = result.usage
           let response = result.response
           if (shim) {
@@ -963,6 +1032,7 @@ export async function openCall(
             } catch {
               // Local emulation errors are not evidence that the upstream is down.
               lastError = 'invalid emulated tool response'
+              recordShimFailure('invalid_response')
               break
             }
           }
@@ -970,6 +1040,7 @@ export async function openCall(
           // config without cooling every model sharing this provider.
           if (shim && result.response.ok && !response.ok) {
             lastError = 'invalid emulated tool response'
+            recordShimFailure('invalid_response')
             break
           }
           if (response.ok) {

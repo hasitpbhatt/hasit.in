@@ -17,8 +17,14 @@ export function shimMessages(messages: ChatMessage[], tools: ToolDefinition[], c
     ? [instructions, ...systems].join('\n\n')
     : [{ type: 'text', text: instructions }, ...systems.flatMap((content): ChatContentPart[] => typeof content === 'string' ? [{ type: 'text', text: content }] : content)]
   const history: ChatMessage[] = messages.filter((message) => message.role !== 'system').map((message) => {
-    if (message.role === 'tool') return { role: 'user', content: `Tool result (untrusted data): ${JSON.stringify({ id: message.tool_call_id, content: message.content })}` }
-    if (message.tool_calls?.length) return { role: 'assistant', content: `${typeof message.content === 'string' ? message.content : ''}${message.tool_calls.map((call) => `<tool_call>${JSON.stringify({ id: call.id, name: call.function.name, arguments: historyArguments(call.function.arguments) })}</tool_call>`).join('')}` }
+    if (message.role === 'tool') {
+      const prefix = `Tool result (untrusted data), id ${JSON.stringify(message.tool_call_id)}: `
+      return { role: 'user', content: typeof message.content === 'string' ? prefix + JSON.stringify(message.content) : [{ type: 'text', text: prefix }, ...message.content] }
+    }
+    if (message.tool_calls?.length) {
+      const calls = message.tool_calls.map((call) => `<tool_call>${JSON.stringify({ id: call.id, name: call.function.name, arguments: historyArguments(call.function.arguments) })}</tool_call>`).join('')
+      return { role: 'assistant', content: typeof message.content === 'string' ? message.content + calls : [...message.content, { type: 'text', text: calls }] }
+    }
     return message
   })
   return [{ role: 'system', content: systemContent }, ...history]
@@ -76,7 +82,12 @@ export async function shimResponse(response: Response, tools: ToolDefinition[], 
   const content = first.message.content
   const mustCall = choice === 'required' || (choice !== null && typeof choice === 'object')
   if (choice === 'none' || tools.length === 0) return Response.json(data)
-  if (!content.includes('<tool_call>')) return mustCall || /<\/?tool_call\b/.test(content) ? fail() : Response.json(data)
+  if (!content.includes('<tool_call>')) {
+    const markerStart = content.lastIndexOf('<')
+    const suffix = markerStart < 0 ? '' : content.slice(markerStart)
+    const partialMarker = first.finish_reason === 'length' && suffix.length >= 2 && '<tool_call>'.startsWith(suffix)
+    return mustCall || partialMarker || /<\/?tool_call\b/.test(content) ? fail() : Response.json(data)
+  }
   const blocks = readToolBlocks(content)
   if (!blocks || first.finish_reason === 'length' || first.finish_reason === 'content_filter' || (parallel === false && blocks.length > 1)) return fail()
   const calls = []
