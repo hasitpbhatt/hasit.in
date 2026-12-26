@@ -12,20 +12,15 @@ const game = readFileSync(path.resolve(import.meta.dirname, '../public/memory-ga
 const interactions = readFileSync(path.resolve(import.meta.dirname, '../public/interactions.js'), 'utf8')
 
 test('claim and referral flows expose labels, visible action, progress, and copy feedback', () => {
-  assert.match(template, /<label for="faucetpayEmail">FaucetPay email<\/label>/)
-  assert.match(template, /id="faucetpayEmail" name="address"/)
-  assert.match(template, /inputMode="email"|inputmode="email"/)
-  assert.match(template, /Create private referral link/)
-  assert.doesNotMatch(template, /Enter your TRON address/)
+  assert.match(template, /<label for="trxAddress">TRON address<\/label>/)
   assert.match(template, /<button type="submit" class="btn btn-primary btn-block" id="claimbtn" disabled/)
   assert.doesNotMatch(template, /id="claimbtn"[^>]*d-none/)
   assert.match(template, /id="game-progress" role="status" aria-live="polite"/)
   assert.match(template, /id="game_status" class="game-status" role="status" aria-live="polite"/)
   assert.match(template, /<label for="referral-link">Your referral link<\/label>/)
   assert.match(template, /aria-label="Copy referral link"/)
-  assert.match(template, /id="referral-copy-status" class="referral-copy-status" role="status" aria-live="polite"/)
-  assert.match(game, /enter your FaucetPay email/)
-  assert.doesNotMatch(game, /enter your TRON address/)
+  assert.match(template, /id="referral-copy-status" class="sr-only" role="status" aria-live="polite"/)
+  assert.match(game, /enter your TRON address/)
   assert.match(game, /setAttribute\('aria-label', 'Card '/)
   assert.match(game, /of ' \+ EMOJI_PAIRS\.length \+ ' pairs matched/)
   assert.doesNotMatch(game, /submitBtn\.style\.display = 'none'/)
@@ -47,14 +42,6 @@ test('payout view offers a selectable real-record wheel and complete accessible 
   assert.match(script, /aria-pressed/)
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/)
   assert.match(css, /@media \(max-width: 700px\)/)
-})
-
-test('public payout rows mask email recipients before rendering', () => {
-  const html = renderClaimPage(pageData({
-    recentPayouts: [{ address: 'person@example.com', time: 1_700_000_000, reward: 12_000 }],
-  }))
-  assert.equal(html.includes('person@example.com'), false)
-  assert.match(html, /p…@example\.com/)
 })
 
 test('payout data is escaped and empty history stays informative without a wheel', () => {
@@ -112,10 +99,9 @@ function pageData(overrides: Partial<ClaimPageData> = {}): ClaimPageData {
   }
 }
 
-test('HP wallet and referral actions make the next step visible without a login gate', () => {
+test('HP wallet and legacy referral actions make the next step visible without a login gate', () => {
   const html = renderClaimPage(pageData({
     hp: { balance: 1_200, available: true, creditsPerHp: 1 },
-    referralReady: true,
     address: 'T-test-address',
     refLink: 'https://trx.hasit.in/?r=T-test-address',
   }))
@@ -125,7 +111,7 @@ test('HP wallet and referral actions make the next step visible without a login 
   assert.match(html, /10 faucet reward units = 1 HP/)
   assert.match(html, /Claim → Earn HP → Convert in AI/)
   assert.match(html, /value="https:\/\/trx\.hasit\.in\/\?r=T-test-address"/)
-  assert.match(html, /id="copy-referral"[^>]*>Copy link/)
+  assert.match(html, /id="copy-referral"[^>]*>Copy<\/button>/)
 
   const unavailable = renderClaimPage(pageData({ hp: { balance: 0, available: false, creditsPerHp: 1 } }))
   assert.match(unavailable, /HP wallet temporarily unavailable/)

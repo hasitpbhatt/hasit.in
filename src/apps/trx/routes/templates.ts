@@ -13,7 +13,6 @@ import { renderCmcWidget, renderFaucetFooterLinks } from '../../../lib/cmc-widge
 import { renderAppSwitcher } from '../../../lib/app-nav.ts';
 import { THEME_HEAD, THEME_RUNTIME, renderThemeToggle } from '../../../lib/theme.ts';
 import { formatTRX } from '../../../lib/validator.ts';
-import { maskTrxRecipient } from '../../../lib/trx-recipient.ts';
 import type { StreakLadder } from '../../../lib/streak.ts';
 
 export interface FaucetActivity {
@@ -41,8 +40,7 @@ export interface ClaimPageData {
   csrf: string;
   trxHost: string;
   enabled: boolean;
-  /** @deprecated The former TRON-only email block is no longer used. */
-  disallowEmail?: boolean;
+  disallowEmail: boolean;
   ladder: StreakLadder;
   activity: FaucetActivity;
   site: SiteConfig;
@@ -54,8 +52,6 @@ export interface ClaimPageData {
     creditsPerHp: number;
     trxUnitsPerHp?: number;
   };
-  /** True only for an already-ready legacy TRON referral URL. */
-  referralReady?: boolean;
 }
 
 export interface ClaimFlash {
@@ -231,7 +227,7 @@ function renderActivity(activity: FaucetActivity): string {
     items.push(`<span class="activity-stat"><strong>${activity.claims24h.toLocaleString('en-US')}</strong> claims</span>`);
   }
   if (activity.users24h > 0) {
-    items.push(`<span class="activity-stat"><strong>${activity.users24h.toLocaleString('en-US')}</strong> ${activity.users24h === 1 ? 'recipient' : 'recipients'} paid</span>`);
+    items.push(`<span class="activity-stat"><strong>${activity.users24h.toLocaleString('en-US')}</strong> ${activity.users24h === 1 ? 'address' : 'addresses'} paid</span>`);
   }
   if (!items.length && activity.totalClaims > 0) {
     items.push(`<span class="activity-stat"><strong>${activity.totalClaims.toLocaleString('en-US')}</strong> claims paid so far</span>`);
@@ -350,7 +346,7 @@ function renderClaimForm(data: ClaimPageData): string {
 
   return `<section class="claim-section" aria-labelledby="claim-title">
   <h2 id="claim-title" class="section-title">Claim your TRX</h2>
-  <p class="claim-instructions">Enter the email registered with FaucetPay, complete the security check and card match, then submit your claim. New claims use email; legacy TRON referral links remain supported.</p>
+  <p class="claim-instructions">Enter your TRON address, complete the security check and card match, then submit your claim.</p>
   <form action="/" method="post" id="claimForm" class="mt-3">
   <input type="hidden" name="session" value="${escapeHtml(data.sessionToken)}">
   <input type="hidden" name="csrf" value="${escapeHtml(data.csrf)}">
@@ -360,9 +356,8 @@ function renderClaimForm(data: ClaimPageData): string {
   <div class="form-group">
     <div class="row">
       <div class="col-lg-4 col form-group mb-2">
-        <label for="faucetpayEmail">FaucetPay email</label>
-        <input type="text" class="form-control" id="faucetpayEmail" name="address" inputmode="email" autocomplete="email" placeholder="you@example.com" value="${escapeHtml(data.address)}" required aria-describedby="faucetpay-email-help" ${!data.enabled ? 'disabled' : ''}>
-        <p class="text-muted small" id="faucetpay-email-help">Use your registered FaucetPay email. Your payout goes to that FaucetPay account.</p>
+        <label for="trxAddress">TRON address</label>
+        <input type="text" class="form-control" id="trxAddress" name="address" placeholder="Enter your TRON address" value="${escapeHtml(data.address)}" required autocomplete="off" ${!data.enabled ? 'disabled' : ''}>
       </div>
       <div class="col form-group mb-2">
         <div class="cf-turnstile" data-sitekey="${escapeHtml(data.turnstileSiteKey)}" data-theme="auto" data-action="claim" data-callback="trxTurnstileSolved" data-expired-callback="trxTurnstileExpired"></div>
@@ -381,7 +376,7 @@ function renderClaimForm(data: ClaimPageData): string {
   </div>
 
   <button type="submit" class="btn btn-primary btn-block" id="claimbtn" disabled aria-describedby="claim-readiness" ${!data.enabled ? 'disabled' : ''}>Claim your TRX</button>
-  <p id="claim-readiness" class="claim-readiness" role="status" aria-live="polite">Enter your FaucetPay email, complete the security check, and match all card pairs to continue.</p>
+  <p id="claim-readiness" class="claim-readiness" role="status" aria-live="polite">Enter your address, complete the security check, and match all card pairs to continue.</p>
 </form>
 </section>`;
 }
@@ -404,7 +399,6 @@ function renderVisitLaterPageContent(data: ClaimPageData): string {
     <p class="cooldown-note cooldown-note-muted">This page refreshes on its own when the timer ends.</p>
   </section>
   ${renderStreakLadder(data.ladder)}
-  ${renderReferralSection(data)}
   ${renderRecentPayouts(data.recentPayouts)}`;
 }
 
@@ -413,36 +407,24 @@ function renderDisabledPageContent(): string {
 }
 
 function renderReferralSection(data: ClaimPageData): string {
-  const ready = data.referralReady === true;
-  const link = ready ? data.refLink : '';
-  const addressEditor = !ready
-    ? `<div class="form-group referral-address-editor">
-        <label for="referral-address">FaucetPay email for your referral link</label>
-        <input type="text" class="form-control" id="referral-address" name="referral_email" inputmode="email" autocomplete="email" value="${escapeHtml(data.address)}" placeholder="you@example.com">
-        <button type="button" class="btn btn-default mt-2" id="create-referral">Create private referral link</button>
-        <p class="text-muted small" id="referral-address-help">The link uses a random token, so your email is not placed in the URL.</p>
-      </div>`
-    : '';
   return `<section class="referral-section panel panel-info" aria-labelledby="referral-title">
   <div class="panel-heading">
     <h2 class="panel-title" id="referral-title">Referral program</h2>
   </div>
   <div class="panel-body">
-    <p>Share this link with your friends and earn <strong>${escapeHtml(data.referralPct)}% referral commission</strong>. Referrals stay login-free.</p>
-    ${addressEditor}
+    <p>Share this link with your friends and earn <strong>${escapeHtml(data.referralPct)}% referral commission</strong>.</p>
     <div class="form-group">
-      <label for="referral-link">Your referral link</label>
+       <label for="referral-link">Your referral link</label>
       <div class="input-group">
-        <input type="text" class="form-control" id="referral-link" value="${escapeHtml(link)}" placeholder="${ready ? 'Your personal referral link' : 'Create a private link from your email above'}" readonly aria-describedby="referral-link-help" ${ready ? '' : 'disabled'}>
+        <input type="text" class="form-control" id="referral-link" value="${escapeHtml(data.refLink)}" readonly>
         <span class="input-group-btn">
-          <button class="btn btn-default copy-trigger" type="button" id="copy-referral" aria-label="Copy referral link" data-copy="${escapeHtml(link)}" ${ready ? '' : 'disabled'}>Copy link</button>
+           <button class="btn btn-default copy-trigger" type="button" id="copy-referral" aria-label="Copy referral link" data-copy="${escapeHtml(data.refLink)}">Copy</button>
         </span>
-      </div>
-      <p class="text-muted small" id="referral-link-help">${ready ? 'Your personal referral link is ready to copy.' : 'Enter your FaucetPay email and create a private referral link.'}</p>
-      <p id="referral-copy-status" class="referral-copy-status" role="status" aria-live="polite"></p>
+     </div>
+     <p id="referral-copy-status" class="sr-only" role="status" aria-live="polite"></p>
     </div>
     <p class="referral-stats">📒 Total referred users: <strong id="referral-count">${escapeHtml(data.refUsers)}</strong></p>
-    <p class="text-muted small">Referral links use random tokens. Legacy TRON-address links still work.</p>
+    <p class="text-muted small">Referral info appears here when you claim with a referral link (<code>?r=address</code>).</p>
   </div>
 </section>`;
 }
@@ -479,7 +461,7 @@ function renderRecentPayouts(payouts: PayoutRow[]): string {
     const validTime = Number.isFinite(payout.time) && payout.time > 0;
     const isoTime = validTime ? new Date(payout.time * 1000).toISOString() : '';
     const dateLabel = validTime ? new Date(payout.time * 1000).toLocaleString() : 'Date unavailable';
-    const address = maskTrxRecipient(payout.address);
+    const address = payout.address || 'Address unavailable';
     const shortened = address.length > 18 ? `${address.slice(0, 8)}…${address.slice(-6)}` : address;
     return `<li class="payout-entry${index === 0 ? ' is-selected' : ''}" data-payout-entry="${index}">
       <button class="payout-entry-button" type="button" data-payout-index="${index}" aria-pressed="${index === 0 ? 'true' : 'false'}">
