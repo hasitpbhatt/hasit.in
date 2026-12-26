@@ -135,13 +135,13 @@ unknown named `tool_choice`, malformed `tool_calls`, or missing
 
 - Tool requests automatically require the existing `tools` capability.
 - Only upstream configs whose `freellm_upstream_models.capabilities` JSON array
-  contains `"tools"` are eligible; routing never falls back to a config without
-  it.
-- If no usable config for the model is tagged `tools`, the request fails with
+  contains `"tools"` (native) or `"tools-shim"` (emulated) are eligible; routing
+  never falls back to a config without either tag.
+- If no usable config for the model supports native or emulated tools, the request fails with
   400 `tools_unsupported` (OpenAI error code) / `tools_unsupported` (first-party
   chat) before reserving credits.
 - `GET /v1/models` and `GET /api/models` advertise `"tools"` only while a
-  serving config (not disabled, not cooling, with a usable key) has the tag.
+  serving config (not disabled, not cooling, with a usable key) has either tag.
 - Contexts with tool history but no `tools` array still require a tool-capable
   config.
 - When a model asks for tools, `finish_reason` is normalized to `"tool_calls"`
@@ -181,3 +181,34 @@ sent for models whose catalog entry advertises `tools`.
 Server-executed built-in tools, MCP/remote tool servers, code interpreter,
 streaming Responses, stored responses, persistent tool-approval state, arbitrary
 user-authored JavaScript tools, and the legacy `functions`/`function_call` API.
+
+## Experimental tool emulation
+
+Each upstream model/provider pair can be configured in Admin → Upstream
+Providers → Models → Tool calling: **Unsupported**, **Native**, or
+**Emulated (experimental)**. Save the row after changing it. For the admin API,
+these modes are stored in the existing upstream-model `capabilities` array as
+neither tag, `tools`, or `tools-shim`, respectively. If both tags are present,
+`tools` takes precedence. Existing native configurations remain unchanged.
+The public catalogs advertise `tools` for a currently serving shim config and
+never expose `tools-shim`. Tool requests prefer a native config and can fall
+back to an emulated one. No database migration is required.
+
+For emulation the gateway sends tool definitions as prompt text, converts prior
+calls and tool results into text, and asks the provider for complete
+`<tool_call>` blocks. It buffers a non-streaming upstream response, validates
+calls, and translates them into the normal gateway response; OpenAI and
+Anthropic stream clients receive synthesized events after buffering. First-party
+chat receives a JSON fallback. The gateway does not execute tools.
+
+Emulation is **best effort**: instruction-following quality, latency and token
+cost vary by provider/model. Test each pair before enabling it. The shim rejects
+unknown tools, malformed or truncated calls, unmet required/named choices,
+parallel calls when disabled, and invalid arguments. It validates a bounded JSON
+Schema subset (`type`, `enum`, `properties`, `required`, boolean
+`additionalProperties`, `items`, numeric minimum/maximum, and string/array
+length bounds, plus annotations). Other schema keywords fail closed when a call
+is produced; use native tool calling for richer schemas. Invalid emulated
+responses fail over or return an upstream error and are not billed to the user;
+they do not cool down the provider. This does not prevent prompt injection:
+callers must independently validate and authorize every tool execution.
