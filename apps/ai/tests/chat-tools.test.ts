@@ -599,3 +599,74 @@ test('shim enforces required tool choice and rejects incomplete markup', async (
     assert.equal(truncated.status, 502)
   } finally { globalThis.fetch = originalFetch }
 })
+
+test('deep caller schemas cannot put a healthy shim provider into cooldown', async () => {
+  await addProvider('prov-shim-deep-schema', ['tools-shim'], 0)
+  const schema = JSON.parse('{"items":'.repeat(3000) + '{}' + '}'.repeat(3000)) as Record<string, unknown>
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => Response.json({ choices: [{ message: { role: 'assistant', content: '<tool_call>{"name":"run","arguments":{}}</tool_call>' }, finish_reason: 'stop' }] })) as typeof fetch
+  try {
+    const response = await chatRequest({ messages: [{ role: 'user', content: 'run' }], tools: [{ type: 'function', function: { name: 'run', parameters: schema } }] })
+    assert.ok([400, 502].includes(response.status))
+    const provider = await db.prepare("SELECT status, consecutive_failures, cooldown_until FROM freellm_upstream_providers WHERE id = 'prov-shim-deep-schema'").first<{ status: string; consecutive_failures: number; cooldown_until: number | null }>()
+    assert.equal(provider?.status, 'live')
+    assert.equal(provider?.consecutive_failures, 0)
+    assert.equal(provider?.cooldown_until, null)
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('shim accepts null or empty tool_calls on an otherwise valid upstream message', async () => {
+  await addProvider('prov-shim-null-calls', ['tools-shim'], 0)
+  const originalFetch = globalThis.fetch
+  let toolCalls: unknown = null
+  globalThis.fetch = (async () => Response.json({ choices: [{ message: { role: 'assistant', content: 'Hello', tool_calls: toolCalls }, finish_reason: 'stop' }] })) as typeof fetch
+  try {
+    for (const value of [null, []]) {
+      toolCalls = value
+      const response = await chatRequest({ messages: [{ role: 'user', content: 'hello' }], tools: [testTool] })
+      assert.equal(response.status, 200)
+      const body = await response.json() as { choices: Array<{ message: { content: string } }> }
+      assert.equal(body.choices[0].message.content, 'Hello')
+    }
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('shim preserves closing-tag text inside valid JSON tool arguments', async () => {
+  await addProvider('prov-shim-delimiter', ['tools-shim'], 0)
+  const originalFetch = globalThis.fetch
+  const argument = 'before </tool_call> \\\"quoted\\\" { after'
+  globalThis.fetch = (async () => Response.json({ choices: [{ message: { role: 'assistant', content: `<tool_call>${JSON.stringify({ name: 'write', arguments: { text: argument } })}</tool_call>` }, finish_reason: 'stop' }] })) as typeof fetch
+  try {
+    const response = await chatRequest({ messages: [{ role: 'user', content: 'write this' }], tools: [{ type: 'function', function: { name: 'write', parameters: { type: 'object', properties: { text: { type: 'string' } } } } }] })
+    assert.equal(response.status, 200)
+    const body = await response.json() as { choices: Array<{ message: { tool_calls: Array<{ function: { arguments: string } }> } }> }
+    assert.equal(JSON.parse(body.choices[0].message.tool_calls[0].function.arguments).text, argument)
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('shim validates JSON Schema string lengths in Unicode code points', async () => {
+  await addProvider('prov-shim-unicode', ['tools-shim'], 0)
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => Response.json({ choices: [{ message: { role: 'assistant', content: `<tool_call>${JSON.stringify({ name: 'write', arguments: { text: '🌍' } })}</tool_call>` }, finish_reason: 'stop' }] })) as typeof fetch
+  try {
+    const response = await chatRequest({ messages: [{ role: 'user', content: 'write' }], tools: [{ type: 'function', function: { name: 'write', parameters: { type: 'object', properties: { text: { type: 'string', minLength: 1, maxLength: 1 } } } } }] })
+    assert.equal(response.status, 200)
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('shim merges caller system instructions into one upstream system message', async () => {
+  await addProvider('prov-shim-system', ['tools-shim'], 0)
+  const originalFetch = globalThis.fetch
+  let messages: Array<{ role: string; content: string }> = []
+  globalThis.fetch = (async (_input, init) => {
+    messages = (JSON.parse(String(init?.body)) as { messages: typeof messages }).messages
+    if (messages.filter(m => m.role === 'system').length !== 1 || messages[0]?.role !== 'system') return new Response('Only one system message is allowed', { status: 400 })
+    return Response.json({ choices: [{ message: { role: 'assistant', content: 'Hello' }, finish_reason: 'stop' }] })
+  }) as typeof fetch
+  try {
+    const response = await chatRequest({ messages: [{ role: 'system', content: 'Respond concisely.' }, { role: 'user', content: 'hello' }], tools: [testTool] })
+    assert.equal(response.status, 200)
+    assert.match(messages[0].content, /Respond concisely/)
+    assert.match(messages[0].content, /get_current_time/)
+  } finally { globalThis.fetch = originalFetch }
+})

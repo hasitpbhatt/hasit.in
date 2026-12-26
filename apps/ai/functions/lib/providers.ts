@@ -930,11 +930,21 @@ export async function openCall(
         }
 
         if (fallThroughToNonStreaming) {
-          // Non-streaming fallback
+          // Non-streaming fallback. Local prompt conversion errors must not
+          // cool down an otherwise healthy upstream endpoint.
+          let upstreamMessages = messages
+          if (shim) {
+            try {
+              upstreamMessages = shimMessages(messages, options.tools ?? [], options.toolChoice, options.parallelToolCalls)
+            } catch {
+              lastError = 'invalid emulated tool request'
+              break
+            }
+          }
           const result = await callProviderNonStreaming(
             { id: candidate.id, base_url: candidate.upstream.base_url, upstream_model: candidate.upstream_model },
             selected.apiKey,
-            shim ? shimMessages(messages, options.tools ?? [], options.toolChoice, options.parallelToolCalls) : messages,
+            upstreamMessages,
             {
               maxTokens: options.maxTokens,
               sampling: options.sampling,
@@ -946,7 +956,16 @@ export async function openCall(
             },
           )
           const usage = result.usage
-          const response = shim ? await shimResponse(result.response, options.tools ?? [], options.toolChoice, options.parallelToolCalls) : result.response
+          let response = result.response
+          if (shim) {
+            try {
+              response = await shimResponse(response, options.tools ?? [], options.toolChoice, options.parallelToolCalls)
+            } catch {
+              // Local emulation errors are not evidence that the upstream is down.
+              lastError = 'invalid emulated tool response'
+              break
+            }
+          }
           // A format/validation failure is not an endpoint outage. Try the next
           // config without cooling every model sharing this provider.
           if (shim && result.response.ok && !response.ok) {

@@ -862,13 +862,31 @@ app.post('/v1/chat/completions', openAiGatewayAuth, async (c) => {
       await settle('failed', null, EMPTY_COMPLETION_REASON)
       return c.json(openAiBody('server_error', 'The model returned an empty answer — no charge was made.', 'upstream_empty'), 502)
     }
-    await settle('completed', preUsage)
     const delta = { role: 'assistant', ...(content ? { content } : {}), ...(calls.length ? { tool_calls: calls.map((call, index) => ({ index, ...call })) } : {}) }
     const usage = preUsage ? { prompt_tokens: preUsage.input, completion_tokens: preUsage.output, total_tokens: preUsage.total } : null
-    const chunks = sse([{ index: 0, delta, finish_reason: null }]) +
-      sse([{ index: 0, delta: {}, finish_reason: finishReasonForToolCalls(choice?.finish_reason ?? null, calls.length > 0) }], !includeUsage && usage ? { usage } : {}) +
-      (includeUsage ? sse([], { usage }) : '') + 'data: [DONE]\n\n'
-    return new Response(chunks, { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'X-Freellm-Completion-Id': completionId } })
+    const encoder = new TextEncoder()
+    let sent = false
+    let cancelled = false
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (!sent) {
+          sent = true
+          controller.enqueue(encoder.encode(sse([{ index: 0, delta, finish_reason: null }])))
+          return
+        }
+        await settle('completed', preUsage)
+        if (cancelled) return
+        const ending = sse([{ index: 0, delta: {}, finish_reason: finishReasonForToolCalls(choice?.finish_reason ?? null, calls.length > 0) }], !includeUsage && usage ? { usage } : {}) +
+          (includeUsage ? sse([], { usage }) : '') + 'data: [DONE]\n\n'
+        controller.enqueue(encoder.encode(ending))
+        controller.close()
+      },
+      async cancel() {
+        cancelled = true
+        await settle('aborted', preUsage, 'client disconnected')
+      },
+    }, { highWaterMark: 0 })
+    return new Response(body, { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'X-Freellm-Completion-Id': completionId } })
   }
 
   // ---- streaming: reshape upstream chunks into OpenAI chunks ----

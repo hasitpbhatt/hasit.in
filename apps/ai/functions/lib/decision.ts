@@ -52,7 +52,11 @@ const JSON_TYPES = new Set(['object', 'array', 'string', 'number', 'integer', 'b
  * never told a decision was validated by a schema we silently ignored.
  * Recurses through `properties` and `items`.
  */
-export function findUnsupportedSchemaKeywords(schema: unknown, found = new Set<string>()): string[] {
+export function findUnsupportedSchemaKeywords(schema: unknown, found = new Set<string>(), depth = 0): string[] {
+  if (depth > 64) {
+    found.add('schema nesting exceeds 64 levels')
+    return [...found]
+  }
   if (!isRecord(schema)) return [...found]
   for (const [key, value] of Object.entries(schema)) {
     if (!SUPPORTED_SCHEMA_KEYWORDS.has(key)) {
@@ -85,12 +89,12 @@ export function findUnsupportedSchemaKeywords(schema: unknown, found = new Set<s
             found.add(`properties.${name} (non-object schema)`)
             continue
           }
-          findUnsupportedSchemaKeywords(child, found)
+          findUnsupportedSchemaKeywords(child, found, depth + 1)
         }
         break
       case 'items':
         if (!isRecord(value)) found.add('items (non-object schema)')
-        else findUnsupportedSchemaKeywords(value, found)
+        else findUnsupportedSchemaKeywords(value, found, depth + 1)
         break
       case 'additionalProperties':
         if (typeof value !== 'boolean') {
@@ -354,8 +358,9 @@ export function validateJsonSchema(value: unknown, schema: unknown, path = '$', 
     if (typeof schema.maximum === 'number' && value > schema.maximum) return `${path} must be <= ${schema.maximum}.`
   }
   if (typeof value === 'string') {
-    if (typeof schema.minLength === 'number' && value.length < schema.minLength) return `${path} is shorter than ${schema.minLength}.`
-    if (typeof schema.maxLength === 'number' && value.length > schema.maxLength) return `${path} is longer than ${schema.maxLength}.`
+    const length = Array.from(value).length
+    if (typeof schema.minLength === 'number' && length < schema.minLength) return `${path} is shorter than ${schema.minLength}.`
+    if (typeof schema.maxLength === 'number' && length > schema.maxLength) return `${path} is longer than ${schema.maxLength}.`
   }
   if (Array.isArray(value)) {
     if (typeof schema.minItems === 'number' && value.length < schema.minItems) return `${path} needs at least ${schema.minItems} items.`
