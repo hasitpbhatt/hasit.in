@@ -152,7 +152,7 @@
 
   function checkReadyToClaim() {
     var turnstileResponse = getTurnstileResponse();
-    var hasAddress = !!(addressInput && addressInput.value.trim().length > 0);
+    var hasAddress = !!(addressInput && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addressInput.value.trim()));
     var hasTurnstile = !!(turnstileResponse && turnstileResponse.value && turnstileResponse.value.length > 0);
 
     if (state.done && hasAddress && hasTurnstile) {
@@ -163,7 +163,7 @@
       submitBtn.disabled = true;
       if (readinessEl) {
         var remaining = [];
-        if (!hasAddress) remaining.push('enter your TRON address');
+        if (!hasAddress) remaining.push('enter your FaucetPay email');
         if (!hasTurnstile) remaining.push('complete the security check');
         if (!state.done) remaining.push('match all card pairs');
         readinessEl.textContent = 'To continue, ' + remaining.join(', then ') + '.';

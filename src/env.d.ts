@@ -52,4 +52,8 @@ export interface Env {
   GOOGLE_CLIENT_ID: string;
   GOOGLE_REDIRECT_URI?: string;
   FITNESS_DATA_KEY?: string;
+
+  // Shared HP pilot ratios. Both are integer strings; defaults are 10 and 1.
+  HP_TRX_UNITS_PER_HP?: string;
+  HP_AI_CREDITS_PER_HP?: string;
 }

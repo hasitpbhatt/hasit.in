@@ -4,14 +4,12 @@ import { cors } from 'hono/cors';
 import { trx, toSettingsMap } from '../../../lib/db/trx-queries';
 import { faucetpay } from '../../../lib/faucetpay';
 import {
-  isValidTRXAddress,
   verifyTurnstile,
   parseRewards,
   pickRewardSelection,
   formatRewardsDisplay,
   formatTRX,
   getClientIP,
-  sanitizeInput,
 } from '../../../lib/validator';
 import {
   createClaimSession,
@@ -33,6 +31,20 @@ import { trxClaimRobotsTag } from '../../../lib/trx-seo';
 import { getLegacyPageRedirect } from '../../../lib/trx-author-pages';
 import { maximumCooldownSeconds, remainingCooldownSeconds } from '../../../lib/trx-cooldown';
 import { renderClaimPage, type PayoutRow } from './templates';
+import { maskTrxRecipient, normalizeTrxRecipient } from '../../../lib/trx-recipient.ts';
+import {
+  ensureTrxReferral,
+  resolveTrxReferral,
+  type ResolvedTrxReferral,
+} from '../../../lib/trx-referrals.ts';
+import {
+  ensureHpWallet,
+  recordTrxHpClaim,
+  setHpWalletCookie,
+  hpAiCreditsPerHp,
+  hpTrxUnitsPerHp,
+  type HpWallet,
+} from '../../../lib/hp';
 
 export const claimRoutes = new Hono<{ Bindings: Env }>();
 
@@ -48,8 +60,27 @@ claimRoutes.get('/', async (c) => {
   if (destination) return c.redirect(destination, 308);
 
   const ip = getClientIP(c.req.raw);
-  const address = c.req.query('address') || '';
-  const ref = c.req.query('r') || '';
+  // New claim links use the FaucetPay email form. A legacy TRON value in
+  // `address` is not a new payout destination; old TRON referral links use `r`
+  // and are resolved below.
+  const addressRecipient = normalizeTrxRecipient(c.req.query('address') || '');
+  const address = addressRecipient?.kind === 'email' ? addressRecipient.value : '';
+  const rawRef = (c.req.query('r') || '').trim();
+  // Never accept or reflect an email in the public referral query parameter.
+  if (rawRef.includes('@')) return c.redirect('/', 308);
+
+  let ref = '';
+  if (rawRef) {
+    try {
+      // Keep the opaque token (or legacy TRON value) in the hidden form field;
+      // the resolved email stays server-side until the payout is made.
+      const referral = await resolveTrxReferral(c.env.DB, rawRef);
+      if (referral) ref = rawRef;
+    } catch (error) {
+      // A missing forward migration must not make the claim page unavailable.
+      console.error('trx referral resolution failed on GET', error);
+    }
+  }
 
   const settings = await trx.settings.getAll(c.env.DB);
   const settingsMap = toSettingsMap(settings.results ?? []);
@@ -58,7 +89,8 @@ claimRoutes.get('/', async (c) => {
   const rewardsStr = settingsMap.get('rewards') || '12000-16000*90, 26000-34000*9.5, 120000*0.5';
   const referralPct = parseInt(settingsMap.get('referral') || '50', 10);
   const limit24h = parseInt(settingsMap.get('limit_number_of_claims_per_24h') || '3', 10);
-  const disallowEmail = settingsMap.get('disallow_email_claiming') === 'on';
+  // `disallow_email_claiming` belonged to the old TRON-only flow. It is
+  // intentionally not consulted now that new claims are email-only.
   // Prefer the live FaucetPay balance so the page is never stale. The stored
   // value is only a fallback if the provider is temporarily unreachable.
   const liveBalance = await faucetpay.getBalance(c.env);
@@ -73,11 +105,10 @@ claimRoutes.get('/', async (c) => {
   const apikey = settingsMap.get('apikey') || c.env.FAUCETPAY_API_KEY;
   const enabled = !!(apikey && turnstileSiteKey && rewards.length > 0);
 
-  const addressEligible = !address || !disallowEmail || !address.includes('@');
   const timeLeftIp = await checkTimeLeft(c.env.DB, 'ip', ip, timer);
   const timeLeftAddr = address ? await checkTimeLeft(c.env.DB, 'address', address, timer) : 0;
   const timeLeft = maximumCooldownSeconds(timeLeftIp, timeLeftAddr);
-  const eligible = timeLeftIp === 0 && timeLeftAddr === 0 && addressEligible;
+  const eligible = timeLeftIp === 0 && timeLeftAddr === 0;
 
   // The limit is address-aware. Before the visitor enters an address, do not
   // imply that claims are unlimited; null means the count is not known yet.
@@ -93,9 +124,13 @@ claimRoutes.get('/', async (c) => {
   else if (!eligible) page = 'visit_later';
 
   const trxHost = resolveTrxHost(c.req.raw);
-  const refLink = `https://${trxHost}/?r=${address || 'YOUR_ADDRESS'}`;
+  // Referral links are created by POST /api/referral. Never derive a public
+  // referral URL from the email entered in the claim form.
+  const referralReady = false;
+  const refLink = `https://${trxHost}/`;
 
   const recentPayouts = await trx.claimlog.recent(c.env.DB, 10);
+  const referredCount = await trx.refs.countReferred(c.env.DB) as { count?: number } | null;
   const payouts: PayoutRow[] = recentPayouts.results.map((row) => ({
     address: String(row.address ?? ''),
     time: Number(row.time ?? 0),
@@ -104,7 +139,9 @@ claimRoutes.get('/', async (c) => {
 
   let sessionToken = '';
   let csrf = '';
-  if (page === 'eligible') {
+  if (page !== 'disabled') {
+    // Referral-link creation is available during cooldown too, so mint the
+    // same CSRF-bound session for every non-disabled claim page.
     const session = await createClaimSession(c.env, address);
     sessionToken = session.token;
     csrf = session.csrf;
@@ -132,6 +169,17 @@ claimRoutes.get('/', async (c) => {
 
   const flash = await readFlashCookie(c.env, c.req.header('Cookie') ?? null);
 
+  // HP is additive to the faucet, never a replacement for its payout. If the
+  // forward migration has not run yet, keep the existing faucet page available.
+  let hpWallet: HpWallet | null = null;
+  let hpAvailable = true;
+  try {
+    hpWallet = await ensureHpWallet(c.env.DB, c.req.header('Cookie') ?? null);
+  } catch (error) {
+    hpAvailable = false;
+    console.error('trx HP wallet unavailable', error);
+  }
+
   const html = renderClaimPage({
     page,
     timer: timeLeft,
@@ -139,21 +187,27 @@ claimRoutes.get('/', async (c) => {
     claimsLeft,
     balance,
     turnstileSiteKey,
-    address: sanitizeInput(address),
+    address,
     refLink,
     ref,
+    referralReady,
     recentPayouts: payouts,
     referralPct,
-    refUsers: settingsMap.get('ref_users') || '0',
+    refUsers: String(Number(referredCount?.count ?? settingsMap.get('ref_users') ?? 0)),
     sessionToken,
     csrf,
     trxHost,
     enabled,
-    disallowEmail,
     ladder,
     activity,
     site: getSiteConfig(c.env),
     flash,
+    hp: {
+      balance: hpWallet?.balanceHp ?? 0,
+      available: hpAvailable,
+      creditsPerHp: hpAiCreditsPerHp(c.env),
+      trxUnitsPerHp: hpTrxUnitsPerHp(c.env),
+    },
   });
 
   const headers = new Headers();
@@ -164,6 +218,7 @@ claimRoutes.get('/', async (c) => {
   headers.set('Pragma', 'no-cache');
   headers.set('Expires', '0');
   if (sessionToken) headers.append('Set-Cookie', setClaimSessionCookie(sessionToken, c.env));
+  if (hpWallet) headers.append('Set-Cookie', setHpWalletCookie(hpWallet.token, c.env));
   if (flash) headers.append('Set-Cookie', clearFlashCookie(c.env));
   // `/?r=<address>` and `/?address=<address>` are referral/entry variants of
   // `/`, which already declares itself canonical. Mark the variants noindex so
@@ -184,11 +239,19 @@ claimRoutes.post(
   strictSecurityMiddleware(),
   async (c) => {
     const formData = await c.req.formData();
-    const address = sanitizeInput((formData.get('address') as string) || '');
+    const rawAddress = typeof formData.get('address') === 'string' ? formData.get('address') as string : '';
+    const recipient = normalizeTrxRecipient(rawAddress);
+    // Email-only is the current claim policy. TRON remains accepted solely by
+    // the legacy referral resolver, not as a new payout destination.
+    if (!recipient || recipient.kind !== 'email') {
+      return flashBack(c, 'Enter the email registered with your FaucetPay account. Legacy TRON referral links are still supported.');
+    }
+    const address = recipient.value;
+    const logRecipient = maskTrxRecipient(address);
     const turnstileToken = (formData.get('cf-turnstile-response') as string) || '';
     const sessionToken = (formData.get('session') as string) || '';
     const csrf = (formData.get('csrf') as string) || '';
-    const ref = sanitizeInput((formData.get('ref') as string) || '');
+    const refInput = typeof formData.get('ref') === 'string' ? (formData.get('ref') as string).trim() : '';
 
     const settings = await trx.settings.getAll(c.env.DB);
     const settingsMap = toSettingsMap(settings.results ?? []);
@@ -197,14 +260,17 @@ claimRoutes.post(
     const rewardsStr = settingsMap.get('rewards') || '';
     const referralPct = parseInt(settingsMap.get('referral') || '50', 10);
     const limit24h = parseInt(settingsMap.get('limit_number_of_claims_per_24h') || '3', 10);
-    const disallowEmail = settingsMap.get('disallow_email_claiming') === 'on';
+    // The old disallow_email_claiming flag is deliberately retired; it must
+    // not disable the email destination flow.
 
     const ip = getClientIP(c.req.raw);
+    const hpCookie = c.req.header('Cookie') ?? null;
 
     const session = await readClaimSession(c.env, sessionToken);
+    const sessionRecipient = session?.address ? normalizeTrxRecipient(session.address) : null;
     // A plain GET mints an unbound session before the user pastes an address;
-    // only reject sessions bound to a *different* non-empty address.
-    if (!session || (session.address && session.address !== address)) {
+    // only reject sessions bound to a *different* non-empty normalized recipient.
+    if (!session || (session.address && (!sessionRecipient || sessionRecipient.value !== address))) {
       return flashBack(c, 'Your session expired — reload the page and try again.');
     }
 
@@ -212,13 +278,18 @@ claimRoutes.post(
       return flashBack(c, 'Your form expired — reload the page and try again.');
     }
 
-    if (!isValidTRXAddress(address)) {
-      return flashBack(c, 'That is not a valid TRON (TRX) address.');
+    let referral: ResolvedTrxReferral | null = null;
+    if (refInput) {
+      try {
+        referral = await resolveTrxReferral(c.env.DB, refInput);
+      } catch (error) {
+        // Referral attribution is optional and must not undo a valid claim.
+        console.error('trx referral resolution failed on POST', error);
+      }
     }
 
-    if (disallowEmail && address.includes('@')) {
-      return flashBack(c, 'Email addresses are not allowed. Use a TRON wallet address.');
-    }
+    const isSelfReferral = referral?.recipient.value === address;
+    const attributionRefId = referral && !isSelfReferral ? referral.refId ?? undefined : undefined;
 
     const timeLeftIp = await checkTimeLeft(c.env.DB, 'ip', ip, timer);
     const timeLeftAddr = await checkTimeLeft(c.env.DB, 'address', address, timer);
@@ -298,32 +369,48 @@ claimRoutes.post(
       try {
         await trx.claimlog.insert(c.env.DB, { address, ip, reward });
         await trx.ips.setLastUsed(c.env.DB, ip);
-        await trx.addresses.setLastUsed(c.env.DB, address);
+        await trx.addresses.setLastUsed(c.env.DB, address, attributionRefId);
         await trx.streaks.upsert(c.env.DB, address, streak.streak, streak.day);
 
         if (result.balance?.balance) {
           await trx.claimlog.setBalance(c.env.DB, result.balance.balance);
         }
       } catch (error) {
-        console.error('trx claim bookkeeping failed after payout', { address, ip, reward, error });
+        console.error('trx claim bookkeeping failed after payout', { recipient: logRecipient, ip, reward, error });
       }
 
-      if (ref && ref !== address && isValidTRXAddress(ref)) {
+      if (referral && !isSelfReferral) {
         try {
-          const refRecord = await trx.refs.getByAddress(c.env.DB, ref);
-          if (refRecord) {
-            const refAmount = Math.floor((reward * referralPct) / 100);
-            if (refAmount > 0) {
-              await faucetpay.sendReferralEarnings(c.env, ref, refAmount, ip);
-            }
+          // Legacy TRON links may not have a referral row yet. Create that
+          // private row once, then preserve the old 50% commission behavior.
+          const refId = referral.refId ?? (await ensureTrxReferral(c.env.DB, referral.recipient.value)).id;
+          await trx.addresses.setLastUsed(c.env.DB, address, refId);
+          const refAmount = Math.floor((reward * referralPct) / 100);
+          if (refAmount > 0) {
+            await faucetpay.sendReferralEarnings(c.env, referral.recipient.value, refAmount, ip);
           }
         } catch (error) {
-          console.error('trx referral payout failed', { ref, reward, error });
+          // Never put a resolved email in logs; the ref ID is sufficient for
+          // support and keeps payout diagnostics privacy-conscious.
+          console.error('trx referral payout failed', { refId: referral.refId, reward, error });
         }
+      }
+
+      // HP is a separate points reward. Run it only after the established
+      // claim and referral payout paths, and never let its storage affect them.
+      let hpClaim: Awaited<ReturnType<typeof recordTrxHpClaim>> | null = null;
+      try {
+        hpClaim = await recordTrxHpClaim(c.env.DB, hpCookie, reward, session.csrf, c.env, { id: result.payout_id });
+      } catch (error) {
+        console.error('trx HP claim bookkeeping failed after payout', { recipient: logRecipient, ip, reward, error });
       }
 
       const headers = new Headers({ Location: '/' });
       headers.append('Set-Cookie', clearClaimSession(c.env));
+      if (hpClaim) headers.append('Set-Cookie', setHpWalletCookie(hpClaim.wallet.token, c.env));
+      const hpNote = hpClaim?.applied
+        ? ` +${hpClaim.hpEarned.toLocaleString('en-US')} HP`
+        : '';
       let resultToken: string | undefined;
       try {
         resultToken = await createClaimResultToken(c.env, {
@@ -337,10 +424,10 @@ claimRoutes.post(
       } catch (error) {
         // Payout is already complete. A receipt-signing issue must not turn a
         // successful payout into an apparent failed claim or a 500 response.
-        console.error('trx claim reveal token could not be signed', { address, reward, error });
+        console.error('trx claim reveal token could not be signed', { recipient: logRecipient, reward, error });
       }
       headers.append('Set-Cookie', createFlashCookie({
-        message: `Successfully claimed ${formatTRX(reward)}!` +
+        message: `Successfully claimed ${formatTRX(reward)}!${hpNote}` +
           (streak.streak > 1 ? ` (${streak.streak}-day streak, +${Math.round((streak.multiplier - 1) * 100)}%)` : ''),
         type: 'success',
         ...(resultToken ? { claimResultToken: resultToken } : {}),
