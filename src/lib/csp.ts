@@ -136,11 +136,41 @@ export const CSP_DIRECTIVES: ReadonlyArray<readonly [string, readonly string[]]>
   ['upgrade-insecure-requests', []],
 ];
 
-/** The header value both layers must send. */
-export function buildCsp(): string {
-  return CSP_DIRECTIVES.map(([name, values]) =>
-    values.length ? `${name} ${values.join(' ')}` : name,
-  ).join('; ');
+/**
+ * Sources the AI app never loads. The Worker narrows its policy by dropping
+ * these, so an injected script on ai.hasit.in cannot reach the CoinMarketCap
+ * or CDN hosts that only the faucet and portfolio use. The shared default
+ * (used by `public/_headers`) is unchanged, so tests/csp-parity still holds.
+ * Verified against apps/ai/src, apps/ai/index.html and apps/ai/functions:
+ * only fonts.googleapis.com and fonts.gstatic.com are third-party styles.
+ */
+const APP_UNUSED_SOURCES: Partial<Record<string, readonly string[]>> = {
+  ai: [
+    // The production bundle contains no eval() or new Function(). Scanned
+    // in public/_spa/ai/assets/*.js; re-run the scan after adding a dependency.
+    "'unsafe-eval'",
+    'https://cdn.tailwindcss.com',
+    'https://cdnjs.cloudflare.com',
+    'https://cdn.jsdelivr.net',
+    'https://ajax.googleapis.com',
+    'https://files.coinmarketcap.com',
+    'https://s2.coinmarketcap.com',
+    'https://3rdparty-apis.coinmarketcap.com',
+    'https://widgets.coinmarketcap.com',
+    'https://raw.githubusercontent.com',
+  ],
+};
+
+/**
+ * The header value both layers must send. Pass the app key to get that app's
+ * narrowed policy; omit it for the shared default.
+ */
+export function buildCsp(appKey?: string): string {
+  const unused = new Set(appKey ? APP_UNUSED_SOURCES[appKey] ?? [] : []);
+  return CSP_DIRECTIVES.map(([name, values]) => {
+    const kept = values.filter((source) => !unused.has(source));
+    return kept.length ? `${name} ${kept.join(' ')}` : name;
+  }).join('; ');
 }
 
 /** Directives as a name -> sorted source list map, for structural comparison. */

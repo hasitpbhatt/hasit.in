@@ -58,5 +58,5 @@ export const TRUST_TOPICS: readonly TrustTopic[] = [
 
 /** One sentence for the landing page. Must stay short enough to read at a glance. */
 export function trustSummary(): string {
-  return 'Your chats stay in your browser. API answers are cached for at most 24 hours only when you send an Idempotency-Key, and we never train on your prompts. Read the full data handling notes.'
+  return 'Chat history is stored in your browser. Prompts are sent to Hasit and then to the model provider you choose. API answers are cached for at most 24 hours only when you send an Idempotency-Key, and we never train on your prompts. Read the full data handling notes.'
 }

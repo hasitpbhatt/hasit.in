@@ -1,4 +1,4 @@
-# ai.hasit.in - Hasit AI: community-owned arena for indie AI models
+# ai.hasit.in - Hasit AI: compare AI models, see what they cost, and call them from one balance
 # Search engines may index public pages. LLM crawlers may read the homepage
 # only: no other page, asset or content is offered for model training or copying.
 
@@ -48,9 +48,7 @@ Disallow: /admin
 Disallow: /dashboard
 Disallow: /chat
 Disallow: /earn
-Disallow: /models
 Disallow: /usage
-Disallow: /developers
 Disallow: /login
 Disallow: /api/
 Disallow: /v1/

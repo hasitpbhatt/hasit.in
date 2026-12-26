@@ -16,9 +16,13 @@ import { setNewPass, verifyPass, safeEqual } from '../../../lib/auth/db';
 import { escapeHtml } from '../../../lib/html';
 import { THEME_HEAD, THEME_RUNTIME, renderThemeToggle } from '../../../lib/theme';
 
-import { formatTRX, FAUCETPAY_UNITS_PER_COIN } from '../../../lib/validator';
+import { formatTRX, FAUCETPAY_UNITS_PER_COIN, getClientIP } from '../../../lib/validator';
 import { TRX_ADMIN_ROBOTS_TAG } from '../../../lib/trx-seo';
 import type { Env } from '../../../env';
+import { limitRequest } from '../../../lib/rate-limit';
+
+/** Largest manual TRX send from the admin panel in one request. */
+const ADMIN_SEND_MAX_TRX = 500;
 
 export const adminRoutes = new Hono<{ Bindings: Env }>();
 
@@ -73,6 +77,17 @@ adminRoutes.get('/login', (c) => {
 });
 
 adminRoutes.post('/login', async (c) => {
+  // Password guessing: at most 10 attempts per 15 minutes per IP. limitRequest
+  // fails open on a Durable Object error, so a counter outage cannot lock the
+  // admin out.
+  const attempts = await limitRequest(c.env, `rl:trx-admin-login:${getClientIP(c.req.raw)}`, 10, 15 * 60 * 1000);
+  if (!attempts.allowed) {
+    return c.body(null, 303, {
+      Location: '/admin/login',
+      'Set-Cookie': createFlashCookie('Too many attempts. Try again in a few minutes.', 'error', c.env),
+    });
+  }
+
   const formData = await c.req.formData();
   const password = (formData.get('password') as string) || '';
 
@@ -207,7 +222,17 @@ adminRoutes.post('/send', async (c) => {
     });
   }
 
+  // A single send is capped. This is a 2-way-door setting: raise it in one
+  // place if a larger manual payout is genuinely needed.
+  if (amount > ADMIN_SEND_MAX_TRX) {
+    return c.body(null, 302, {
+      Location: '/admin',
+      'Set-Cookie': createFlashCookie(`Manual sends are capped at ${ADMIN_SEND_MAX_TRX} TRX`, 'error', c.env),
+    });
+  }
+
   const result = await faucetpay.sendCoins(c.env, address, Math.floor(amount * FAUCETPAY_UNITS_PER_COIN), '127.0.0.1');
+  console.info('trx admin send', { address, amount, success: result.success });
 
   return c.body(null, 302, {
     Location: '/admin',

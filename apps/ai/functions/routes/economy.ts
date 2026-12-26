@@ -13,6 +13,7 @@
 import { Hono } from 'hono'
 import { centralAuthMiddleware, getCentralUser } from '../lib/middleware'
 import { newId } from '../lib/crypto'
+import { bonusBucketForCheckinStatement } from '../lib/bonus-buckets'
 import { appPath } from '../lib/app-path'
 import { parseUsageSurface } from '../lib/usage-attribution'
 import { ensureLeaderboardFresh, refreshLeaderboards, weekBounds } from '../lib/leaderboards'
@@ -26,6 +27,22 @@ const now = () => Date.now()
 
 // Economy constants — the single source of truth, mirrored in the UI.
 export const CHECKIN_BASE_REWARD = 50_000
+/**
+ * Global ceiling on base check-in credits per UTC day, summed over ALL users.
+ * It is not a per-person limit: each person's base check-in is still
+ * CHECKIN_BASE_REWARD (50,000). Once the pot is spent, everyone who checks in
+ * that day gets 0 base credits but keeps their streak. Milestone bonuses are
+ * not capped. PLACEHOLDER: a 2-way-door setting; tune it to the daily upstream
+ * spend you can afford.
+ */
+export const CHECKIN_GLOBAL_DAILY_BUDGET = 5_000_000
+
+/** Base check-in reward after the global daily budget is applied. */
+export function capCheckinBase(base: number, spentToday: number, budget: number): number {
+  const remaining = Math.max(0, budget - Math.max(0, spentToday))
+  return Math.min(Math.max(0, base), remaining)
+}
+
 export const CHECKIN_MILESTONES = [
   { day: 7, bonus: 500_000 },
   { day: 30, bonus: 2_000_000 },
@@ -381,28 +398,76 @@ app.post('/api/checkin', centralAuthMiddleware, async (c) => {
   }
 
   const milestone = CHECKIN_MILESTONES.find((m) => m.day === streak)
-  const reward = CHECKIN_BASE_REWARD + (milestone?.bonus ?? 0)
+  const milestoneBonus = milestone?.bonus ?? 0
 
   const timestamp = now()
   try {
     const batch = [
       c.env.DB.prepare(
-        'INSERT INTO freellm_checkins (user_id, checkin_date, streak, reward, created_at) VALUES (?, ?, ?, ?, ?)',
-        ).bind(user.id, today, streak, reward, timestamp),
+        `INSERT INTO freellm_checkins (user_id, checkin_date, streak, reward, created_at)
+         VALUES (
+           ?, ?, ?,
+           MIN(?, MAX(0, ? - COALESCE((
+             SELECT SUM(CAST(json_extract(meta, '$.day_reward') AS INTEGER))
+               FROM freellm_credit_ledger
+              WHERE reason = 'daily_checkin' AND created_at >= ?
+           ), 0))) + ?,
+           ?
+         )`,
+      ).bind(
+        user.id,
+        today,
+        streak,
+        CHECKIN_BASE_REWARD,
+        CHECKIN_GLOBAL_DAILY_BUDGET,
+        Date.parse(`${today}T00:00:00Z`),
+        milestoneBonus,
+        timestamp,
+      ),
       c.env.DB.prepare(
-        "INSERT INTO freellm_credit_ledger (id, user_id, delta, reason, meta, created_at) VALUES (?, ?, ?, 'daily_checkin', ?, ?)",
+        `INSERT INTO freellm_credit_ledger (id, user_id, delta, reason, meta, created_at)
+         SELECT ?, ?, reward, 'daily_checkin',
+                json_object(
+                  'streak', ?,
+                  'day_reward', reward - ?,
+                  'budget_capped', (reward - ?) < ?,
+                  'milestone_bonus', ?,
+                  'freeze_used', ?
+                ), ?
+           FROM freellm_checkins
+          WHERE user_id = ? AND checkin_date = ? AND created_at = ?`,
       ).bind(
         newId(),
-          user.id,
-        reward,
-        JSON.stringify({ streak, day_reward: CHECKIN_BASE_REWARD, milestone_bonus: milestone?.bonus ?? 0, freeze_used: usedFreeze }),
+        user.id,
+        streak,
+        milestoneBonus,
+        milestoneBonus,
+        CHECKIN_BASE_REWARD,
+        milestoneBonus,
+        usedFreeze ? 1 : 0,
+        timestamp,
+        user.id,
+        today,
         timestamp,
       ),
-      c.env.DB.prepare('UPDATE freellm_users SET balance_credits = balance_credits + ?, updated_at = ? WHERE id = ?').bind(
-        reward,
+      c.env.DB.prepare(
+        `UPDATE freellm_users
+            SET balance_credits = balance_credits + (
+                  SELECT reward FROM freellm_checkins WHERE user_id = ? AND checkin_date = ? AND created_at = ?
+                ),
+                updated_at = ?
+          WHERE id = ? AND EXISTS (
+                  SELECT 1 FROM freellm_checkins WHERE user_id = ? AND checkin_date = ? AND created_at = ?
+                )`,
+      ).bind(user.id, today, timestamp, timestamp, user.id, user.id, today, timestamp),
+      // Daily bonus: the settled check-in reward goes into a 7-day expiring bucket
+      // in the same transaction, so a failed/duplicate check-in rolls it back too.
+      bonusBucketForCheckinStatement(c.env.DB, {
+        userId: user.id,
+        checkinDate: today,
+        source: 'daily_checkin',
         timestamp,
-              user.id,
-      ),
+      }),
     ]
 
     // Grant streak freeze at day 30 milestone
@@ -424,11 +489,23 @@ app.post('/api/checkin', centralAuthMiddleware, async (c) => {
               .bind(user.id, today)
         .first<{ streak: number; reward: number }>()
       if (winner) {
-        return c.json({ already_checked_in: true, streak: winner.streak, reward: winner.reward, balance: user.balance_credits })
+        const fresh = await c.env.DB.prepare('SELECT balance_credits FROM freellm_users WHERE id = ?')
+          .bind(user.id)
+          .first<{ balance_credits: number }>()
+        return c.json({ already_checked_in: true, streak: winner.streak, reward: winner.reward, balance: fresh?.balance_credits ?? user.balance_credits })
       }
     }
     throw err
   }
+
+  const settled = await c.env.DB.prepare(
+    'SELECT reward FROM freellm_checkins WHERE user_id = ? AND checkin_date = ?',
+  ).bind(user.id, today).first<{ reward: number }>()
+  if (!settled) throw new Error('check-in row missing after atomic payout')
+  const dayReward = settled.reward - milestoneBonus
+  const freshUser = await c.env.DB.prepare('SELECT balance_credits FROM freellm_users WHERE id = ?')
+    .bind(user.id)
+    .first<{ balance_credits: number }>()
 
   // Update weekly quest progress for check-in streak
         await updateWeeklyQuestProgress(c.env.DB, user.id, 'checkin_streak', streak)
@@ -439,10 +516,12 @@ app.post('/api/checkin', centralAuthMiddleware, async (c) => {
   return c.json({
     already_checked_in: false,
     streak,
-    reward,
+    reward: settled.reward,
+    day_reward: dayReward,
+    budget_capped: dayReward < CHECKIN_BASE_REWARD,
     milestone: milestone ?? null,
     freeze_used: usedFreeze,
-    balance: user.balance_credits + reward,
+    balance: freshUser?.balance_credits ?? user.balance_credits + settled.reward,
   })
 })
 
@@ -454,7 +533,11 @@ async function checkedInOn(db: D1Database, userId: string, date: string): Promis
 export type CheckinPreviewRow = { checkin_date: string; streak: number; reward: number }
 
 /** Computes the current streak and today's projected reward without discarding yesterday's streak. */
-export function computeCheckinPreview(rows: CheckinPreviewRow[], timestamp: number = now()) {
+export function computeCheckinPreview(
+  rows: CheckinPreviewRow[],
+  timestamp: number = now(),
+  availableBaseReward = CHECKIN_BASE_REWARD,
+) {
   const today = utcDate(timestamp)
   const yesterday = utcDate(timestamp - 86_400_000)
   const last = rows[0]
@@ -471,7 +554,9 @@ export function computeCheckinPreview(rows: CheckinPreviewRow[], timestamp: numb
     checked_in_today: checkedInToday,
     streak,
     streak_if_checked_in: streakIfCheckedIn,
-    today_reward: CHECKIN_BASE_REWARD + bonusIfCheckedIn,
+    today_reward: Math.max(0, availableBaseReward) + bonusIfCheckedIn,
+    base_reward: Math.max(0, availableBaseReward),
+    budget_capped: availableBaseReward < CHECKIN_BASE_REWARD,
     calendar: rows.map((r) => r.checkin_date),
     milestones: CHECKIN_MILESTONES,
     next_milestone: nextMilestone ? { ...nextMilestone, days_away: nextMilestone.day - streak } : null,
@@ -479,14 +564,30 @@ export function computeCheckinPreview(rows: CheckinPreviewRow[], timestamp: numb
 }
 
 async function checkinState(db: D1Database, userId: string) {
-  const rows = await db
-    .prepare(
-      "SELECT checkin_date, streak, reward FROM freellm_checkins WHERE user_id = ? AND checkin_date >= date('now', '-6 days') ORDER BY checkin_date DESC",
-    )
-    .bind(userId)
-    .all<CheckinPreviewRow>()
+  const timestamp = now()
+  const today = utcDate(timestamp)
+  const [rows, spent] = await Promise.all([
+    db
+      .prepare(
+        "SELECT checkin_date, streak, reward FROM freellm_checkins WHERE user_id = ? AND checkin_date >= date('now', '-6 days') ORDER BY checkin_date DESC",
+      )
+      .bind(userId)
+      .all<CheckinPreviewRow>(),
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(CAST(json_extract(meta, '$.day_reward') AS INTEGER)), 0) AS total
+           FROM freellm_credit_ledger
+          WHERE reason = 'daily_checkin' AND created_at >= ?`,
+      )
+      .bind(Date.parse(`${today}T00:00:00Z`))
+      .first<{ total: number }>(),
+  ])
 
-  return computeCheckinPreview(rows.results, now())
+  return computeCheckinPreview(
+    rows.results,
+    timestamp,
+    capCheckinBase(CHECKIN_BASE_REWARD, Number(spent?.total ?? 0), CHECKIN_GLOBAL_DAILY_BUDGET),
+  )
 }
 
 // =====================================================================

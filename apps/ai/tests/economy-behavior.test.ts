@@ -48,3 +48,13 @@ test('memory move quests are lower-is-better while normal quests accumulate upwa
   assert.deepEqual(mergeQuestProgress('typing_wpm', 60, 85, 80), { current: 85, completed: true })
   assert.deepEqual(mergeQuestProgress('typing_wpm', 90, 50, 80), { current: 90, completed: true })
 })
+
+test('check-in base reward is capped by the remaining global daily budget', async () => {
+  const { capCheckinBase, CHECKIN_BASE_REWARD, CHECKIN_GLOBAL_DAILY_BUDGET } = await import('../functions/routes/economy.ts');
+  assert.equal(CHECKIN_GLOBAL_DAILY_BUDGET, 5_000_000);
+  assert.equal(capCheckinBase(CHECKIN_BASE_REWARD, 0, 5_000_000), 50_000);
+  assert.equal(capCheckinBase(CHECKIN_BASE_REWARD, 4_980_000, 5_000_000), 20_000);
+  assert.equal(capCheckinBase(CHECKIN_BASE_REWARD, 5_000_000, 5_000_000), 0);
+  assert.equal(capCheckinBase(CHECKIN_BASE_REWARD, 9_000_000, 5_000_000), 0);
+  assert.equal(capCheckinBase(CHECKIN_BASE_REWARD, -10, 5_000_000), 50_000);
+});

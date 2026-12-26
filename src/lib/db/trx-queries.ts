@@ -8,6 +8,13 @@ export function toSettingsMap(rows: Record<string, unknown>[]): Map<string, stri
 }
 
 // TRX Faucet queries (existing tables with trx_ prefix)
+/**
+ * 'ip' and 'address' are short claim locks. 'session' records that a claim
+ * session has been spent: it is acquired and never released, so it blocks
+ * reuse for the session's whole lifetime (the claim JWT lasts 30 minutes).
+ */
+export type TrxLockKind = 'ip' | 'address' | 'session';
+
 export const trx = {
   settings: {
     get: (db: D1Database, name: string) =>
@@ -110,14 +117,24 @@ export const trx = {
   },
 
   locks: {
-    acquire: (db: D1Database, kind: 'ip' | 'address', key: string, ttlMinutes = 5) =>
-      db.prepare(`
+    /**
+     * Take the lock only if no unexpired lock exists. One statement, so the
+     * check and the insert cannot interleave with another request. Resolves
+     * true when this caller now holds the lock.
+     */
+    acquire: async (db: D1Database, kind: TrxLockKind, key: string, ttlMinutes = 5): Promise<boolean> => {
+      const result = await db.prepare(`
         INSERT OR REPLACE INTO trx_locks (kind, key, expires_at)
-        VALUES (?, ?, unixepoch() + ? * 60)
-      `).bind(kind, key, ttlMinutes).run(),
-    release: (db: D1Database, kind: 'ip' | 'address', key: string) =>
+        SELECT ?, ?, unixepoch() + ? * 60
+        WHERE NOT EXISTS (
+          SELECT 1 FROM trx_locks WHERE kind = ? AND key = ? AND expires_at > unixepoch()
+        )
+      `).bind(kind, key, ttlMinutes, kind, key).run()
+      return (result.meta?.changes ?? 0) > 0
+    },
+    release: (db: D1Database, kind: TrxLockKind, key: string) =>
       db.prepare('DELETE FROM trx_locks WHERE kind = ? AND key = ?').bind(kind, key).run(),
-    isLocked: (db: D1Database, kind: 'ip' | 'address', key: string) =>
+    isLocked: (db: D1Database, kind: TrxLockKind, key: string) =>
       db.prepare('SELECT 1 FROM trx_locks WHERE kind = ? AND key = ? AND expires_at > unixepoch()')
         .bind(kind, key).first(),
   },

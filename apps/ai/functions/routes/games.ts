@@ -20,6 +20,7 @@
 import { Hono } from 'hono'
 import { centralAuthMiddleware, getCentralUser } from '../lib/middleware'
 import { newId } from '../lib/crypto'
+import { BONUS_TTL_MS, bonusCreditStatements } from '../lib/bonus-buckets'
 import type { Bindings, Variables } from '../lib/types'
 import { updateWeeklyQuestProgress } from './economy'
 
@@ -50,6 +51,7 @@ export const TYPING_MAX_SECONDS = 120
 // and stale boards (>10min).
 export const MEMORY_PAIRS = 6
 export const MEMORY_CARDS = MEMORY_PAIRS * 2
+export const MEMORY_COMPLETE_MASK = (1 << MEMORY_CARDS) - 1
 export const MEMORY_ROUND_TTL_MS = 600_000
 export const MEMORY_MIN_SECONDS = 15
 export const MEMORY_MAX_SECONDS = 600
@@ -269,6 +271,15 @@ export function gameGrantStatements(
                        WHERE id = ? AND claimed_at = ? AND reward = ?)`,
       )
       .bind(ledgerId, userId, reward, JSON.stringify({ game, round_id: roundId, detail }), timestamp, roundId, timestamp, reward),
+    // Expiring bucket for the same reward; guarded by the same round claim.
+    db
+      .prepare(
+        `INSERT INTO freellm_bonus_buckets (id, user_id, source, remaining, expires_at, created_at)
+         SELECT ?, ?, 'game_reward', ?, ?, ?
+         WHERE ? > 0 AND EXISTS (SELECT 1 FROM freellm_game_rounds
+                                 WHERE id = ? AND claimed_at = ? AND reward = ?)`,
+      )
+      .bind(newId(), userId, reward, timestamp + BONUS_TTL_MS, timestamp, reward, roundId, timestamp, reward),
     db
       .prepare(
         `UPDATE freellm_users SET balance_credits = balance_credits + ?, updated_at = ?
@@ -294,10 +305,11 @@ export function gameClaimStatements(
   return [
     db
       .prepare(
-        `UPDATE freellm_game_rounds SET claimed_at = ?, reward = ?
+      `UPDATE freellm_game_rounds SET claimed_at = ?, reward = ?
          WHERE id = ? AND claimed_at IS NULL
+           AND (? != 'memory' OR (memory_matched_mask = ? AND memory_first_index IS NULL))
            AND (SELECT COUNT(*) FROM freellm_game_rounds
-                 WHERE user_id = ? AND game = ? AND claimed_at IS NOT NULL AND claimed_at >= ?) < ?
+                  WHERE user_id = ? AND game = ? AND claimed_at IS NOT NULL AND claimed_at >= ?) < ?
            AND (SELECT COALESCE(SUM(delta), 0) FROM freellm_credit_ledger
                  WHERE reason = 'game_reward' AND created_at >= ?) <= ?`,
       )
@@ -305,6 +317,8 @@ export function gameClaimStatements(
         timestamp,
         reward,
         roundId,
+        game,
+        MEMORY_COMPLETE_MASK,
         userId,
         game,
         dayStartMs(),
@@ -482,9 +496,22 @@ app.post('/api/games/memory/flip', centralAuthMiddleware, async (c) => {
   if (!roundId) return c.json({ error: 'invalid_input', message: 'round_id is required.' }, 400)
 
   const timestamp = now()
-  const round = await c.env.DB.prepare('SELECT user_id, game, detail, created_at FROM freellm_game_rounds WHERE id = ?')
+  const round = await c.env.DB.prepare(
+    `SELECT user_id, game, detail, created_at, flips, attempts,
+            memory_first_index, memory_matched_mask
+       FROM freellm_game_rounds WHERE id = ?`,
+  )
     .bind(roundId)
-    .first<{ user_id: string; game: string; detail: string | null; created_at: number }>()
+    .first<{
+      user_id: string
+      game: string
+      detail: string | null
+      created_at: number
+      flips: number
+      attempts: number
+      memory_first_index: number | null
+      memory_matched_mask: number
+    }>()
   if (!round || round.user_id !== user.id || round.game !== 'memory') {
     return c.json({ error: 'not_found', message: 'Round not found.' }, 404)
   }
@@ -503,14 +530,64 @@ app.post('/api/games/memory/flip', centralAuthMiddleware, async (c) => {
     return c.json({ error: 'invalid_round', message: 'Round is corrupt — start a fresh one.' }, 500)
   }
 
-  // Reveal only the requested card; the rest of the board stays server-side.
-  // Each flip advances the server's authoritative flip counter, so the claim
-  // derives the score from flips/2 — the client's own count is ignored and
-  // cannot understate the pair-attempts.
-  await c.env.DB.prepare('UPDATE freellm_game_rounds SET flips = flips + 1 WHERE id = ?')
-    .bind(roundId)
+  const mask = round.memory_matched_mask ?? 0
+  const bit = 1 << index
+  if ((mask & bit) !== 0) {
+    return c.json({ error: 'already_matched', message: 'That card is already matched.' }, 409)
+  }
+
+  // The board and match state are server-owned. A first reveal stores one
+  // pending card; a second, distinct reveal records exactly one pair attempt
+  // and marks both cards only when their glyphs match. CAS predicates prevent
+  // two concurrent reveal requests from sharing or advancing the same turn.
+  const firstIndex = round.memory_first_index
+  if (firstIndex === null || firstIndex === undefined) {
+    const opened = await c.env.DB.prepare(
+      `UPDATE freellm_game_rounds
+          SET flips = flips + 1, memory_first_index = ?
+        WHERE id = ? AND user_id = ? AND claimed_at IS NULL
+          AND memory_first_index IS NULL
+          AND (memory_matched_mask & ?) = 0`,
+    )
+      .bind(index, roundId, user.id, bit)
+      .run()
+    if ((opened?.meta?.changes ?? 0) !== 1) {
+      return c.json({ error: 'round_state_changed', message: 'That board changed. Try the card again.' }, 409)
+    }
+    return c.json({ ok: true, index, glyph: board[index], matched: false, attempts: round.attempts })
+  }
+
+  if (firstIndex === index) {
+    return c.json({ error: 'same_card', message: 'Choose a different card for the pair.' }, 422)
+  }
+  if (!Number.isInteger(firstIndex) || firstIndex < 0 || firstIndex >= MEMORY_CARDS) {
+    return c.json({ error: 'invalid_round', message: 'Round state is corrupt — start a fresh one.' }, 500)
+  }
+
+  const matched = board[firstIndex] === board[index]
+  const nextMask = matched ? mask | (1 << firstIndex) | bit : mask
+  const paired = await c.env.DB.prepare(
+    `UPDATE freellm_game_rounds
+        SET flips = flips + 1,
+            attempts = attempts + 1,
+            memory_first_index = NULL,
+            memory_matched_mask = ?
+      WHERE id = ? AND user_id = ? AND claimed_at IS NULL
+        AND memory_first_index = ? AND memory_matched_mask = ? AND flips = ? AND attempts = ?`,
+  )
+    .bind(nextMask, roundId, user.id, firstIndex, mask, round.flips, round.attempts)
     .run()
-  return c.json({ ok: true, index, glyph: board[index] })
+  if ((paired?.meta?.changes ?? 0) !== 1) {
+    return c.json({ error: 'round_state_changed', message: 'That board changed. Try the card again.' }, 409)
+  }
+  return c.json({
+    ok: true,
+    index,
+    glyph: board[index],
+    matched,
+    attempts: round.attempts + 1,
+    complete: nextMask === MEMORY_COMPLETE_MASK,
+  })
 })
 
 // ------------------------------------------------------------------- claim
@@ -528,19 +605,31 @@ app.post('/api/games/:game/claim', centralAuthMiddleware, async (c) => {
   if (!roundId) return c.json({ error: 'invalid_input', message: 'round_id is required.' }, 400)
 
   const timestamp = now()
-  const round = await c.env.DB.prepare('SELECT user_id, game, detail, created_at, flips, attempts FROM freellm_game_rounds WHERE id = ?')
+  const round = await c.env.DB.prepare(
+    `SELECT user_id, game, detail, created_at, flips, attempts,
+            memory_first_index, memory_matched_mask
+       FROM freellm_game_rounds WHERE id = ?`,
+  )
     .bind(roundId)
-    .first<{ user_id: string; game: string; detail: string | null; created_at: number; flips: number; attempts: number }>()
+    .first<{
+      user_id: string
+      game: string
+      detail: string | null
+      created_at: number
+      flips: number
+      attempts: number
+      memory_first_index: number | null
+      memory_matched_mask: number
+    }>()
   if (!round || round.user_id !== user.id || round.game !== game) {
     return c.json({ error: 'not_found', message: 'Round not found.' }, 404)
   }
   const ageMs = timestamp - round.created_at
   const seconds = ageMs / 1000
 
-  // Per-game server-side scoring. Every score input is either compared to
-  // a server-held value (typing) or read from a counter the server
-  // maintains (memory flips) — the client's own counts are ignored, so the
-  // tier cannot be understated.
+  // Per-game server-side scoring. Every score input is either compared to a
+  // server-held value (typing) or read from server-maintained match state
+  // (memory) — the client's own counts and completion claims are ignored.
   let reward: number | null = null
   let detail = ''
   if (game === 'typing') {
@@ -554,20 +643,26 @@ app.post('/api/games/:game/claim', centralAuthMiddleware, async (c) => {
       return c.json({ error: 'invalid_time', message: 'Too fast to be typing or too slow to count — no pay, try again.' }, 422)
     }
   } else {
-    // Memory: pair-attempts come from the server's flip counter — the
-    // client's own count is ignored entirely.
-    const moves = memoryMovesFromFlips(round.flips ?? 0)
+    // Memory: a score is payable only after this server-owned round has
+    // matched all six pairs. The browser's board state is presentation only.
+    const moves = round.attempts
+    if (round.memory_first_index !== null || round.memory_matched_mask !== MEMORY_COMPLETE_MASK) {
+      return c.json({ error: 'not_cleared', message: 'Match all six pairs before claiming a reward.' }, 409)
+    }
     if (seconds < MEMORY_MIN_SECONDS) {
       return c.json({ error: 'invalid_time', message: 'That board was solved too fast to be human — no pay, try again.' }, 422)
     }
     if (seconds > MEMORY_MAX_SECONDS) {
       return c.json({ error: 'expired', message: 'Round expired — start a fresh one.' }, 410)
     }
-    if (moves === null) {
+    if (!Number.isInteger(moves) || moves < MEMORY_PAIRS || moves > MEMORY_MAX_MOVES) {
       return c.json(
         { error: 'invalid_moves', message: `Move counts must be ${MEMORY_PAIRS}–${MEMORY_MAX_MOVES} — no pay, try again.` },
         422,
       )
+    }
+    if (round.flips !== moves * 2) {
+      return c.json({ error: 'invalid_round', message: 'The round state is inconsistent — start a fresh one.' }, 500)
     }
     reward = rewardForMemory(moves)
     detail = `moves:${moves} flips:${round.flips ?? 0}`
@@ -609,10 +704,7 @@ app.post('/api/games/:game/claim', centralAuthMiddleware, async (c) => {
     const wpm = Math.round(round.detail!.length / 5 / (seconds / 60))
       await updateWeeklyQuestProgress(c.env.DB, user.id, 'typing_wpm', wpm)
   } else if (game === 'memory') {
-    const moves = memoryMovesFromFlips(round.flips ?? 0)
-    if (moves !== null) {
-        await updateWeeklyQuestProgress(c.env.DB, user.id, 'memory_moves', moves)
-    }
+    await updateWeeklyQuestProgress(c.env.DB, user.id, 'memory_moves', round.attempts)
   }
 
   const balance = await c.env.DB.prepare('SELECT balance_credits FROM freellm_users WHERE id = ?')
@@ -688,11 +780,7 @@ app.post('/api/games/level/claim', centralAuthMiddleware, async (c) => {
         `INSERT INTO freellm_credit_ledger (id, user_id, delta, reason, meta, created_at)
          VALUES (?, ?, ?, 'game_reward', ?, ?)`,
       ).bind(newId(), user.id, reward, JSON.stringify({ arcade_level: level }), timestamp),
-      c.env.DB.prepare('UPDATE freellm_users SET balance_credits = balance_credits + ?, updated_at = ? WHERE id = ?').bind(
-        reward,
-        timestamp,
-        user.id,
-      ),
+      ...bonusCreditStatements(c.env.DB, { userId: user.id, credits: reward, source: 'game_reward', timestamp }),
     ])
   } catch (err) {
     if (err instanceof Error && err.message.includes('UNIQUE constraint failed: freellm_arcade_levels')) {

@@ -31,6 +31,7 @@ export type ChatCostEstimate = {
   estimated_credits: number
   sufficient: boolean
   spendable: number
+  max_tokens: number
 }
 
 /**
@@ -54,11 +55,11 @@ export function formatChatCostHint(balance: number, estimate: ChatCostEstimate |
   const affordable = (credits: number) => `≈ ${typicalQuestions(credits).toLocaleString('en-US')} questions left`
   const shown = `${balance.toLocaleString('en-US')} cr · ${affordable(balance)}`
   if (!estimate) return `Balance ${shown}`
-  const thisTurn = `this message ≈ ${estimate.estimated_credits.toLocaleString('en-US')} cr`
+  const reserve = `reserve ≈ ${estimate.estimated_credits.toLocaleString('en-US')} cr · up to ${estimate.max_tokens.toLocaleString('en-US')} output tokens`
   if (!estimate.sufficient) {
-    // The cap is what can actually be spent on this model, so the question
-    // count must come from spendable — not the larger global balance.
-    return `only ${estimate.spendable.toLocaleString('en-US')} cr spendable · ${affordable(estimate.spendable)}`
+    // The reserve—not an expected final charge—must fit before dispatch. Show
+    // both numbers so a user can tell why a prompt is blocked.
+    return `${reserve} · only ${estimate.spendable.toLocaleString('en-US')} cr spendable · ${affordable(estimate.spendable)}`
   }
-  return `${thisTurn} · ${shown}`
+  return `${reserve} · ${shown}`
 }

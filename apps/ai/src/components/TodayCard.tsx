@@ -49,6 +49,7 @@ interface TodayCardProps {
   }
   nextResetMs: number
   checkingIn?: boolean
+  budgetCapped?: boolean
   onCheckIn: () => void
   onOpenArcade: () => void
   streakFreezes: number
@@ -64,6 +65,7 @@ export default function TodayCard({
   progress,
   nextResetMs,
   checkingIn = false,
+  budgetCapped = false,
   onCheckIn,
   onOpenArcade,
   streakFreezes,
@@ -134,7 +136,11 @@ export default function TodayCard({
   let ctaOnClick: () => void
 
   if (!checkedInToday) {
-    ctaLabel = checkingIn ? 'Checking in…' : `Check in +${(todayReward / 1000).toFixed(0)}k`
+    ctaLabel = checkingIn
+      ? 'Checking in…'
+      : todayReward > 0
+        ? `Check in +${(todayReward / 1000).toFixed(0)}k`
+        : 'Check in · streak only'
     ctaDisabled = checkingIn
     ctaOnClick = onCheckIn
   } else if (!progress.clear) {
@@ -258,6 +264,12 @@ export default function TodayCard({
         >
           {ctaLabel}
         </Button>
+
+        {budgetCapped && !checkedInToday && (
+          <p className="text-xs text-muted text-center" role="status">
+            The shared daily base-credit pool is full today. Your check-in still counts toward your streak.
+          </p>
+        )}
 
         {/* Streak at risk banner */}
         {streak > 0 && !checkedInToday && hoursLeft < 6 && (

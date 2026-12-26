@@ -60,7 +60,11 @@ test('a failed claim redirects to the form with a flash instead of returning JSO
 
   // Every rejection goes through the one helper, so they cannot drift apart.
   const gates = claim.match(/return flashBack\(c,/g) ?? [];
-  assert.equal(gates.length, 7, `expected 7 rejected-claim paths, found ${gates.length}`);
+  // 7 original gates, plus 5 added with the claim lock: two lock-acquisition
+  // failures (IP, address), the cooldown and daily-limit re-checks run while
+  // the lock is held, and the spent-session check. Update this count when
+  // adding a rejection path.
+  assert.equal(gates.length, 12, `expected 12 rejected-claim paths, found ${gates.length}`);
 });
 
 test('the rejected-claim helper redirects with a flash cookie', () => {

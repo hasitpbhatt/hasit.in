@@ -95,3 +95,19 @@ test('blog robots generator applies the same LLM homepage-only block', () => {
   assert.match(source, /'Allow: \/\$'/);
   assert.match(source, /'Disallow: \/'/);
 });
+
+test('apps/ai sitemap URLs are crawlable by search engines', () => {
+  const groups = parseRobots(read('apps/ai/public/robots.txt'));
+  const wildcard = groups.find((group) => group.agents.includes('*'));
+  assert.ok(wildcard, 'missing User-agent: * group');
+  const sitemap = read('apps/ai/public/sitemap.xml');
+  const urls = [...sitemap.matchAll(/<loc>https:\/\/ai\.hasit\.in([^<]*)<\/loc>/g)].map((match) => match[1] || '/');
+  assert.ok(urls.includes('/models'));
+  assert.ok(urls.includes('/providers'));
+  for (const url of urls) {
+    const blocked = wildcard.disallow.some((prefix) =>
+      prefix.endsWith('/') ? url.startsWith(prefix) : url === prefix || url.startsWith(`${prefix}/`),
+    );
+    assert.equal(blocked, false, `${url} is in the sitemap but disallowed by robots.txt`);
+  }
+});

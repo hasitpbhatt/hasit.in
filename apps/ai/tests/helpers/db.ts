@@ -43,7 +43,11 @@ export async function createTestDb(): Promise<{ db: D1Database; dispose: () => P
   // legacy directory above is frozen). Apply the AI-owned forward migrations
   // that production runs so app tests exercise the deployed shape.
   const rootMigrationsDir = join(__dirname, '..', '..', '..', '..', '..', '..', '..', 'migrations')
-  for (const name of ['018_ai_usage_attribution.sql']) {
+  for (const name of [
+    '018_ai_usage_attribution.sql',
+    '019_ai_memory_match_state.sql',
+    '019_expiring_bonus_buckets.sql',
+  ]) {
     const sql = readFileSync(join(rootMigrationsDir, name), 'utf8')
     const statements = splitStatements(sql).map((chunk) => db.prepare(chunk))
     if (statements.length > 0) await db.batch(statements)
@@ -115,13 +119,20 @@ export async function seedUser(
 ): Promise<string> {
   const userId = 'user_test'
   const now = Date.now()
-  await db.batch([
+  const cleanup = [
     db.prepare('DELETE FROM freellm_credit_ledger WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM freellm_usage_events WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM freellm_credit_holds WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM freellm_model_credit_grants WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM freellm_users WHERE id = ?').bind(userId),
-  ])
+  ]
+  const hasBonusTable = await db
+    .prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'freellm_bonus_buckets'")
+    .first()
+  if (hasBonusTable) {
+    cleanup.push(db.prepare('DELETE FROM freellm_bonus_buckets WHERE user_id = ?').bind(userId))
+  }
+  await db.batch(cleanup)
   await db
     .prepare(
       `INSERT INTO freellm_users (id, email, username, password_hash, referral_code,

@@ -1242,7 +1242,7 @@ export default function Chat() {
           >
             <span className="min-w-0 flex-1 py-2">
               Low balance: <Credits value={user.balance_credits} /> cr
-              <span className="hidden sm:inline"> — your streak check-in gives +50,000 cr.</span>
+              <span className="hidden sm:inline"> — your streak check-in gives up to +50,000 base cr; a shared daily cap may lower it.</span>
             </span>
             <Link to="/earn" className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center px-1 text-accent hover:underline">
               Earn

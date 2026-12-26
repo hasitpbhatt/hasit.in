@@ -93,7 +93,7 @@ export default function Dashboard() {
   const hasBalance = user.balance_credits > 0
   const checklist = [
     { done: earn?.verified ?? false, label: 'Google-verified email', detail: 'Required to earn', to: '/earn' },
-    { done: hasCheckedIn, label: 'Check in today', detail: '+50,000 cr', to: '/earn#today-section' },
+    { done: hasCheckedIn, label: 'Check in today', detail: 'Up to +50,000 cr', to: '/earn#today-section' },
     { done: hasBalance, label: 'Earn your first credits', detail: 'Check-in, tasks, referrals', to: '/earn#arcade-section' },
     { done: (earn?.referral.qualified ?? 0) > 0, label: 'Invite a friend', detail: 'Up to +500,000 cr across milestones', to: '/earn#referral-section' },
   ]

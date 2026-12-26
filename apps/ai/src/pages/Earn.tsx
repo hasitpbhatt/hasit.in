@@ -31,6 +31,8 @@ type EarnState = {
     streak: number
     streak_if_checked_in: number
     today_reward: number
+    base_reward: number
+    budget_capped: boolean
     calendar: string[]
     milestones: { day: number; bonus: number }[]
     next_milestone: { day: number; bonus: number; days_away: number } | null
@@ -203,9 +205,13 @@ export default function Earn() {
 
   const handleCheckIn = () => {
     const isFirstCheckIn = state && state.checkin.streak === 0
+    const reward = state?.checkin.today_reward ?? 0
+    const rewardCopy = state?.checkin.budget_capped && reward === 0
+      ? 'the shared base pool is full; your streak still counts'
+      : `+${reward.toLocaleString('en-US')} cr${state?.checkin.budget_capped ? ' (base pool capped)' : ''}`
     run('checkin', () => api.post('/checkin'), isFirstCheckIn
-      ? `🔥 Streak started! Day 7 = 500k, Day 30 = 2M — +${state?.checkin.today_reward.toLocaleString('en-US')} cr`
-      : `Checked in — +${state?.checkin.today_reward.toLocaleString('en-US')} cr`)
+      ? `🔥 Streak started! Day 7 = 500k, Day 30 = 2M — ${rewardCopy}`
+      : `Checked in — ${rewardCopy}`)
     pulse('checkin')
   }
 
@@ -488,7 +494,9 @@ export default function Earn() {
           <p className="mt-1 text-sm text-muted">
             Credits spend 1:1 on tokens in The Pool.
           </p>
-          <p className="mt-1 text-xs text-accent">{creditsToMessages(50000)} per daily check-in</p>
+      <p className="mt-1 text-xs text-accent">
+        {creditsToMessages(state?.checkin.today_reward ?? 50_000)} today · base reward may be capped by the shared daily pool
+      </p>
         </div>
 
       {loadError && !state && (
@@ -520,7 +528,7 @@ export default function Earn() {
                 If you just verified your Google account, refresh your status or sign in again.
               </p>
               <ul className="mt-2 space-y-1 text-xs text-muted">
-                <li>✅ Daily check-in: +50,000 cr/day (streak bonuses at day 7/30)</li>
+                <li>✅ Daily check-in: up to +50,000 base cr/day; a shared daily cap may lower it (streak bonuses at day 7/30)</li>
                 <li>✅ Arcade games: up to 61,000 cr/day for skill</li>
                 <li>✅ Referrals: up to +500,000 cr per friend across milestones</li>
                 <li>✅ Tasks: one-time rewards (e.g., GitHub star)</li>
@@ -556,6 +564,7 @@ export default function Earn() {
           progress={progress}
           nextResetMs={nextResetMs}
           checkingIn={busyAction === 'checkin'}
+          budgetCapped={state.checkin.budget_capped}
           onCheckIn={handleCheckIn}
           onOpenArcade={handleOpenArcade}
           streakFreezes={state.streak_freezes ?? 0}
@@ -824,13 +833,14 @@ export default function Earn() {
 
           {/* Rules reference */}
           <div className="text-xs text-muted space-y-2">
-            <p><strong>Check-in:</strong> +50,000 base · day 7 +500,000 · day 30 +2,000,000</p>
+            <p><strong>Check-in:</strong> up to +50,000 base (shared daily cap) · day 7 +500,000 · day 30 +2,000,000</p>
             <p><strong>Arcade:</strong> Typing 3×/day (80/50/0 WPM tiers) · Memory 2×/day (≤8/≤12/any moves)</p>
             <p><strong>Clear bonus:</strong> +7,000 cr for finishing both games · once daily</p>
+            <p><strong>Bonus expiry:</strong> Check-in and arcade credits expire 7 days after you earn them; unspent bonus is removed. Starter, referral, promo and admin credits follow their own terms.</p>
             <p><strong>Referrals:</strong> up to 500,000 cr each across milestones — verified signup +50,000 · first check-in +25,000 · 7 days +200,000 · 200k pool tokens +225,000</p>
             <p><strong>Tasks:</strong> One-time rewards for specific actions (e.g., GitHub star)</p>
             <p><strong>All earning requires verified email.</strong></p>
-            <p><strong>Compare providers:</strong> <Link to="/providers" className="text-accent hover:underline">Free LLM Providers & Gateways</Link> — 20+ APIs & local runners compared</p>
+            <p><strong>Compare providers:</strong> <Link to="/providers" className="text-accent hover:underline">Free LLM Providers & Gateways</Link> — free LLM APIs & local runners compared</p>
           </div>
         </div>
       </details>

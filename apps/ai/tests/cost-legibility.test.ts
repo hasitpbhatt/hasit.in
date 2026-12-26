@@ -12,7 +12,7 @@ const balance = 100_000
 const estimate = 4_200
 
 test('cost hint translates credits into questions, not just tokens', () => {
-  const hint = formatChatCostHint(balance, { estimated_credits: estimate, sufficient: true, spendable: balance })
+  const hint = formatChatCostHint(balance, { estimated_credits: estimate, sufficient: true, spendable: balance, max_tokens: 4_096 })
   assert.match(hint, /≈ \d+ questions/, 'names the practical unit')
   assert.ok(!/1 cr = 1 token/.test(hint), 'no longer leads with raw token math')
   assert.match(hint, /100,000/, 'still shows the balance')
@@ -30,7 +30,7 @@ test('a starter balance reads as a useful number of questions', () => {
 })
 
 test('insufficient balance says what is spendable in question terms too', () => {
-  const hint = formatChatCostHint(500, { estimated_credits: estimate, sufficient: false, spendable: 400 })
+  const hint = formatChatCostHint(500, { estimated_credits: estimate, sufficient: false, spendable: 400, max_tokens: 4_096 })
   assert.match(hint, /400/, 'shows the spendable amount')
   assert.match(hint, /question/, 'stays in task terms')
 })
@@ -47,7 +47,7 @@ test('the chat footer renders the task-based hint', () => {
 
 
 test('an insufficient balance counts questions from the spendable amount, not the larger balance', () => {
-  const hint = formatChatCostHint(100_000, { estimated_credits: 4_200, sufficient: false, spendable: 300 })
+  const hint = formatChatCostHint(100_000, { estimated_credits: 4_200, sufficient: false, spendable: 300, max_tokens: 4_096 })
   assert.match(hint, /300 cr spendable/)
   assert.match(hint, /≈ 0 questions left/, 'a 300 cr spendable cap cannot buy 40 questions')
   assert.ok(!/≈ 40 questions/.test(hint))

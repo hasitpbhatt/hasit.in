@@ -136,7 +136,7 @@ async function main() {
     '',
   ].join('\n');
   await writeFile(path.join(output, 'robots.txt'), `${llmBlock}User-agent: *\nAllow: /\nSitemap: https://blog.hasit.in/sitemap.xml\n`);
-  await writeFile(path.join(output, '_headers'), '/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  X-Frame-Options: DENY\n');
+  await writeFile(path.join(output, '_headers'), '/*\n  Strict-Transport-Security: max-age=31536000; includeSubDomains; preload\n  Content-Security-Policy: default-src \'self\'; script-src \'self\' \'unsafe-inline\' https://hasit.in; style-src \'self\' \'unsafe-inline\' https://hasit.in https://fonts.googleapis.com; font-src \'self\' data: https://hasit.in https://fonts.gstatic.com; img-src \'self\' data: https:; connect-src \'self\'; frame-ancestors \'none\'; base-uri \'self\'; form-action \'self\'; object-src \'none\'; upgrade-insecure-requests\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  X-Frame-Options: DENY\n');
   console.log(`Built ${posts.length} posts and ${items.length - posts.length} pages into apps/blog/dist`);
 }
 

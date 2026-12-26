@@ -48,6 +48,9 @@ jobs:
           (SELECT 1 FROM freellm_api_tokens LIMIT 0),
           (SELECT token_id FROM freellm_usage_attribution LIMIT 0),
           (SELECT surface FROM freellm_usage_attribution LIMIT 0),
+          (SELECT 1 FROM freellm_bonus_buckets LIMIT 0),
+          (SELECT memory_first_index FROM freellm_game_rounds LIMIT 0),
+          (SELECT memory_matched_mask FROM freellm_game_rounds LIMIT 0),
           (SELECT 1 FROM freellm_email_blocks LIMIT 0),
           (SELECT user_id FROM freellm_api_tokens INDEXED BY idx_freellm_api_tokens_fitness_user
            WHERE label = 'fitness' LIMIT 0),
@@ -157,6 +160,17 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - run: npx wrangler d1 execute hasit-in --remote --file=migrations/018_ai_usage_attribution.sql
+        if: github.event_name == 'workflow_dispatch' && inputs.run_migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - run: node scripts/migrate-ai-memory-match.js --remote
+        if: github.event_name == 'workflow_dispatch' && inputs.run_migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # 019 must run BEFORE the Worker that writes freellm_bonus_buckets is deployed.
+      - run: npx wrangler d1 execute hasit-in --remote --file=migrations/019_expiring_bonus_buckets.sql
         if: github.event_name == 'workflow_dispatch' && inputs.run_migrations
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

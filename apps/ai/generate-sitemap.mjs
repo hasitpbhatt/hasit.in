@@ -11,7 +11,6 @@ const publicRoutes = [
   { url: "/models", changefreq: "daily", priority: 0.8 },
   { url: "/developers", changefreq: "monthly", priority: 0.7 },
   { url: "/trust", changefreq: "monthly", priority: 0.6 },
-  { url: "/login", changefreq: "monthly", priority: 0.5 },
 ];
 
 function generateSitemap() {

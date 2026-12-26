@@ -33,6 +33,8 @@ const ALLOWED_LIMITERS = new Map<string, string>([
   ['apps/ai/functions/routes/openai.ts', 'the AI gateway'],
   ['apps/ai/functions/routes/validate.ts', 'AI endpoint validation'],
   ['apps/ai/functions/lib/ratelimit.ts', 'gateway state-store limiter'],
+  // Security, not cost: caps password guesses on the admin login (10 per 15 min per IP).
+  ['src/apps/trx/routes/admin.ts', 'TRX admin login brute-force cap'],
 ]);
 
 function sourceFiles(dir: string): string[] {

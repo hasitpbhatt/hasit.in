@@ -8,7 +8,7 @@ const steps = [
   {
     id: 'checkin',
     title: 'Daily check-in',
-    description: 'Tap once a day → +50,000 credits. Streak bonuses at day 7 (+500k) and day 30 (+2M).',
+    description: 'Tap once a day → up to +50,000 base credits (shared daily cap). Streak bonuses at day 7 (+500k) and day 30 (+2M).',
     cta: 'Check in now',
     highlight: 'today-section',
   },

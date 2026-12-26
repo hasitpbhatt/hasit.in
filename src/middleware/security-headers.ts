@@ -16,7 +16,9 @@ export function securityHeadersMiddleware(): MiddlewareHandler<AppEnv> {
 
     const headers = c.res.headers;
 
-    headers.set('Content-Security-Policy', buildCsp());
+    // X-Hasit-App is set by src/index.ts on every app response; apps with a
+    // narrowed policy (see APP_UNUSED_SOURCES in csp.ts) get it here.
+    headers.set('Content-Security-Policy', buildCsp(headers.get('X-Hasit-App') ?? undefined));
 
     for (const [name, value] of STATIC_SECURITY_HEADERS) {
       headers.set(name, value);

@@ -91,7 +91,7 @@ export default function ReferralLanding() {
               </li>
               <li className="flex items-center gap-2">
                 <span className="shrink-0 text-gain" aria-hidden="true">✓</span>
-                <span>Daily check-in: +50,000 credits (streak bonuses at day 7/30)</span>
+                <span>Daily check-in: up to +50,000 base credits (shared daily cap; streak bonuses at day 7/30)</span>
               </li>
               <li className="flex items-center gap-2">
                 <span className="shrink-0 text-gain" aria-hidden="true">✓</span>

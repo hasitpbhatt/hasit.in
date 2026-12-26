@@ -201,7 +201,7 @@ portfolioApp.get('/', (c) => {
           <a href="https://ai.hasit.in/validate" class="project-card">
             <div class="project-icon" aria-hidden="true">🔑</div>
             <h3>Hasit LLM Validator</h3>
-            <p>Point it at any LLM API - OpenAI-compatible or Anthropic - and it works out which models your key can actually reach, then lets you send a real chat completion and inspect exactly what came back. Your bearer token never leaves your browser.</p>
+            <p>Point it at any LLM API - OpenAI-compatible or Anthropic - and it works out which models your key can actually reach, then lets you send a real chat completion and inspect exactly what came back. Your key is sent to our server only to make those test calls. The validator does not store or log it, and nothing is saved in your browser.</p>
             <span class="project-link">Try it →</span>
           </a>
 

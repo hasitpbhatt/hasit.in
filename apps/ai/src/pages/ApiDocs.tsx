@@ -933,6 +933,13 @@ print(res.json()['decision'])`,
           <code className="num">freellm.credits_charged</code> field of the completion response). A failed
           upstream call costs nothing.
         </p>
+        <p className="text-muted">
+          When you omit <code className="num">max_tokens</code> (or{' '}
+          <code className="num">max_output_tokens</code> on Responses), Hasit reserves up to 4,096 output
+          tokens, capped by the model&apos;s published maximum. That reserve is a preflight balance check,
+          not the final charge: settlement uses the provider&apos;s reported usage. Set a larger explicit
+          output limit only when you need it; the requested reserve must fit your spendable balance.
+        </p>
         <div className="flex flex-col divide-y divide-line">
           <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-x-4 gap-y-1 py-2">
             <code className="num text-xs text-accent">400 invalid_messages</code>

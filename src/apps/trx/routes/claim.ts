@@ -239,10 +239,40 @@ claimRoutes.post(
       return flashBack(c, 'Captcha check failed — please try again.');
     }
 
-    await trx.locks.acquire(c.env.DB, 'ip', ip);
-    await trx.locks.acquire(c.env.DB, 'address', address);
+    // Serialise claims per IP and per address. The cooldown and daily-limit
+    // checks must run while the lock is held: checked outside it, two requests
+    // can both read "no recent claim", and both get paid.
+    const gotIpLock = await trx.locks.acquire(c.env.DB, 'ip', ip);
+    if (!gotIpLock) {
+      return flashBack(c, 'Please wait before claiming again.');
+    }
+    const gotAddressLock = await trx.locks.acquire(c.env.DB, 'address', address);
+    if (!gotAddressLock) {
+      await trx.locks.release(c.env.DB, 'ip', ip);
+      return flashBack(c, 'Please wait before claiming again.');
+    }
 
     try {
+      const lockedTimeLeftIp = await checkTimeLeft(c.env.DB, 'ip', ip, timer);
+      const lockedTimeLeftAddr = await checkTimeLeft(c.env.DB, 'address', address, timer);
+      if (lockedTimeLeftIp > 0 || lockedTimeLeftAddr > 0) {
+        return flashBack(c, 'Please wait before claiming again.');
+      }
+      if (limit24h > 0) {
+        const lockedCount = await trx.claimlog.countLast24h(c.env.DB, address, ip);
+        if (((lockedCount?.count as number) || 0) >= limit24h) {
+          return flashBack(c, 'Daily claim limit reached — come back tomorrow.');
+        }
+      }
+
+      // Spend the claim session. The JWT itself is stateless and would
+      // otherwise be replayable for 30 minutes. The lock is never released,
+      // so this session cannot pay twice, even if the first attempt fails.
+      const sessionSpent = await trx.locks.acquire(c.env.DB, 'session', session.csrf, 30);
+      if (!sessionSpent) {
+        return flashBack(c, 'Your session expired — reload the page and try again.');
+      }
+
       const rewards = parseRewards(rewardsStr);
       const selection = pickRewardSelection(rewards);
       const streakRow = await trx.streaks.get(c.env.DB, address);

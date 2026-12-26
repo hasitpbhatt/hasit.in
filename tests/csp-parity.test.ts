@@ -104,3 +104,17 @@ test('default-src is first and frame-ancestors denies framing', () => {
   assert.match(policy, /object-src 'none'/);
   assert.match(policy, /base-uri 'self'/);
 });
+
+test('AI policy drops unused third-party hosts but keeps the ad and sign-in hosts', async () => {
+  const { buildCsp, cspMap } = await import('../src/lib/csp.ts');
+  const ai = cspMap(buildCsp('ai'));
+  const shared = cspMap(buildCsp());
+  for (const dropped of ['https://files.coinmarketcap.com', 'https://cdn.tailwindcss.com', 'https://cdn.jsdelivr.net', 'https://raw.githubusercontent.com']) {
+    assert.ok(!ai['script-src'].includes(dropped) && !ai['connect-src'].includes(dropped) && !ai['style-src']?.includes(dropped), dropped);
+  }
+  assert.ok(ai['script-src'].includes('https://*.googlesyndication.com'), 'AdSense loader kept');
+  assert.ok(ai['script-src'].includes('https://accounts.google.com'), 'Google sign-in kept');
+  assert.ok(shared['script-src'].includes('https://cdn.jsdelivr.net'), 'shared default unchanged');
+  assert.ok(!ai['script-src'].includes("'unsafe-eval'"), 'AI bundle needs no eval');
+  assert.ok(shared['script-src'].includes("'unsafe-eval'"), 'shared default keeps eval for the faucet');
+});

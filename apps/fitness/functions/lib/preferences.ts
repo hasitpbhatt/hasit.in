@@ -1,8 +1,9 @@
 // Personalisation learned from coach conversations.
 //
-// The coach conversation itself never leaves the member's browser. What we
-// persist is the distilled result: a short list of diets, allergens, foods to
-// avoid, foods the member likes, and a note or two. Those travel with every
+// Each coach reply sends the recent conversation to our server and on to the
+// AI provider. We do not store the transcript. What we persist is the distilled
+// result: a short list of diets, allergens, foods to avoid, foods the member
+// likes, and a note or two. Those travel with every
 // AI call so a member is never asked "are you vegetarian?" twice.
 //
 // Vocabulary is deliberately closed for diets and allergens (so the prompt

@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import type { D1Database } from '@cloudflare/workers-types'
 import {
   ARCADE_GLOBAL_DAILY_BUDGET,
+  MEMORY_COMPLETE_MASK,
   clearClaimStatements,
   gameClaimStatements,
   memoryMovesFromFlips,
@@ -56,10 +57,12 @@ async function ledgerSum(userId: string, reason: string): Promise<number> {
 async function seedMemoryRound(userId: string, roundId: string, flips: number, ageMs = 20_000): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO freellm_game_rounds (id, user_id, game, detail, created_at, flips, reward)
-       VALUES (?, ?, 'memory', '{"board":[]}', ?, ?, 0)`,
+      `INSERT INTO freellm_game_rounds (
+         id, user_id, game, detail, created_at, flips, attempts,
+         memory_first_index, memory_matched_mask, reward
+       ) VALUES (?, ?, 'memory', '{"board":[]}', ?, ?, ?, NULL, ?, 0)`,
     )
-    .bind(roundId, userId, Date.now() - ageMs, flips)
+    .bind(roundId, userId, Date.now() - ageMs, flips, flips / 2, MEMORY_COMPLETE_MASK)
     .run()
 }
 

@@ -126,7 +126,7 @@ export default function Landing() {
               <div className="text-accent text-2xl mb-2" aria-hidden="true">🔥</div>
               <h3 className="font-semibold text-content">Daily check-in</h3>
               <p className="mt-1 text-sm leading-relaxed text-muted">
-                +50,000 credits base, with streak bonuses at 7 and 30 days.
+                Up to +50,000 base credits per UTC day; a shared daily cap may lower the base reward. Streak bonuses apply at days 7 and 30. Check-in and arcade bonus credits expire after 7 days.
               </p>
             </div>
             <div className="card p-5 text-center">

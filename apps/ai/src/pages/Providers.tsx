@@ -124,6 +124,9 @@ export default function Providers() {
           p.tagline.toLowerCase().includes(q) ||
           p.description.toLowerCase().includes(q) ||
           p.freeTier.models.some((m) => m.toLowerCase().includes(q)) ||
+          p.features.some((feature) =>
+            feature.toLowerCase().includes(q) || (FEATURE_LABELS[feature] ?? '').toLowerCase().includes(q),
+          ) ||
           p.bestFor?.some((b) => b.toLowerCase().includes(q))
       )
     }
@@ -136,7 +139,7 @@ export default function Providers() {
   }, [filtered])
 
   const pageTitle = "Free LLM Providers & Gateways — Compare Free Tiers | Hasit AI"
-  const pageDescription = "Compare 20+ free LLM providers: OpenRouter, Together, Groq, Fireworks, OpenAI, Anthropic, Google, Mistral, Cohere, xAI, plus local runners (Ollama, LM Studio, vLLM). Rate limits, models, features, and affiliate links."
+  const pageDescription = `Compare ${providers.length} free LLM providers: OpenRouter, Together, Groq, Fireworks, OpenAI, Anthropic, Google, Mistral, Cohere, xAI, plus local runners (Ollama, LM Studio, vLLM). Rate limits, models, features, and affiliate links.`
   const pageUrl = "https://ai.hasit.in/providers"
   const ogImage = "https://ai.hasit.in/og-providers.png"
 
@@ -173,7 +176,7 @@ export default function Providers() {
         <header>
           <h1 className="text-2xl font-semibold">Free LLM Providers & Gateways</h1>
           <p className="mt-1 text-sm text-muted">
-            Compare free tiers, rate limits, and models across 20+ providers. Click through to sign up — affiliate links help support Hasit AI.
+            Compare free tiers, rate limits, and models across {providers.length} providers. Click through to sign up — affiliate links help support Hasit AI.
           </p>
         </header>
 
@@ -265,7 +268,7 @@ export default function Providers() {
             </div>
             <div>
               <dt className="font-medium">Which free tier is best?</dt>
-              <dd className="text-muted">For volume: Google Gemini (1.5M tokens/min). For speed: Groq (300+ tok/s). For variety: OpenRouter (300+ models). For coding: Anthropic (Claude 3.5 Sonnet). For local: Ollama (easiest) or vLLM (production).</dd>
+              <dd className="text-muted">For volume: Google Gemini. For speed: Groq. For variety: OpenRouter. For coding: Anthropic (Claude). For local: Ollama (easiest) or vLLM (production).</dd>
             </div>
             <div>
               <dt className="font-medium">Rate limits change?</dt>
@@ -285,17 +288,11 @@ function ProviderCard({ provider }: { provider: Provider }) {
   return (
     <Card className="flex flex-col gap-3 p-4" role="listitem">
       <div className="flex items-start gap-3">
-        <div className="shrink-0 h-10 w-10 rounded-lg bg-surface-2 flex items-center justify-center overflow-hidden">
-          <img
-            src={provider.logo}
-            alt={provider.name}
-            className="h-8 w-8 object-contain"
-            onError={(e) => {
-              e.currentTarget.style.display = "none"
-              e.currentTarget.nextElementSibling?.classList.remove("hidden")
-            }}
-          />
-          <span className="hidden text-2xl">{provider.name[0]}</span>
+        <div
+          className="shrink-0 h-10 w-10 rounded-lg bg-surface-2 flex items-center justify-center overflow-hidden"
+          aria-hidden="true"
+        >
+          <span className="text-lg font-semibold text-accent">{provider.name[0]}</span>
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
@@ -307,17 +304,6 @@ function ProviderCard({ provider }: { provider: Provider }) {
       </div>
 
       <p className="text-sm text-muted line-clamp-3">{provider.description}</p>
-
-      <div className="flex flex-wrap gap-1">
-        {provider.freeTier.models.slice(0, 4).map((m) => (
-          <Badge key={m} variant="outline" className="text-xs">{m}</Badge>
-        ))}
-        {provider.freeTier.models.length > 4 && (
-          <Badge variant="outline" className="text-xs">
-            +{provider.freeTier.models.length - 4} more
-          </Badge>
-        )}
-      </div>
 
       {hasRateLimit && (
         <dl className="grid grid-cols-2 gap-1 text-xs text-muted">

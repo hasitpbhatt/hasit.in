@@ -16,6 +16,7 @@ import {
   legacyTrxHostRedirect,
   resolveAppKey,
   resolveSpaAssetPaths,
+  isKnownSpaRoute,
   type AppKey,
 } from './lib/host-routing';
 import { securityHeadersMiddleware } from './middleware/security-headers';
@@ -126,8 +127,13 @@ app.all('*', async (c) => {
       if (spaResponse.status !== 404) {
         const responseHeaders = new Headers(spaResponse.headers);
         responseHeaders.set('X-Hasit-App', appKey);
+        // The shell fallback answers unknown paths with index.html. Keep the
+        // NotFound UI, but don't tell crawlers that a made-up URL is a page.
+        const status = assetPath.endsWith('/index.html') && !isKnownSpaRoute(appKey, pathname)
+          ? 404
+          : spaResponse.status;
         return new Response(spaResponse.body, {
-          status: spaResponse.status,
+          status,
           statusText: spaResponse.statusText,
           headers: responseHeaders,
         });

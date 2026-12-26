@@ -2,12 +2,15 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   computeSpendable,
+  DEFAULT_MAX_OUTPUT_TOKENS,
   estimateReserve,
   placeHold,
+  resolveMaxOutputTokens,
   settleRequest,
   IMAGE_RESERVE_TOKENS,
   type Usage,
 } from '../functions/lib/metering'
+import { bonusCreditStatements, liveBonusCredits } from '../functions/lib/bonus-buckets'
 import { createTestDb, readBalances, seedUser, testModel } from './helpers/db'
 import type { D1Database } from '@cloudflare/workers-types'
 
@@ -201,6 +204,54 @@ test('settle: retrying the same request_id never double-charges', async () => {
   assert.equal(second.creditsCharged, 100, 'original charge is replayed')
   assert.equal(second.source, 'reported')
   assert.deepEqual(await readBalances(db, userId), { global: 900, scoped: 0 })
+})
+
+test('settle: concurrent duplicate request_id with scoped credits debits the grant once', async () => {
+  const userId = await seedUser(db, { balanceCredits: 1_000, scopedCredits: 500 })
+  const requestId = 'req-concurrent-scoped-idempotency'
+  const [first, second] = await Promise.all([settle(userId, requestId), settle(userId, requestId)])
+
+  assert.equal(first.creditsCharged, 100)
+  assert.equal(second.creditsCharged, 100)
+  assert.equal([first, second].filter((result) => result.alreadySettled).length, 1)
+  assert.deepEqual(await readBalances(db, userId), { global: 1_000, scoped: 400 })
+  const events = await db
+    .prepare('SELECT COUNT(*) AS n FROM freellm_usage_events WHERE request_id = ?')
+    .bind(requestId)
+    .first<{ n: number }>()
+  assert.equal(events?.n, 1)
+})
+
+test('default output reservation is capped independently from the model ceiling', () => {
+  assert.equal(DEFAULT_MAX_OUTPUT_TOKENS, 4096)
+  assert.equal(resolveMaxOutputTokens(undefined, 200_000), 4096)
+})
+
+test('settle draws expiring bonus buckets and restores a losing duplicate settlement draw', async () => {
+  const userId = await seedUser(db, { balanceCredits: 0 })
+  await db.batch(
+    bonusCreditStatements(db, { userId, credits: 500, source: 'daily_checkin', timestamp: Date.now() }),
+  )
+  const requestId = 'req-bonus-concurrent'
+  const [first, second] = await Promise.all([settle(userId, requestId), settle(userId, requestId)])
+
+  assert.equal(first.creditsCharged, 100)
+  assert.equal(second.creditsCharged, 100)
+  assert.equal([first, second].filter((result) => result.alreadySettled).length, 1)
+  assert.deepEqual(await readBalances(db, userId), { global: 400, scoped: 0 })
+  assert.equal(await liveBonusCredits(db, userId, Date.now()), 400, 'the losing settlement draw is restored')
+})
+
+test('expired bonus credits are swept before settlement and cannot be spent', async () => {
+  const userId = await seedUser(db, { balanceCredits: 0 })
+  const eightDaysAgo = Date.now() - 8 * 24 * 60 * 60 * 1000
+  await db.batch(
+    bonusCreditStatements(db, { userId, credits: 500, source: 'daily_checkin', timestamp: eightDaysAgo }),
+  )
+
+  await assert.rejects(() => settle(userId, 'req-expired-bonus'), /insufficient credits at settlement/)
+  assert.deepEqual(await readBalances(db, userId), { global: 0, scoped: 0 })
+  assert.equal(await liveBonusCredits(db, userId, Date.now()), 0)
 })
 
 test('settle: battle spend is attributed to the battle id', async () => {

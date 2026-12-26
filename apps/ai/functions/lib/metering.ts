@@ -18,8 +18,23 @@ import { newId } from './crypto'
 import type { ModelRow } from './types'
 import { expireAdminGrants } from './credit-grants'
 import { expirePromoCredits } from './promo-expiry'
+import { drawBonusBuckets, expireBonusBuckets, restoreBonusDraws } from './bonus-buckets'
 
 const HOLD_STALE_MS = 10 * 60 * 1000
+
+/** Safe default for ordinary requests; model.max_output_tokens is a ceiling, not a reservation. */
+export const DEFAULT_MAX_OUTPUT_TOKENS = 4_096
+
+/** Resolve a caller's output budget without reserving the model's full ceiling by default. */
+export function resolveMaxOutputTokens(requested: unknown, modelMax: number): number {
+  const ceiling = Number.isFinite(modelMax) && Number.isInteger(modelMax) && modelMax > 0
+    ? modelMax
+    : DEFAULT_MAX_OUTPUT_TOKENS
+  const requestedTokens = typeof requested === 'number' && Number.isFinite(requested) && requested > 0
+    ? Math.floor(requested)
+    : DEFAULT_MAX_OUTPUT_TOKENS
+  return Math.min(requestedTokens, ceiling)
+}
 
 export type Spendable = { global: number; scoped: number; held: number; available: number; total: number }
 
@@ -36,6 +51,7 @@ export async function computeSpendable(
   // spent past their deadline. Best-effort — a race just defers to the next sweep.
   await expirePromoCredits(db, userId).catch(() => {})
   await expireAdminGrants(db, userId).catch(() => {})
+  await expireBonusBuckets(db, userId).catch(() => {})
   // The passed-in globalBalance is the session-cached value, now potentially
   // stale after the sweep clawed credits back. Re-read the authoritative
   // balance so the reserve gate sees the post-expiry figure.
@@ -147,6 +163,8 @@ export async function settleRequest(
     }
   }
 
+  // Expire stale bonus before this settlement can spend it.
+  await expireBonusBuckets(db, userId).catch(() => {})
   const user = await db.prepare('SELECT balance_credits FROM freellm_users WHERE id = ?').bind(userId).first<{ balance_credits: number }>()
   if (!user) throw new Error('user vanished mid-request')
 
@@ -216,35 +234,78 @@ export async function settleRequest(
   // atomically: balance - charge must still cover every OTHER request's
   // outstanding reserve.
   const timestamp = Date.now()
+  let debitedGlobal = false
+  let debitedScoped = false
+  let drawnBonus: Array<{ id: string; take: number }> = []
 
-  if (fromGlobal > 0) {
-    const debit = await db
-      .prepare(
-        `UPDATE freellm_users SET balance_credits = balance_credits - ?, updated_at = ?
-         WHERE id = ? AND balance_credits - ? >= (
-           SELECT COALESCE(SUM(amount), 0) FROM freellm_credit_holds WHERE user_id = ? AND request_id != ?
-         )`,
-      )
-      .bind(fromGlobal, timestamp, userId, fromGlobal, userId, requestId)
-      .run()
-    if ((debit?.meta?.changes ?? 0) === 0) {
-      await releaseHold(db, requestId).catch(() => {})
-      throw new Error('insufficient credits at settlement')
+  const restoreDebits = async () => {
+    if (drawnBonus.length > 0) {
+      const toRestore = drawnBonus
+      drawnBonus = []
+      await restoreBonusDraws(db, toRestore).catch((refundError) => {
+        console.error('[metering] rollback after reserve failure failed', requestId, refundError)
+      })
     }
+    const refunds: D1PreparedStatement[] = []
+    if (debitedScoped && fromScoped > 0) {
+      refunds.push(
+        db.prepare(
+          'UPDATE freellm_model_credit_grants SET credits = credits + ?, updated_at = ? WHERE user_id = ? AND model_id = ?',
+        ).bind(fromScoped, Date.now(), userId, model.id),
+      )
+    }
+    if (debitedGlobal && fromGlobal > 0) {
+      refunds.push(
+        db.prepare('UPDATE freellm_users SET balance_credits = balance_credits + ?, updated_at = ? WHERE id = ?')
+          .bind(fromGlobal, Date.now(), userId),
+      )
+    }
+    if (refunds.length > 0) await db.batch(refunds)
+    debitedScoped = false
+    debitedGlobal = false
+    await releaseHold(db, requestId).catch(() => {})
   }
 
-  if (fromScoped > 0) {
-    const grantDebit = await db
-      .prepare(
-        `UPDATE freellm_model_credit_grants SET credits = credits - ?, updated_at = ?
-         WHERE user_id = ? AND model_id = ? AND credits >= ?`,
-      )
-      .bind(fromScoped, timestamp, userId, model.id, fromScoped)
-      .run()
-    if ((grantDebit?.meta?.changes ?? 0) === 0) {
-      await releaseHold(db, requestId).catch(() => {})
-      throw new Error('insufficient credits at settlement')
+  try {
+    if (fromGlobal > 0) {
+      const debit = await db
+        .prepare(
+          `UPDATE freellm_users SET balance_credits = balance_credits - ?, updated_at = ?
+           WHERE id = ? AND balance_credits - ? >= (
+             SELECT COALESCE(SUM(amount), 0) FROM freellm_credit_holds WHERE user_id = ? AND request_id != ?
+           )`,
+        )
+        .bind(fromGlobal, timestamp, userId, fromGlobal, userId, requestId)
+        .run()
+      if ((debit?.meta?.changes ?? 0) === 0) {
+        throw new Error('insufficient credits at settlement')
+      }
+      debitedGlobal = true
+      try {
+        drawnBonus = await drawBonusBuckets(db, userId, fromGlobal, timestamp)
+      } catch {
+        throw new Error('insufficient credits at settlement')
+      }
     }
+
+    if (fromScoped > 0) {
+      const grantDebit = await db
+        .prepare(
+          `UPDATE freellm_model_credit_grants SET credits = credits - ?, updated_at = ?
+           WHERE user_id = ? AND model_id = ? AND credits >= ?`,
+        )
+        .bind(fromScoped, timestamp, userId, model.id, fromScoped)
+        .run()
+      if ((grantDebit?.meta?.changes ?? 0) === 0) {
+        throw new Error('insufficient credits at settlement')
+      }
+      debitedScoped = true
+    }
+  } catch (err) {
+    await restoreDebits().catch((refundError) => {
+      console.error('[metering] rollback after reserve failure failed', requestId, refundError)
+    })
+    throw err
   }
 
   const statements = [
@@ -317,16 +378,16 @@ export async function settleRequest(
   try {
     await db.batch(statements)
   } catch (err) {
+    // Both balance layers were debited before the ledger batch. If another
+    // settlement wins the request_id race, restore both portions before
+    // replaying the winner; previously only the global portion was restored.
+    await restoreDebits().catch((refundError) => {
+      console.error('[metering] rollback after batch failure failed', requestId, refundError)
+    })
     // Concurrent retry with the same request_id won the race — refund the
-    // gate debit made above and replay the original instead of throwing
+    // gate debits made above and replay the original instead of throwing
     // UNIQUE (and instead of double-charging the user).
     if (err instanceof Error && err.message.includes('UNIQUE constraint failed: freellm_usage_events.request_id')) {
-      if (fromGlobal > 0) {
-        await db
-          .prepare('UPDATE freellm_users SET balance_credits = balance_credits + ?, updated_at = ? WHERE id = ?')
-          .bind(fromGlobal, Date.now(), userId)
-          .run()
-      }
       const winner = await db
         .prepare('SELECT credits_charged, source, status FROM freellm_usage_events WHERE request_id = ?')
         .bind(requestId)

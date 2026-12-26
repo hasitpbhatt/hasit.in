@@ -20,7 +20,7 @@ import { Hono, type Context } from 'hono'
 import { aiGatewayAuthMiddleware, getCentralUser, getTokenId, canAccessCentralUserModel } from '../lib/middleware'
 import { cors } from 'hono/cors'
 import { GATEWAY_CORS_OPTIONS } from '../lib/gateway-cors'
-import { computeSpendable, estimateReserve, placeHold, settleRequest, IMAGE_RESERVE_TOKENS, type Usage } from '../lib/metering'
+import { computeSpendable, estimateReserve, placeHold, settleRequest, IMAGE_RESERVE_TOKENS, resolveMaxOutputTokens, type Usage } from '../lib/metering'
 import { contentImageCount, contentTextLength, parseOpenAiMessages } from '../lib/openai-messages'
 import { aliasSupportsTools, aliasSupportsVision, loadAlias, openCall, recordOutcome } from '../lib/providers'
 import {
@@ -587,12 +587,10 @@ app.post('/v1/chat/completions', openAiGatewayAuth, async (c) => {
     )
   }
 
-  const maxTokens = Math.min(
+  const maxTokens = resolveMaxOutputTokens(
     typeof payload?.max_tokens === 'number' && payload.max_tokens > 0
-      ? Math.floor(payload.max_tokens)
-      : typeof payload?.max_completion_tokens === 'number' && payload.max_completion_tokens > 0
-        ? Math.floor(payload.max_completion_tokens)
-        : alias.model.max_output_tokens,
+      ? payload.max_tokens
+      : payload?.max_completion_tokens,
     alias.model.max_output_tokens,
   )
 

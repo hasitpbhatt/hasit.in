@@ -1,0 +1,17 @@
+{
+  "name": "Hasit AI",
+  "short_name": "Hasit AI",
+  "description": "Hasit AI — compare AI models, see what they cost, and call them from one balance.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FBFAF7",
+  "theme_color": "#FBFAF7",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

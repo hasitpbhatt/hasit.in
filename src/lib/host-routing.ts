@@ -153,6 +153,31 @@ export function resolveSpaAssetPaths(appKey: AppKey, pathname: string): string[]
   return [`${root}index.html`];
 }
 
+/**
+ * Client routes each SPA understands. Only known routes answer with the app
+ * shell at HTTP 200; unknown paths still render the app's NotFound screen,
+ * but keep a real HTTP 404 for crawlers and monitoring. Apps without an
+ * explicit list preserve the existing permissive fallback.
+ */
+const SPA_CLIENT_ROUTES: Partial<Record<AppKey, { exact: readonly string[]; prefixes: readonly string[] }>> = {
+  ai: {
+    exact: [
+      '/', '/providers', '/validate', '/trust', '/dashboard', '/chat', '/earn',
+      '/models', '/developers', '/usage', '/keys', '/admin', '/register', '/login',
+    ],
+    prefixes: ['/r/'],
+  },
+};
+
+export function isKnownSpaRoute(appKey: AppKey, pathname: string): boolean {
+  const routes = SPA_CLIENT_ROUTES[appKey];
+  if (!routes) return true;
+  const path = normalizePath(pathname || '/');
+  if (path === '' || path === '/') return routes.exact.includes('/');
+  if (routes.exact.includes(path)) return true;
+  return routes.prefixes.some((prefix) => path.startsWith(prefix) && path.length > prefix.length);
+}
+
 /** True for localhost / loopback hostnames. */
 export function isLocalHostname(hostname: string): boolean {
   const h = hostname.toLowerCase().replace(/:\d+$/, '');

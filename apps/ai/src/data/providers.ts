@@ -231,7 +231,7 @@ export const providers: Provider[] = [
   {
     id: "anthropic",
     name: "Anthropic",
-    tagline: "Claude 3.5 Sonnet — best for coding",
+    tagline: "Claude models — best for coding",
     description: "Constitutional AI with strong reasoning and 200k context. Free tier via API credits. Sonnet 3.5 widely considered best for coding.",
     website: "https://anthropic.com",
     affiliateUrl: withUtm("https://console.anthropic.com", "anthropic"),

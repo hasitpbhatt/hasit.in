@@ -12,7 +12,7 @@
 
 import { Hono } from 'hono'
 import { centralAuthMiddleware, getCentralUser, getTokenId, canAccessCentralUserModel } from '../lib/middleware'
-import { estimateReserve, computeSpendable, placeHold, settleRequest, IMAGE_RESERVE_TOKENS, type Usage } from '../lib/metering'
+import { estimateReserve, computeSpendable, placeHold, settleRequest, IMAGE_RESERVE_TOKENS, resolveMaxOutputTokens, type Usage } from '../lib/metering'
 import { contentImageCount, contentTextLength, parseOpenAiMessages } from '../lib/openai-messages'
 import { aliasSupportsTools, aliasSupportsVision, loadAlias, openCall, recordOutcome, resolveCandidates, type ModelProviderRow, type UpstreamProviderWithModel } from '../lib/providers' // up_labels is unused and can be removed in future
 import { readJsonBody } from '../lib/request-body'
@@ -83,12 +83,7 @@ app.post('/api/chat/estimate', centralAuthMiddleware, async (c) => {
   if (!alias || alias.providers.length === 0) {
     return c.json({ error: 'model_unavailable', message: `"${slug}" is not in The Pool right now.` }, 404)
   }
-  const maxTokens = Math.min(
-    typeof payload?.max_tokens === 'number' && payload.max_tokens > 0
-      ? Math.floor(payload.max_tokens)
-      : alias.model.max_output_tokens,
-    alias.model.max_output_tokens,
-  )
+  const maxTokens = resolveMaxOutputTokens(payload?.max_tokens, alias.model.max_output_tokens)
   const reserve = estimateReserve(parsedMessages.messages, maxTokens, parsedTools.tools)
   const spendable = await computeSpendable(
     c.env.DB,
@@ -228,12 +223,7 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
   }
 
   const settleModel = alias.model
-  const maxTokens = Math.min(
-    typeof payload?.max_tokens === 'number' && payload.max_tokens > 0
-      ? Math.floor(payload.max_tokens)
-      : alias.model.max_output_tokens,
-    alias.model.max_output_tokens,
-  )
+  const maxTokens = resolveMaxOutputTokens(payload?.max_tokens, alias.model.max_output_tokens)
 
   // ---- Step 1: reserve, candidates, failover ----
   let response: Response | null = null

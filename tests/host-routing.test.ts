@@ -10,6 +10,7 @@ import {
   legacyValidatorHostRedirect,
   resolveAppKey,
   resolveSpaAssetPaths,
+  isKnownSpaRoute,
 } from '../src/lib/host-routing.ts';
 
 test('known subdomains map to their app', () => {
@@ -139,4 +140,17 @@ test('legacy quiz host redirects to Quizify and preserves the URL', () => {
 test('legacy quiz host stays available in development', () => {
   const url = new URL('https://quiz.hasit.in/');
   assert.equal(legacyQuizHostRedirect(url, 'quiz.hasit.in', 'development'), null);
+});
+
+test('AI shell answers 200 only for real client routes', () => {
+  for (const path of ['/', '/chat', '/models', '/developers', '/validate', '/trust', '/keys', '/login', '/r/ABC123']) {
+    assert.equal(isKnownSpaRoute('ai', path), true, path);
+  }
+  for (const path of ['/zzz-nope', '/chat/extra', '/r/', '/admin/secret-thing', '/wp-login.php']) {
+    assert.equal(isKnownSpaRoute('ai', path), false, path);
+  }
+});
+
+test('apps without a route list keep the permissive shell fallback', () => {
+  assert.equal(isKnownSpaRoute('interview', '/anything/at/all'), true);
 });
