@@ -20,9 +20,9 @@ import { Hono, type Context } from 'hono'
 import { aiGatewayAuthMiddleware, getCentralUser, getTokenId, canAccessCentralUserModel } from '../lib/middleware'
 import { cors } from 'hono/cors'
 import { GATEWAY_CORS_OPTIONS } from '../lib/gateway-cors'
-import { computeSpendable, estimateReserve, placeHold, settleRequest, IMAGE_RESERVE_TOKENS, resolveMaxOutputTokens, type Usage } from '../lib/metering'
+import { computeSpendable, placeHold, settleRequest, IMAGE_RESERVE_TOKENS, resolveMaxOutputTokens, type Usage } from '../lib/metering'
 import { contentImageCount, contentTextLength, parseOpenAiMessages } from '../lib/openai-messages'
-import { aliasSupportsTools, aliasSupportsVision, loadAlias, openCall, recordOutcome } from '../lib/providers'
+import { aliasSupportsTools, aliasSupportsVision, estimateAliasReserve, loadAlias, openCall, recordOutcome } from '../lib/providers'
 import {
   addToolCapability,
   finalizeToolCalls,
@@ -199,9 +199,12 @@ app.get('/v1/models', async (c) => {
       (row.provider_cooldown_until == null || row.provider_cooldown_until <= now) &&
       (row.usable_keys ?? 0) > 0
     if (configServes) {
-      for (const capability of parseCapabilities(row.um_capabilities)) {
+      for (let capability of parseCapabilities(row.um_capabilities)) {
         if (capability === 'vision') entry.visionServable = true
-        if (capability === 'tools') entry.toolsServable = true
+        if (capability === 'tools' || capability === 'tools-shim') {
+          entry.toolsServable = true
+          capability = 'tools'
+        }
         entry.capabilities.add(capability)
       }
     }
@@ -214,6 +217,7 @@ app.get('/v1/models', async (c) => {
       capabilities: Array.from(capabilities)
         .filter((capability) => capability !== 'vision' || visionServable)
         .filter((capability) => capability !== 'tools' || toolsServable)
+        .filter((capability) => capability !== 'tools-shim')
         .sort(),
     })),
   })
@@ -579,6 +583,12 @@ app.post('/v1/chat/completions', openAiGatewayAuth, async (c) => {
     )
   }
 
+  // A forced JSON response cannot carry the shim's tagged text envelope.
+  // Do not forward contradictory instructions or silently violate the format.
+  if (responseFormat && tools.length > 0 && parsedToolChoice.toolChoice !== 'none' && !aliasSupportsTools(alias, true)) {
+    return c.json(openAiBody('invalid_request_error', 'Structured output with active tools requires a native tool-capable provider.', 'unsupported_option'), 400)
+  }
+
   // Tier gate runs before any reserve/hold so a denied caller is never charged.
     if (!canAccessCentralUserModel(user, alias.model)) {
     return c.json(
@@ -618,7 +628,7 @@ app.post('/v1/chat/completions', openAiGatewayAuth, async (c) => {
         .bind(requestId, user.id).run()
     }
   }
-  const reserve = estimateReserve(messages, maxTokens, tools)
+  const reserve = estimateAliasReserve(alias, messages, maxTokens, tools, !(responseFormat && tools.length > 0 && parsedToolChoice.toolChoice !== 'none'))
   const spendable = await computeSpendable(c.env.DB, user.id, user.balance_credits, alias.model.id, requestId)
   // Scoped-only aliases spend this alias's grant balance only — global
   // credits cannot buy into scarce provider capacity.
@@ -846,6 +856,44 @@ app.post('/v1/chat/completions', openAiGatewayAuth, async (c) => {
         provider: provider.upstream.label,
       },
     })
+  }
+
+  // A non-streaming upstream (including the emulation shim) has already
+  // completed. Emit its validated result as OpenAI chunks for stream callers.
+  if (!streaming) {
+    const data = await response.json().catch(() => null) as { choices?: Array<{ message?: { content?: unknown; tool_calls?: unknown }; finish_reason?: string }> } | null
+    const choice = data?.choices?.[0]
+    const content = typeof choice?.message?.content === 'string' ? choice.message.content : ''
+    const calls = normalizeUpstreamToolCalls(choice?.message?.tool_calls, `call_${requestId.replace(/-/g, '').slice(0, 16)}`)
+    if (!isBillableCompletion(content, calls)) {
+      await settle('failed', null, EMPTY_COMPLETION_REASON)
+      return c.json(openAiBody('server_error', 'The model returned an empty answer — no charge was made.', 'upstream_empty'), 502)
+    }
+    const delta = { role: 'assistant', ...(content ? { content } : {}), ...(calls.length ? { tool_calls: calls.map((call, index) => ({ index, ...call })) } : {}) }
+    const usage = preUsage ? { prompt_tokens: preUsage.input, completion_tokens: preUsage.output, total_tokens: preUsage.total } : null
+    const encoder = new TextEncoder()
+    let sent = false
+    let cancelled = false
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (!sent) {
+          sent = true
+          controller.enqueue(encoder.encode(sse([{ index: 0, delta, finish_reason: null }])))
+          return
+        }
+        await settle('completed', preUsage)
+        if (cancelled) return
+        const ending = sse([{ index: 0, delta: {}, finish_reason: finishReasonForToolCalls(choice?.finish_reason ?? null, calls.length > 0) }], !includeUsage && usage ? { usage } : {}) +
+          (includeUsage ? sse([], { usage }) : '') + 'data: [DONE]\n\n'
+        controller.enqueue(encoder.encode(ending))
+        controller.close()
+      },
+      async cancel() {
+        cancelled = true
+        await settle('aborted', preUsage, 'client disconnected')
+      },
+    }, { highWaterMark: 0 })
+    return new Response(body, { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'X-Freellm-Completion-Id': completionId } })
   }
 
   // ---- streaming: reshape upstream chunks into OpenAI chunks ----

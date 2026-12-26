@@ -759,3 +759,147 @@ test('/v1/chat/completions reports finish_reason tool_calls when an upstream say
     globalThis.fetch = originalFetch
   }
 })
+
+test('emulated calls are returned as OpenAI and Anthropic streaming events', async () => {
+  await addProvider('prov-emulated-stream', 1, ['tools-shim'])
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async (_input, init) => {
+    const body = JSON.parse(String(init?.body)) as { stream: boolean; tools?: unknown }
+    assert.equal(body.stream, false)
+    assert.equal(body.tools, undefined)
+    return Response.json({ choices: [{ message: { role: 'assistant', content: '<tool_call>{"name":"get_current_time","arguments":{"timezone":"UTC"}}</tool_call>' }, finish_reason: 'stop' }], usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 } })
+  }) as typeof fetch
+  try {
+    const openai = await chatCompletionsRequest({ messages: [{ role: 'user', content: 'time?' }], tools: [testTool], stream: true })
+    assert.equal(openai.status, 200)
+    assert.match(openai.headers.get('content-type') ?? '', /text\/event-stream/)
+    const stream = await openai.text()
+    assert.match(stream, /"tool_calls"/)
+    assert.match(stream, /"finish_reason":"tool_calls"/)
+    assert.doesNotMatch(stream, /<tool_call>/)
+    const anthropic = await messagesRequest({ tools: [{ name: 'get_current_time', input_schema: testTool.function.parameters }], stream: true })
+    assert.equal(anthropic.status, 200)
+    const events = await anthropic.text()
+    assert.match(events, /"type":"tool_use"/)
+    assert.match(events, /"stop_reason":"tool_use"/)
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('cancelled buffered tool stream settles as aborted, not completed', async () => {
+  await addProvider('prov-shim-cancel-before', 0, ['tools-shim'])
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => Response.json({ choices: [{ message: { role: 'assistant', content: '<tool_call>{"name":"get_current_time","arguments":{}}</tool_call>' }, finish_reason: 'stop' }], usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 } })) as typeof fetch
+  try {
+    const response = await chatCompletionsRequest({ messages: [{ role: 'user', content: 'time?' }], tools: [testTool], stream: true })
+    assert.equal(response.status, 200)
+    assert.ok(response.body)
+    await response.body.cancel()
+    const event = await db.prepare("SELECT status, source FROM freellm_usage_events WHERE provider = 'prov-shim-cancel-before'").first<{ status: string; source: string }>()
+    assert.equal(event?.status, 'aborted')
+    assert.equal(event?.source, 'flat_rate')
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('buffered stream cancellation after first chunk is aborted exactly once', async () => {
+  await addProvider('prov-shim-cancel-after', 0, ['tools-shim'])
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => Response.json({ choices: [{ message: { role: 'assistant', content: '<tool_call>{"name":"get_current_time","arguments":{}}</tool_call>' }, finish_reason: 'stop' }], usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 } })) as typeof fetch
+  try {
+    const response = await chatCompletionsRequest({ messages: [{ role: 'user', content: 'time?' }], tools: [testTool], stream: true })
+    const reader = response.body!.getReader()
+    const first = await reader.read()
+    assert.equal(first.done, false)
+    assert.match(new TextDecoder().decode(first.value), /tool_calls/)
+    await reader.cancel()
+    const events = await db.prepare("SELECT status, source FROM freellm_usage_events WHERE provider = 'prov-shim-cancel-after'").all<{ status: string; source: string }>()
+    assert.deepEqual(events.results, [{ status: 'aborted', source: 'flat_rate' }])
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('fully read buffered stream settles reported usage exactly once', async () => {
+  await addProvider('prov-shim-complete', 0, ['tools-shim'])
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => Response.json({ choices: [{ message: { role: 'assistant', content: '<tool_call>{"name":"get_current_time","arguments":{}}</tool_call>' }, finish_reason: 'stop' }], usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 } })) as typeof fetch
+  try {
+    const response = await chatCompletionsRequest({ messages: [{ role: 'user', content: 'time?' }], tools: [testTool], stream: true, stream_options: { include_usage: true } })
+    const text = await response.text()
+    assert.match(text, /"total_tokens":18/)
+    assert.match(text, /data: \[DONE\]/)
+    const events = await db.prepare("SELECT status, source, credits_charged FROM freellm_usage_events WHERE provider = 'prov-shim-complete'").all<{ status: string; source: string; credits_charged: number }>()
+    assert.deepEqual(events.results, [{ status: 'completed', source: 'reported', credits_charged: 18 }])
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('structured output with active tools does not route to a text-only shim', async () => {
+  await addProvider('prov-shim-structured', 0, ['tools-shim'])
+  const originalFetch = globalThis.fetch
+  let called = false
+  globalThis.fetch = (async () => { called = true; return Response.json({}) }) as typeof fetch
+  try {
+    const response = await chatCompletionsRequest({ messages: [{ role: 'user', content: 'time?' }], tools: [testTool], tool_choice: 'required', response_format: { type: 'json_object' } })
+    assert.equal(response.status, 400)
+    const body = await response.json() as { error: { code: string } }
+    assert.equal(body.error.code, 'unsupported_option')
+    assert.equal(called, false)
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('structured tool requests never fall back from native to shim', async () => {
+  await addProvider('prov-native-structured', 0, ['tools'])
+  await addProvider('prov-shim-structured-fallback', 0, ['tools-shim'])
+  const now = Date.now()
+  await db.batch([
+    db.prepare("UPDATE freellm_upstream_providers SET base_url = 'https://native.example/v1' WHERE id = 'prov-native-structured'"),
+    db.prepare("UPDATE freellm_upstream_providers SET base_url = 'https://shim.example/v1' WHERE id = 'prov-shim-structured-fallback'"),
+    db.prepare("INSERT INTO freellm_model_providers (id, model_id, upstream_provider_id, upstream_model, priority, active, messages_served, created_at, updated_at) VALUES ('mapping-native-structured', 'model_test', 'prov-native-structured', 'anthropic-model', 0, 1, 0, ?, ?)").bind(now, now),
+  ])
+  const originalFetch = globalThis.fetch
+  const hosts: string[] = []
+  globalThis.fetch = (async (input) => {
+    hosts.push(new URL(String(input)).host)
+    return new Response('unavailable', { status: 503 })
+  }) as typeof fetch
+  try {
+    const response = await chatCompletionsRequest({ messages: [{ role: 'user', content: 'time?' }], tools: [testTool], tool_choice: 'required', response_format: { type: 'json_object' } })
+    assert.equal(response.status, 502)
+    assert.deepEqual(hosts, ['native.example'])
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('shim permits JSON output with tools explicitly disabled', async () => {
+  await addProvider('prov-shim-structured-none', 0, ['tools-shim'])
+  const originalFetch = globalThis.fetch
+  let upstreamBody: Record<string, unknown> = {}
+  globalThis.fetch = (async (_input, init) => {
+    upstreamBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+    return Response.json({ choices: [{ message: { role: 'assistant', content: '{"ok":true}' }, finish_reason: 'stop' }], usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 } })
+  }) as typeof fetch
+  try {
+    const response = await chatCompletionsRequest({ messages: [{ role: 'user', content: 'say ok' }], tools: [testTool], tool_choice: 'none', response_format: { type: 'json_object' } })
+    assert.equal(response.status, 200)
+    assert.deepEqual(upstreamBody.response_format, { type: 'json_object' })
+    assert.equal(upstreamBody.tools, undefined)
+    const body = await response.json() as { choices: Array<{ message: { content: string } }> }
+    assert.deepEqual(JSON.parse(body.choices[0].message.content), { ok: true })
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('v1 reserves for the emulated prompt before calling upstream', async () => {
+  await addProvider('prov-v1-shim-reserve', 0, ['tools-shim'])
+  await db.prepare("UPDATE freellm_users SET balance_credits = 1500 WHERE id = 'user_test'").run()
+  const originalFetch = globalThis.fetch
+  let called = false
+  globalThis.fetch = (async () => { called = true; return Response.json({}) }) as typeof fetch
+  try {
+    const response = await chatCompletionsRequest({ max_tokens: 1, tools: [testTool], messages: [
+      { role: 'user', content: 'read result' },
+      { role: 'assistant', content: null, tool_calls: [{ id: 'call_large', type: 'function', function: { name: 'get_current_time', arguments: '{}' } }] },
+      { role: 'tool', tool_call_id: 'call_large', content: '"'.repeat(4000) },
+    ] })
+    assert.equal(response.status, 402)
+    assert.equal(called, false)
+  } finally {
+    globalThis.fetch = originalFetch
+    await db.prepare("UPDATE freellm_users SET balance_credits = 100000 WHERE id = 'user_test'").run()
+  }
+})

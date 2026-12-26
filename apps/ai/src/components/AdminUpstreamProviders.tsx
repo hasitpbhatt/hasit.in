@@ -488,6 +488,7 @@ function ModelCatalog({
   const [contextWindow, setContextWindow] = useState('')
   const [maxOutput, setMaxOutput] = useState('')
   const [capabilities, setCapabilities] = useState('')
+  const [toolMode, setToolMode] = useState('unsupported')
   const [supportsStreaming, setSupportsStreaming] = useState(true)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -570,7 +571,7 @@ function ModelCatalog({
       await api.post('/admin/upstream-models', {
         upstream_provider_id: provider.id,
         upstream_model: name,
-        capabilities: capabilityTags(capabilities),
+        capabilities: [...capabilityTags(capabilities).filter((tag) => tag !== 'tools' && tag !== 'tools-shim'), ...(toolMode === 'native' ? ['tools'] : toolMode === 'shim' ? ['tools-shim'] : [])],
         context_window: contextWindow.trim() ? Number(contextWindow) : null,
         max_output_tokens: maxOutput.trim() ? Number(maxOutput) : null,
         supports_streaming: supportsStreaming,
@@ -579,6 +580,7 @@ function ModelCatalog({
       setContextWindow('')
       setMaxOutput('')
       setCapabilities('')
+      setToolMode('unsupported')
       setSupportsStreaming(true)
       await onChanged()
     } catch (err) {
@@ -774,7 +776,8 @@ function ModelCatalog({
         <Field label="Model name"><input className="input num w-56" value={upstreamModel} onChange={(e) => setUpstreamModel(e.target.value)} placeholder="gemini-2.5-flash" /></Field>
         <Field label="Context window (optional)"><input className="input num w-32" value={contextWindow} onChange={(e) => setContextWindow(e.target.value)} inputMode="numeric" placeholder="128000" /></Field>
         <Field label="Max output (optional)"><input className="input num w-32" value={maxOutput} onChange={(e) => setMaxOutput(e.target.value)} inputMode="numeric" placeholder="32000" /></Field>
-        <Field label="Capabilities (optional)"><input className="input num w-40" value={capabilities} onChange={(e) => setCapabilities(e.target.value)} placeholder="vision, tools, coding" /></Field>
+        <Field label="Capabilities (optional)"><input className="input num w-40" value={capabilities} onChange={(e) => setCapabilities(e.target.value)} placeholder="vision, coding" /></Field>
+        <Field label="Tool calling"><select className="input" value={toolMode} onChange={(e) => setToolMode(e.target.value)}><option value="unsupported">Unsupported</option><option value="native">Native</option><option value="shim">Emulated (experimental)</option></select></Field>
         <label className="flex items-center gap-2 py-2 text-xs text-muted"><input type="checkbox" checked={supportsStreaming} onChange={(event) => setSupportsStreaming(event.target.checked)} />Supports streaming</label>
         <Button type="submit" disabled={busy}>{busy ? 'Adding…' : 'Add model'}</Button>
       </form>
@@ -799,6 +802,8 @@ function CapabilityEditor({
 }) {
   const [value, setValue] = useState(parseCapabilityTags(model.capabilities).join(', '))
   const [saving, setSaving] = useState(false)
+  const tags = capabilityTags(value)
+  const mode = tags.includes('tools') ? 'native' : tags.includes('tools-shim') ? 'shim' : 'unsupported'
 
   async function save(event: FormEvent) {
     event.preventDefault()
@@ -817,6 +822,11 @@ function CapabilityEditor({
 
   return (
     <form className="flex items-center gap-1.5" onSubmit={(event) => void save(event)}>
+      <label className="text-xs text-muted">Tool calling <select className="input" value={mode} disabled={disabled || saving} onChange={(event) => {
+        const rest = capabilityTags(value).filter((tag) => tag !== 'tools' && tag !== 'tools-shim')
+        const tag = event.target.value === 'native' ? 'tools' : event.target.value === 'shim' ? 'tools-shim' : ''
+        setValue([...rest, ...(tag ? [tag] : [])].join(', '))
+      }}><option value="unsupported">Unsupported</option><option value="native">Native</option><option value="shim">Emulated (experimental)</option></select></label>
       <span className="text-xs text-muted">Tags</span>
       <input
         className="input num w-40"
@@ -824,7 +834,7 @@ function CapabilityEditor({
         onChange={(event) => setValue(event.target.value)}
         disabled={disabled || saving}
         placeholder="vision, tools, coding"
-        title='Add "tools" only when the upstream model supports OpenAI-compatible function/tool calling.'
+        title='Use the Tool calling selector to choose native support or opt-in emulation.'
         aria-label={`Capabilities for ${model.upstream_model}`}
       />
       <Button type="submit" variant="secondary" size="sm" disabled={disabled || saving}>
