@@ -4,6 +4,17 @@ import { cors } from 'hono/cors';
 import { trx, toSettingsMap } from '../../../lib/db/trx-queries';
 import { parseRewards, formatTRX } from '../../../lib/validator';
 import { getClientIP } from '../../../lib/validator';
+import { resolveTrxHost } from '../../../lib/trx-host.ts';
+import {
+  maskTrxRecipient,
+  normalizeTrxRecipient,
+} from '../../../lib/trx-recipient.ts';
+import {
+  createTrxReferralLink,
+  resolveTrxReferral,
+  type ResolvedTrxReferral,
+} from '../../../lib/trx-referrals.ts';
+import { readClaimSession, validateCSRF } from '../../../middleware/session.ts';
 import type { Env } from '../../../env';
 
 export const apiRoutes = new Hono<{ Bindings: Env }>();
@@ -34,40 +45,95 @@ apiRoutes.get('/stats', async (c) => {
   });
 });
 
-// GET /api/referral/:address - Get referral stats
-apiRoutes.get('/referral/:address', async (c) => {
-  const address = c.req.param('address');
-  
-  if (!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(address)) {
-    return c.json({ error: 'Invalid address' }, 400);
+// POST /api/referral - Create an opaque referral link for a FaucetPay email.
+// The email travels in the POST body only; the returned URL contains a random
+// token, and D1 stores only that token's SHA-256 hash.
+apiRoutes.post('/referral', async (c) => {
+  const contentType = c.req.header('Content-Type') || '';
+  let body: Record<string, unknown> | FormData;
+  try {
+    const parsed: unknown = contentType.includes('application/json')
+      ? await c.req.json()
+      : await c.req.formData();
+    if (parsed instanceof FormData) {
+      body = parsed;
+    } else if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      body = parsed as Record<string, unknown>;
+    } else {
+      return c.json({ error: 'Invalid referral request body' }, 400);
+    }
+  } catch {
+    return c.json({ error: 'Invalid referral request body' }, 400);
   }
-  
-  const referred = await trx.refs.getReferredUsers(c.env.DB, address);
-  const count = referred.results.length;
-  
+  const value = (key: string): string => {
+    const entry = body instanceof FormData ? body.get(key) : body[key];
+    return typeof entry === 'string' ? entry : '';
+  };
+
+  const session = await readClaimSession(c.env, value('session'));
+  if (!session || !validateCSRF(session.csrf, value('csrf'))) {
+    return c.json({ error: 'Your referral session expired. Reload the page and try again.' }, 403);
+  }
+
+  const email = value('email');
+  const recipient = normalizeTrxRecipient(email);
+  if (!recipient || recipient.kind !== 'email') {
+    return c.json({ error: 'Enter a valid FaucetPay email.' }, 400);
+  }
+
+  try {
+    const created = await createTrxReferralLink(c.env.DB, recipient.value, resolveTrxHost(c.req.raw));
+    return c.json({ link: created.link }, 200, { 'Cache-Control': 'no-store' });
+  } catch (error) {
+    // Do not log the submitted email or return it in an error response.
+    console.error('trx referral link creation failed', error);
+    return c.json({ error: 'Referral links are temporarily unavailable. Try again later.' }, 503);
+  }
+});
+
+// GET /api/referral/:address - Get referral stats using an opaque token or a
+// legacy TRON address. Raw email addresses are not accepted in this public URL.
+apiRoutes.get('/referral/:address', async (c) => {
+  const value = c.req.param('address');
+  if (value.includes('@')) {
+    return c.json({ error: 'Use an opaque referral token instead of an email address' }, 400);
+  }
+
+  let referral: ResolvedTrxReferral | null;
+  try {
+    referral = await resolveTrxReferral(c.env.DB, value);
+  } catch (error) {
+    console.error('trx referral stats lookup failed', error);
+    return c.json({ error: 'Referral stats are temporarily unavailable' }, 503);
+  }
+  if (!referral) return c.json({ error: 'Invalid referral token or legacy address' }, 400);
+
+  const referred = await trx.refs.getReferredUsers(c.env.DB, referral.recipient.value);
   return c.json({
-    address,
-    referredCount: count,
-    referredUsers: referred.results.map(r => ({
-      address: r.address,
-      lastUsed: r.last_used,
+    // Mask email recipients here as well as in the public payout template.
+    address: maskTrxRecipient(referral.recipient.value),
+    referredCount: referred.results.length,
+    referredUsers: referred.results.map((row) => ({
+      address: maskTrxRecipient(String(row.address ?? '')),
+      lastUsed: row.last_used,
     })),
   });
 });
 
-// GET /api/claims/:address - Get user claim history
+// GET /api/claims/:address - Get user claim history. Email recipients are
+// normalized for the private lookup and masked in the public response.
 apiRoutes.get('/claims/:address', async (c) => {
-  const address = c.req.param('address');
-  const limit = parseInt(c.req.query('limit') || '20', 10);
-  
-  if (!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(address)) {
-    return c.json({ error: 'Invalid address' }, 400);
-  }
-  
+  const value = c.req.param('address');
+  const recipient = normalizeTrxRecipient(value);
+  if (!recipient) return c.json({ error: 'Invalid FaucetPay recipient' }, 400);
+  const address = recipient.value;
+  const parsedLimit = parseInt(c.req.query('limit') || '20', 10);
+  const limit = Number.isFinite(parsedLimit) ? Math.min(100, Math.max(1, parsedLimit)) : 20;
+
   const claims = await trx.claimlog.byAddress(c.env.DB, address, limit);
-  
+
   return c.json({
-    address,
+    address: maskTrxRecipient(address),
     claims: claims.results.map((row) => ({
       time: row.time,
       // Raw FaucetPay units, plus the display string so a consumer never has
@@ -78,25 +144,28 @@ apiRoutes.get('/claims/:address', async (c) => {
   });
 });
 
-// GET /api/eligibility/:address - Check if address can claim
+// GET /api/eligibility/:address - Check if a recipient can claim. The legacy
+// disallow_email_claiming flag is retired; new claims use normalized email.
 apiRoutes.get('/eligibility/:address', async (c) => {
-  const address = c.req.param('address');
-  const ip = getClientIP(c.req.raw);
-  
-  if (!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(address)) {
-    return c.json({ error: 'Invalid address' }, 400);
+  const value = c.req.param('address');
+  const recipient = normalizeTrxRecipient(value);
+  if (!recipient) return c.json({ error: 'Invalid FaucetPay recipient' }, 400);
+  const address = recipient.value;
+  if (recipient.kind !== 'email') {
+    return c.json({
+      eligible: false,
+      reason: 'New claims require a FaucetPay email',
+      recipient: maskTrxRecipient(address),
+      recipientKind: recipient.kind,
+    });
   }
-  
+  const ip = getClientIP(c.req.raw);
+
   const settings = await trx.settings.getAll(c.env.DB);
   const settingsMap = toSettingsMap(settings.results ?? []);
   const timer = parseInt(settingsMap.get('timer') || '5', 10) * 60 * 1000;
   const limit24h = parseInt(settingsMap.get('limit_number_of_claims_per_24h') || '3', 10);
-  const disallowEmail = settingsMap.get('disallow_email_claiming') === 'on';
-  
-  if (disallowEmail && address.includes('@')) {
-    return c.json({ eligible: false, reason: 'Email addresses not allowed' });
-  }
-  
+
   // Check IP time
   const ipResult = await trx.ips.getLastUsed(c.env.DB, ip);
   const ipTimeLeft = ipResult
@@ -121,6 +190,8 @@ apiRoutes.get('/eligibility/:address', async (c) => {
   
   return c.json({
     eligible,
+    recipient: maskTrxRecipient(address),
+    recipientKind: recipient.kind,
     ipTimeLeft: Math.ceil(ipTimeLeft / 1000 / 60),
     addressTimeLeft: Math.ceil(addrTimeLeft / 1000 / 60),
     claimsLeft,

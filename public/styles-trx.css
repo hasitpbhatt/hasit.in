@@ -228,21 +228,111 @@ a:hover, a:focus { color: var(--accent-hover); }
 .claim-instructions { margin: 0 0 16px; color: var(--text-secondary); }
 .claim-section label, .referral-section label { display: block; margin-bottom: 8px; color: var(--text-primary); font-weight: 600; }
 .claim-readiness { margin: 8px 0 0; color: var(--text-secondary); font-size: .875rem; text-align: center; }
-.claim-reveal { position: relative; display: grid; grid-template-columns: minmax(96px, 150px) minmax(0, 1fr); align-items: center; gap: 24px; margin: 24px 0; padding: 24px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-ui); background: var(--bg-elevated); box-shadow: var(--shadow-sm); }
-.claim-scan { position: relative; width: 132px; aspect-ratio: 1; justify-self: center; overflow: hidden; border: 2px solid var(--accent); border-radius: 50%; background: repeating-radial-gradient(circle, transparent 0 18px, var(--border) 19px 20px), linear-gradient(135deg, var(--bg-subtle), var(--bg-elevated)); }
-.claim-scan::before { position: absolute; inset: 0; content: ''; background: conic-gradient(from 0deg, transparent 0 78%, color-mix(in srgb, var(--accent) 42%, transparent) 100%); border-radius: 50%; opacity: 0; }
-.claim-scan span { position: absolute; top: 50%; left: 50%; width: 44%; height: 2px; transform-origin: left center; background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+.claim-reveal {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(120px, 170px) minmax(0, 1fr);
+    align-items: center;
+    gap: 24px;
+    margin: 24px 0;
+    padding: 24px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-ui);
+    background: linear-gradient(135deg, var(--bg-elevated), var(--bg-subtle));
+    box-shadow: var(--shadow-sm);
+}
+.claim-scan {
+    position: relative;
+    width: 156px;
+    aspect-ratio: 1;
+    justify-self: center;
+    overflow: hidden;
+    border: 2px solid var(--accent);
+    border-radius: 50%;
+    background:
+        radial-gradient(circle at center, var(--accent-subtle) 0 3px, transparent 4px),
+        repeating-radial-gradient(circle, transparent 0 20px, var(--border) 21px 22px),
+        linear-gradient(135deg, var(--bg-subtle), var(--bg-elevated));
+    box-shadow: 0 0 0 6px var(--accent-subtle), 0 10px 28px rgba(0, 0, 0, .18);
+}
+.claim-scan::before {
+    position: absolute;
+    inset: 0;
+    content: '';
+    border-radius: 50%;
+    background: var(--accent-subtle);
+    background: conic-gradient(from 0deg, transparent 0 68%, var(--accent) 100%);
+    opacity: 0;
+    transform: rotate(0deg);
+}
+.claim-scan::after {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 12px;
+    height: 12px;
+    content: '';
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 14px var(--accent);
+}
+.claim-scan-needle {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: 1;
+    width: 48%;
+    height: 3px;
+    transform-origin: left center;
+    transform: rotate(0deg);
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--accent), var(--success));
+    box-shadow: 0 0 12px var(--accent);
+}
+.claim-scan-core {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+    border: 1px solid var(--accent);
+    border-radius: 50%;
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    font: 700 10px var(--font-ui);
+    letter-spacing: .08em;
+}
 .claim-scan.is-scanning::before { opacity: 1; animation: claim-scan-sweep 2.4s ease-out forwards; }
-.claim-scan.is-scanning span { animation: claim-scan-needle 2.4s ease-out forwards; }
-.claim-scan.is-complete::before { opacity: .45; }
+.claim-scan.is-scanning .claim-scan-needle { animation: claim-scan-needle 2.4s ease-out forwards; }
+.claim-scan.is-scanning::after { animation: claim-scan-pulse 1.2s ease-out 2; }
+.claim-scan.is-complete::before { opacity: .35; transform: rotate(300deg); }
+.claim-scan.is-complete .claim-scan-core { border-color: var(--success); color: var(--success); }
 .claim-reveal-kicker { color: var(--success); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; font-size: .8rem; }
 .claim-reveal-copy h2 { margin: 4px 0 8px; }
 .claim-reveal-note { color: var(--text-secondary); font-size: .9rem; }
 .claim-scan-skip { padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-ui); color: var(--text-primary); background: var(--bg-subtle); }
+.claim-scan-skip[hidden] { display: none; }
 @keyframes claim-scan-sweep { from { transform: rotate(0); } to { transform: rotate(300deg); } }
 @keyframes claim-scan-needle { from { transform: rotate(0); } to { transform: rotate(300deg); } }
-@media (max-width: 560px) { .claim-reveal { grid-template-columns: 1fr; text-align: center; } }
-@media (prefers-reduced-motion: reduce) { .claim-scan.is-scanning::before, .claim-scan.is-scanning span { animation: none; } }
+@keyframes claim-scan-pulse {
+    0% { box-shadow: 0 0 0 0 var(--accent); }
+    100% { box-shadow: 0 0 0 18px transparent; }
+}
+@media (max-width: 560px) {
+    .claim-reveal { grid-template-columns: 1fr; text-align: center; }
+    .claim-scan { width: 132px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .claim-scan.is-scanning::before,
+    .claim-scan.is-scanning .claim-scan-needle,
+    .claim-scan.is-scanning::after { animation: none; }
+}
 .form-group { margin-bottom: 20px; }
 .form-control {
     width: 100%;
@@ -470,3 +560,36 @@ a:hover, a:focus { color: var(--accent-hover); }
 .input-group .form-control { flex: 1 1 auto; width: auto; min-width: 0; }
 .input-group-btn { display: flex; width: auto; flex: 0 0 auto; }
 .input-group-btn .btn { padding: var(--space-2) var(--space-4); font-size: 1rem; }
+
+/* Shared HP wallet: the action is visible before the claim form and remains
+   available during cooldown. It never implies that TRX withdrawal is required. */
+.hp-wallet {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 20px;
+    align-items: center;
+    margin: 20px 0;
+    padding: var(--space-4) var(--space-5);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-ui);
+    background: var(--accent-subtle);
+}
+.hp-wallet-copy h2 { margin: 0 0 var(--space-2); color: var(--text-primary); }
+.hp-wallet-copy p, .hp-wallet-action p { margin: 0; color: var(--text-secondary); font-size: .9rem; }
+.hp-wallet-kicker { color: var(--accent) !important; font-size: .76rem !important; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.hp-wallet-journey { margin: var(--space-2) 0 0; color: var(--accent) !important; font-weight: 600; }
+.hp-wallet-action { display: grid; justify-items: end; gap: var(--space-2); text-align: right; }
+.hp-wallet-action .btn { white-space: nowrap; }
+.hp-wallet-unavailable { border-color: var(--border-strong); background: var(--bg-subtle); }
+.referral-copy-status { min-height: 1.4em; margin: 8px 0 0; color: var(--success); font-size: .9rem; }
+.referral-address-editor { margin-bottom: 16px; }
+#referral-link:disabled { color: var(--text-tertiary); background: var(--bg-subtle); }
+#copy-referral:disabled { cursor: not-allowed; opacity: .55; }
+
+@media (max-width: 700px) {
+    .hp-wallet { grid-template-columns: 1fr; gap: var(--space-4); padding: var(--space-4); }
+    .hp-wallet-action { justify-items: start; text-align: left; }
+    .input-group { flex-wrap: wrap; }
+    .input-group .form-control { flex-basis: 100%; }
+    .input-group-btn, .input-group-btn .btn { width: 100%; }
+}

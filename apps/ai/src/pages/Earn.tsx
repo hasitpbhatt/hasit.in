@@ -8,6 +8,7 @@ import ArcadePanel, { type ArcadeSessionStats } from '../components/ArcadePanel'
 import TodayCard from '../components/TodayCard'
 import EarnTile from '../components/EarnTile'
 import EarnOnboarding from '../components/EarnOnboarding'
+import HpConversion from '../components/HpConversion'
 import InviteComposer from '../components/InviteComposer'
 import WeeklyQuests from '../components/WeeklyQuests'
 import Leaderboards from '../components/Leaderboards'
@@ -235,16 +236,19 @@ export default function Earn() {
 
   if (!user) {
     return (
-      <Card className="mx-auto max-w-md p-8 text-center">
-        <h1 className="text-lg font-semibold">Earn credits</h1>
-        <p className="mt-2 text-sm text-muted">
-          Credits spend 1:1 on tokens in The Pool. Sign in to check in daily, invite friends, and
-          redeem promo codes.
-        </p>
-        <div className="mt-4 flex justify-center gap-3">
-          <Link to={loginHref('/earn')} className="btn-primary">Sign in with Google</Link>
-        </div>
-      </Card>
+      <div className="mx-auto flex max-w-2xl flex-col gap-4">
+        <HpConversion user={null} />
+        <Card className="p-8 text-center">
+          <h1 className="text-lg font-semibold">Earn credits</h1>
+          <p className="mt-2 text-sm text-muted">
+            Credits spend 1:1 on tokens in The Pool. Sign in to check in daily, invite friends, and
+            redeem promo codes. HP conversion is optional and only needs sign-in when you choose it.
+          </p>
+          <div className="mt-4 flex justify-center gap-3">
+            <Link to={loginHref('/earn')} className="btn-primary">Sign in with Google</Link>
+          </div>
+        </Card>
+      </div>
     )
   }
 
@@ -498,6 +502,11 @@ export default function Earn() {
         {creditsToMessages(state?.checkin.today_reward ?? 50_000)} today · base reward may be capped by the shared daily pool
       </p>
         </div>
+
+        <HpConversion
+          user={user}
+          onConverted={async () => { await Promise.all([load(), refresh()]) }}
+        />
 
       {loadError && !state && (
         <Card className="p-4 text-center">

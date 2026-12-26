@@ -62,9 +62,9 @@ test('a failed claim redirects to the form with a flash instead of returning JSO
   const gates = claim.match(/return flashBack\(c,/g) ?? [];
   // 7 original gates, plus 5 added with the claim lock: two lock-acquisition
   // failures (IP, address), the cooldown and daily-limit re-checks run while
-  // the lock is held, and the spent-session check. Update this count when
-  // adding a rejection path.
-  assert.equal(gates.length, 12, `expected 12 rejected-claim paths, found ${gates.length}`);
+  // the lock is held, and the spent-session check. Email-only validation
+  // consolidates the old TRON and email-block gates into one recipient gate.
+  assert.equal(gates.length, 11, `expected 11 rejected-claim paths, found ${gates.length}`);
 });
 
 test('the rejected-claim helper redirects with a flash cookie', () => {

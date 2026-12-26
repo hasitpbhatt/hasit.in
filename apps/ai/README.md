@@ -84,6 +84,38 @@ Aliases carry `access_tier` (`free` | `pro` | `enterprise`, default `free`); use
 
 `scoped_only` aliases spend only alias-scoped grants. Provider retry cooldown is per config (`cooldown_ms`, default 30m, max 7 days), doubling per consecutive failure up to 8x the base.
 
+## Shared HP pilot
+
+Root migrations `migrations/020_shared_hp_wallet.sql` and
+`migrations/021_hp_wallet_links.sql` add the anonymous Hasit Points wallet, its
+ledger, idempotent HP→AI redemption receipts, and explicit account links. Apply
+these files explicitly before deploying the HP routes; do not use the root
+full-chain replay as a shortcut because historical migrations include
+non-idempotent statements. The HP-specific harness covers their fresh and repeated
+application, but the full historical chain and remote schema still need a separate
+migration review. No remote migration or deployment is performed by the app build.
+
+- TRX claims remain anonymous and keep their existing FaucetPay payout. A
+  successful claim can additionally earn HP in the browser's shared HttpOnly
+  wallet; the raw wallet token is never stored in D1 or put in a URL.
+- Pilot ratios are **10 faucet reward units = 1 HP** and **1 HP = 1 AI credit**.
+  `HP_TRX_UNITS_PER_HP` and `HP_AI_CREDITS_PER_HP` are integer-string environment
+  overrides in `wrangler.toml`.
+- `GET /api/hp/conversion` is a read-only wallet preview and does not require an
+  AI session. `GET /api/hp/activity` returns the wallet-scoped local receipt
+  timeline. `POST /api/hp/convert` requires a verified central Hasit AI JWT and
+  the same wallet cookie. Conversion is explicit, never automatic after login.
+- `POST /api/hp/wallet/link` explicitly links the current cookie wallet after
+  verified sign-in. Authenticated `GET /api/hp/wallet` and
+  `GET /api/hp/linked/activity?wallet_id=...` support recovery on another device;
+  conversion can select an owned linked wallet without its original cookie.
+- Redemption uses a client retry key and one atomic D1 batch. Replaying a
+  completed key returns its receipt without crediting again; insufficient HP
+  cannot mint AI credits. The success receipt links to the existing `/chat`
+  flow, and the Earn page refreshes the AI balance after conversion.
+- Fitness reward scrip and fitness entitlements remain separate balances. HP does
+  not silently replace or merge those balances.
+
 ## Support
 
 Need help? Email `help@hasit.in`. We usually respond within 2 hours.

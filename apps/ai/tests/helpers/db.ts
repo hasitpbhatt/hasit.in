@@ -47,6 +47,8 @@ export async function createTestDb(): Promise<{ db: D1Database; dispose: () => P
     '018_ai_usage_attribution.sql',
     '019_ai_memory_match_state.sql',
     '019_expiring_bonus_buckets.sql',
+    '020_shared_hp_wallet.sql',
+    '021_hp_wallet_links.sql',
   ]) {
     const sql = readFileSync(join(rootMigrationsDir, name), 'utf8')
     const statements = splitStatements(sql).map((chunk) => db.prepare(chunk))
