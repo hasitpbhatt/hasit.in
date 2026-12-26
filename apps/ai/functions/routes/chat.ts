@@ -657,9 +657,12 @@ app.get('/api/models', async (c) => {
       (row.usable_keys ?? 0) > 0
     if (configServes) {
       entry.serves = true
-      for (const capability of parseCapabilities(row.um_capabilities)) {
+      for (let capability of parseCapabilities(row.um_capabilities)) {
         if (capability === 'vision') entry.visionServable = true
-        if (capability === 'tools') entry.toolsServable = true
+        if (capability === 'tools' || capability === 'tools-shim') {
+          entry.toolsServable = true
+          capability = 'tools'
+        }
         if (!entry.capabilities.includes(capability)) entry.capabilities.push(capability)
       }
     }

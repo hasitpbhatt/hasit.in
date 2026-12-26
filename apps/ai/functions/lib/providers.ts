@@ -36,6 +36,7 @@
 // time so concurrent traffic spreads across keys.
 
 import { decryptSecret } from './crypto'
+import { shimMessages, shimResponse } from './tool-shim'
 import type { ChatMessage } from './openai-messages'
 export type { ChatMessage }
 import type { ToolChoice, ToolDefinition } from './tools'
@@ -132,7 +133,7 @@ export function aliasSupportsTools(alias: AliasWithProviders): boolean {
     (provider) =>
       provider.active !== 0 &&
       provider.upstream.status !== 'disabled' &&
-      provider.upstream.model_capabilities.includes('tools') &&
+      (provider.upstream.model_capabilities.includes('tools') || provider.upstream.model_capabilities.includes('tools-shim')) &&
       provider.upstream.keys.some((key) => key.status !== 'disabled'),
   )
 }
@@ -279,7 +280,7 @@ export async function resolveCandidates(
   if (opts.requiredCapabilities && opts.requiredCapabilities.length > 0) {
     const req = opts.requiredCapabilities
     usable = usable.filter((p) =>
-      req.every((cap) => p.upstream.model_capabilities.includes(cap))
+      req.every((cap) => p.upstream.model_capabilities.includes(cap) || (cap === 'tools' && p.upstream.model_capabilities.includes('tools-shim')))
     )
     if (usable.length === 0) return []
   }
@@ -823,6 +824,10 @@ export async function openCall(
 > {
   const candidates = await resolveCandidates(env, alias, Date.now(), { requiredCapabilities: options.requiredCapabilities })
   if (candidates.length === 0) return { error: 'no usable provider configs' }
+  if (options.requiredCapabilities?.includes('tools')) {
+    // Keep the router's order within each tier; use emulation only as fallback.
+    candidates.sort((a, b) => Number(!a.upstream.model_capabilities.includes('tools')) - Number(!b.upstream.model_capabilities.includes('tools')))
+  }
 
   // A caller with a shorter client-side timeout (fitness uses 60s) must get a
   // response before it aborts. Cap the whole failover walk, not just one fetch.
@@ -856,7 +861,8 @@ export async function openCall(
         triedKeys.add(selected.key.id)
         attemptNumber += 1
 
-        const supportsStreaming = candidate.upstream.supports_streaming === 1
+        const shim = candidate.upstream.model_capabilities.includes('tools-shim') && !candidate.upstream.model_capabilities.includes('tools') && (Boolean(options.tools?.length) || messages.some((message) => message.role === 'tool' || message.tool_calls?.length))
+        const supportsStreaming = !shim && candidate.upstream.supports_streaming === 1
         let fallThroughToNonStreaming = !supportsStreaming
 
         if (supportsStreaming) {
@@ -924,21 +930,48 @@ export async function openCall(
         }
 
         if (fallThroughToNonStreaming) {
-          // Non-streaming fallback
-          const { response, usage } = await callProviderNonStreaming(
+          // Non-streaming fallback. Local prompt conversion errors must not
+          // cool down an otherwise healthy upstream endpoint.
+          let upstreamMessages = messages
+          if (shim) {
+            try {
+              upstreamMessages = shimMessages(messages, options.tools ?? [], options.toolChoice, options.parallelToolCalls)
+            } catch {
+              lastError = 'invalid emulated tool request'
+              break
+            }
+          }
+          const result = await callProviderNonStreaming(
             { id: candidate.id, base_url: candidate.upstream.base_url, upstream_model: candidate.upstream_model },
             selected.apiKey,
-            messages,
+            upstreamMessages,
             {
               maxTokens: options.maxTokens,
               sampling: options.sampling,
               responseFormat: options.responseFormat,
-              tools: options.tools,
+              tools: shim ? undefined : options.tools,
               toolChoice: options.toolChoice,
               parallelToolCalls: options.parallelToolCalls,
               timeoutMs: attemptTimeout,
             },
           )
+          const usage = result.usage
+          let response = result.response
+          if (shim) {
+            try {
+              response = await shimResponse(response, options.tools ?? [], options.toolChoice, options.parallelToolCalls)
+            } catch {
+              // Local emulation errors are not evidence that the upstream is down.
+              lastError = 'invalid emulated tool response'
+              break
+            }
+          }
+          // A format/validation failure is not an endpoint outage. Try the next
+          // config without cooling every model sharing this provider.
+          if (shim && result.response.ok && !response.ok) {
+            lastError = 'invalid emulated tool response'
+            break
+          }
           if (response.ok) {
             if (options.telemetry) {
               recordProviderAttempt(env, {

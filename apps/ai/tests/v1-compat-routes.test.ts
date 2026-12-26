@@ -759,3 +759,73 @@ test('/v1/chat/completions reports finish_reason tool_calls when an upstream say
     globalThis.fetch = originalFetch
   }
 })
+
+test('emulated calls are returned as OpenAI and Anthropic streaming events', async () => {
+  await addProvider('prov-emulated-stream', 1, ['tools-shim'])
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async (_input, init) => {
+    const body = JSON.parse(String(init?.body)) as { stream: boolean; tools?: unknown }
+    assert.equal(body.stream, false)
+    assert.equal(body.tools, undefined)
+    return Response.json({ choices: [{ message: { role: 'assistant', content: '<tool_call>{"name":"get_current_time","arguments":{"timezone":"UTC"}}</tool_call>' }, finish_reason: 'stop' }], usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 } })
+  }) as typeof fetch
+  try {
+    const openai = await chatCompletionsRequest({ messages: [{ role: 'user', content: 'time?' }], tools: [testTool], stream: true })
+    assert.equal(openai.status, 200)
+    assert.match(openai.headers.get('content-type') ?? '', /text\/event-stream/)
+    const stream = await openai.text()
+    assert.match(stream, /"tool_calls"/)
+    assert.match(stream, /"finish_reason":"tool_calls"/)
+    assert.doesNotMatch(stream, /<tool_call>/)
+    const anthropic = await messagesRequest({ tools: [{ name: 'get_current_time', input_schema: testTool.function.parameters }], stream: true })
+    assert.equal(anthropic.status, 200)
+    const events = await anthropic.text()
+    assert.match(events, /"type":"tool_use"/)
+    assert.match(events, /"stop_reason":"tool_use"/)
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('cancelled buffered tool stream settles as aborted, not completed', async () => {
+  await addProvider('prov-shim-cancel-before', 0, ['tools-shim'])
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => Response.json({ choices: [{ message: { role: 'assistant', content: '<tool_call>{"name":"get_current_time","arguments":{}}</tool_call>' }, finish_reason: 'stop' }], usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 } })) as typeof fetch
+  try {
+    const response = await chatCompletionsRequest({ messages: [{ role: 'user', content: 'time?' }], tools: [testTool], stream: true })
+    assert.equal(response.status, 200)
+    assert.ok(response.body)
+    await response.body.cancel()
+    const event = await db.prepare("SELECT status, source FROM freellm_usage_events WHERE provider = 'prov-shim-cancel-before'").first<{ status: string; source: string }>()
+    assert.equal(event?.status, 'aborted')
+    assert.equal(event?.source, 'flat_rate')
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('buffered stream cancellation after first chunk is aborted exactly once', async () => {
+  await addProvider('prov-shim-cancel-after', 0, ['tools-shim'])
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => Response.json({ choices: [{ message: { role: 'assistant', content: '<tool_call>{"name":"get_current_time","arguments":{}}</tool_call>' }, finish_reason: 'stop' }], usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 } })) as typeof fetch
+  try {
+    const response = await chatCompletionsRequest({ messages: [{ role: 'user', content: 'time?' }], tools: [testTool], stream: true })
+    const reader = response.body!.getReader()
+    const first = await reader.read()
+    assert.equal(first.done, false)
+    assert.match(new TextDecoder().decode(first.value), /tool_calls/)
+    await reader.cancel()
+    const events = await db.prepare("SELECT status, source FROM freellm_usage_events WHERE provider = 'prov-shim-cancel-after'").all<{ status: string; source: string }>()
+    assert.deepEqual(events.results, [{ status: 'aborted', source: 'flat_rate' }])
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('fully read buffered stream settles reported usage exactly once', async () => {
+  await addProvider('prov-shim-complete', 0, ['tools-shim'])
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => Response.json({ choices: [{ message: { role: 'assistant', content: '<tool_call>{"name":"get_current_time","arguments":{}}</tool_call>' }, finish_reason: 'stop' }], usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 } })) as typeof fetch
+  try {
+    const response = await chatCompletionsRequest({ messages: [{ role: 'user', content: 'time?' }], tools: [testTool], stream: true, stream_options: { include_usage: true } })
+    const text = await response.text()
+    assert.match(text, /"total_tokens":18/)
+    assert.match(text, /data: \[DONE\]/)
+    const events = await db.prepare("SELECT status, source, credits_charged FROM freellm_usage_events WHERE provider = 'prov-shim-complete'").all<{ status: string; source: string; credits_charged: number }>()
+    assert.deepEqual(events.results, [{ status: 'completed', source: 'reported', credits_charged: 18 }])
+  } finally { globalThis.fetch = originalFetch }
+})

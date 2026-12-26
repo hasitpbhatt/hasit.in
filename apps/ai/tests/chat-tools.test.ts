@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import type { D1Database } from '@cloudflare/workers-types'
 import { signJWT } from '../../../src/lib/auth/jwt'
 import chatRoutes from '../functions/routes/chat'
+import adminRoutes from '../functions/routes/admin'
 import openAiRoutes from '../functions/routes/openai'
 import { encryptSecret } from '../functions/lib/crypto'
 import type { Bindings } from '../functions/lib/types'
@@ -497,4 +498,175 @@ test('Chat UI client and /api/chat complete a two-round tool conversation end to
   } finally {
     globalThis.fetch = originalFetch
   }
+})
+
+test('/api/chat emulates tool calls for an opt-in text-only provider', async () => {
+  await addProvider('prov-chat-shim', ['tools-shim'], 0)
+  const originalFetch = globalThis.fetch
+  let upstreamBody: Record<string, unknown> = {}
+  globalThis.fetch = (async (_input, init) => {
+    upstreamBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+    return Response.json({ choices: [{ index: 0, message: { role: 'assistant', content: '<tool_call>{"name":"get_current_time","arguments":{"timezone":"UTC"}}</tool_call>' }, finish_reason: 'stop' }], usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 } })
+  }) as typeof fetch
+  try {
+    const response = await chatRequest({ messages: [{ role: 'user', content: 'what time is it?' }], tools: [testTool] })
+    assert.equal(response.status, 200)
+    assert.equal(upstreamBody.tools, undefined)
+    const body = await response.json() as { choices: Array<{ message: { tool_calls: Array<{ function: { name: string; arguments: string } }> }; finish_reason: string }> }
+    assert.equal(body.choices[0].finish_reason, 'tool_calls')
+    assert.equal(body.choices[0].message.tool_calls[0].function.name, 'get_current_time')
+    assert.deepEqual(JSON.parse(body.choices[0].message.tool_calls[0].function.arguments), { timezone: 'UTC' })
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('catalogs advertise shim as tools without exposing internal tag', async () => {
+  await addProvider('prov-catalog-shim', ['tools-shim'])
+  const a = await chatRoutes.request('/api/models', {}, env)
+  const b = await openAiRoutes.request('/v1/models', {}, env)
+  const apiModel = (await a.json() as { models: Array<{ slug: string; capabilities: string[] }> }).models.find(m => m.slug === 'test-model')!
+  const v1Model = (await b.json() as { data: Array<{ id: string; capabilities: string[] }> }).data.find(m => m.id === 'test-model')!
+  for (const model of [apiModel, v1Model]) {
+    assert.ok(model.capabilities.includes('tools'))
+    assert.ok(!model.capabilities.includes('tools-shim'))
+  }
+})
+
+test('shim rewrites tool history and does not send tool fields upstream', async () => {
+  await addProvider('prov-shim-history', ['tools-shim'], 1)
+  const originalFetch = globalThis.fetch
+  let upstreamBody: Record<string, unknown> = {}
+  globalThis.fetch = (async (_input, init) => {
+    upstreamBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+    return Response.json({ choices: [{ message: { role: 'assistant', content: 'It is UTC.' }, finish_reason: 'stop' }], usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 } })
+  }) as typeof fetch
+  try {
+    const response = await chatRequest({ messages: [
+      { role: 'user', content: 'time?' },
+      { role: 'assistant', content: null, tool_calls: [{ id: 'call_abc', type: 'function', function: { name: 'get_current_time', arguments: '{"timezone":"UTC"}' } }] },
+      { role: 'tool', tool_call_id: 'call_abc', content: 'UTC' },
+    ], tools: [testTool] })
+    assert.equal(response.status, 200)
+    assert.equal(upstreamBody.stream, false)
+    assert.equal(upstreamBody.tools, undefined)
+    const messages = upstreamBody.messages as Array<{ role: string; content: string; tool_calls?: unknown; tool_call_id?: unknown }>
+    assert.ok(messages.some(m => m.content?.includes('<tool_call>')))
+    assert.ok(messages.some(m => m.role === 'user' && m.content.includes('UTC')))
+    assert.ok(messages.every(m => m.role !== 'tool' && !m.tool_calls && !m.tool_call_id))
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('shim rejects invalid calls without charging', async () => {
+  await addProvider('prov-shim-invalid', ['tools-shim'], 0)
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => Response.json({ choices: [{ message: { role: 'assistant', content: '<tool_call>{"name":"get_current_time","arguments":{"timezone":12}}</tool_call>' }, finish_reason: 'stop' }], usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 } })) as typeof fetch
+  try {
+    const response = await chatRequest({ messages: [{ role: 'user', content: 'time?' }], tools: [testTool] })
+    assert.equal(response.status, 502)
+    assert.equal((await response.json() as { error: string }).error, 'upstream_failed')
+  } finally { globalThis.fetch = originalFetch }
+})
+
+
+test('admin can opt an upstream model in and out of tool emulation', async () => {
+  await addProvider('prov-admin-shim', [])
+  await db.prepare("UPDATE freellm_users SET role = 'admin' WHERE id = 'user_test'").run()
+  const request = (capabilities: string[]) => adminRoutes.request('/api/admin/upstream-models/prov-admin-shim/chat-tools-model', {
+    method: 'PATCH', headers: { Authorization: `Bearer ${chatJwt}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ capabilities }),
+  }, env)
+  try {
+    assert.equal((await request(['tools-shim'])).status, 200)
+    const models = await chatRoutes.request('/api/models', {}, env)
+    const model = (await models.json() as { models: Array<{ slug: string; capabilities: string[] }> }).models.find(m => m.slug === 'test-model')!
+    assert.ok(model.capabilities.includes('tools'))
+    assert.equal((await request([])).status, 200)
+    const after = await chatRoutes.request('/api/models', {}, env)
+    assert.equal((await after.json() as { models: Array<{ slug: string; capabilities: string[] }> }).models.find(m => m.slug === 'test-model')!.capabilities.includes('tools'), false)
+  } finally { await db.prepare("UPDATE freellm_users SET role = 'user' WHERE id = 'user_test'").run() }
+})
+
+test('shim enforces required tool choice and rejects incomplete markup', async () => {
+  await addProvider('prov-shim-required', ['tools-shim'], 0)
+  const originalFetch = globalThis.fetch
+  let text = 'I cannot use tools.'
+  globalThis.fetch = (async () => Response.json({ choices: [{ message: { role: 'assistant', content: text }, finish_reason: 'stop' }], usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 } })) as typeof fetch
+  try {
+    const required = await chatRequest({ messages: [{ role: 'user', content: 'time?' }], tools: [testTool], tool_choice: 'required' })
+    assert.equal(required.status, 502)
+    text = '<tool_call>{"name":"get_current_time"'
+    const truncated = await chatRequest({ messages: [{ role: 'user', content: 'time?' }], tools: [testTool] })
+    assert.equal(truncated.status, 502)
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('deep caller schemas cannot put a healthy shim provider into cooldown', async () => {
+  await addProvider('prov-shim-deep-schema', ['tools-shim'], 0)
+  const schema = JSON.parse('{"items":'.repeat(3000) + '{}' + '}'.repeat(3000)) as Record<string, unknown>
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => Response.json({ choices: [{ message: { role: 'assistant', content: '<tool_call>{"name":"run","arguments":{}}</tool_call>' }, finish_reason: 'stop' }] })) as typeof fetch
+  try {
+    const response = await chatRequest({ messages: [{ role: 'user', content: 'run' }], tools: [{ type: 'function', function: { name: 'run', parameters: schema } }] })
+    assert.ok([400, 502].includes(response.status))
+    const provider = await db.prepare("SELECT status, consecutive_failures, cooldown_until FROM freellm_upstream_providers WHERE id = 'prov-shim-deep-schema'").first<{ status: string; consecutive_failures: number; cooldown_until: number | null }>()
+    assert.equal(provider?.status, 'live')
+    assert.equal(provider?.consecutive_failures, 0)
+    assert.equal(provider?.cooldown_until, null)
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('shim accepts null or empty tool_calls on an otherwise valid upstream message', async () => {
+  await addProvider('prov-shim-null-calls', ['tools-shim'], 0)
+  const originalFetch = globalThis.fetch
+  let toolCalls: unknown = null
+  globalThis.fetch = (async () => Response.json({ choices: [{ message: { role: 'assistant', content: 'Hello', tool_calls: toolCalls }, finish_reason: 'stop' }] })) as typeof fetch
+  try {
+    for (const value of [null, []]) {
+      toolCalls = value
+      const response = await chatRequest({ messages: [{ role: 'user', content: 'hello' }], tools: [testTool] })
+      assert.equal(response.status, 200)
+      const body = await response.json() as { choices: Array<{ message: { content: string } }> }
+      assert.equal(body.choices[0].message.content, 'Hello')
+    }
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('shim preserves closing-tag text inside valid JSON tool arguments', async () => {
+  await addProvider('prov-shim-delimiter', ['tools-shim'], 0)
+  const originalFetch = globalThis.fetch
+  const argument = 'before </tool_call> \\\"quoted\\\" { after'
+  globalThis.fetch = (async () => Response.json({ choices: [{ message: { role: 'assistant', content: `<tool_call>${JSON.stringify({ name: 'write', arguments: { text: argument } })}</tool_call>` }, finish_reason: 'stop' }] })) as typeof fetch
+  try {
+    const response = await chatRequest({ messages: [{ role: 'user', content: 'write this' }], tools: [{ type: 'function', function: { name: 'write', parameters: { type: 'object', properties: { text: { type: 'string' } } } } }] })
+    assert.equal(response.status, 200)
+    const body = await response.json() as { choices: Array<{ message: { tool_calls: Array<{ function: { arguments: string } }> } }> }
+    assert.equal(JSON.parse(body.choices[0].message.tool_calls[0].function.arguments).text, argument)
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('shim validates JSON Schema string lengths in Unicode code points', async () => {
+  await addProvider('prov-shim-unicode', ['tools-shim'], 0)
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => Response.json({ choices: [{ message: { role: 'assistant', content: `<tool_call>${JSON.stringify({ name: 'write', arguments: { text: '🌍' } })}</tool_call>` }, finish_reason: 'stop' }] })) as typeof fetch
+  try {
+    const response = await chatRequest({ messages: [{ role: 'user', content: 'write' }], tools: [{ type: 'function', function: { name: 'write', parameters: { type: 'object', properties: { text: { type: 'string', minLength: 1, maxLength: 1 } } } } }] })
+    assert.equal(response.status, 200)
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('shim merges caller system instructions into one upstream system message', async () => {
+  await addProvider('prov-shim-system', ['tools-shim'], 0)
+  const originalFetch = globalThis.fetch
+  let messages: Array<{ role: string; content: string }> = []
+  globalThis.fetch = (async (_input, init) => {
+    messages = (JSON.parse(String(init?.body)) as { messages: typeof messages }).messages
+    if (messages.filter(m => m.role === 'system').length !== 1 || messages[0]?.role !== 'system') return new Response('Only one system message is allowed', { status: 400 })
+    return Response.json({ choices: [{ message: { role: 'assistant', content: 'Hello' }, finish_reason: 'stop' }] })
+  }) as typeof fetch
+  try {
+    const response = await chatRequest({ messages: [{ role: 'system', content: 'Respond concisely.' }, { role: 'user', content: 'hello' }], tools: [testTool] })
+    assert.equal(response.status, 200)
+    assert.match(messages[0].content, /Respond concisely/)
+    assert.match(messages[0].content, /get_current_time/)
+  } finally { globalThis.fetch = originalFetch }
 })

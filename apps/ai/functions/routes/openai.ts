@@ -199,9 +199,12 @@ app.get('/v1/models', async (c) => {
       (row.provider_cooldown_until == null || row.provider_cooldown_until <= now) &&
       (row.usable_keys ?? 0) > 0
     if (configServes) {
-      for (const capability of parseCapabilities(row.um_capabilities)) {
+      for (let capability of parseCapabilities(row.um_capabilities)) {
         if (capability === 'vision') entry.visionServable = true
-        if (capability === 'tools') entry.toolsServable = true
+        if (capability === 'tools' || capability === 'tools-shim') {
+          entry.toolsServable = true
+          capability = 'tools'
+        }
         entry.capabilities.add(capability)
       }
     }
@@ -846,6 +849,44 @@ app.post('/v1/chat/completions', openAiGatewayAuth, async (c) => {
         provider: provider.upstream.label,
       },
     })
+  }
+
+  // A non-streaming upstream (including the emulation shim) has already
+  // completed. Emit its validated result as OpenAI chunks for stream callers.
+  if (!streaming) {
+    const data = await response.json().catch(() => null) as { choices?: Array<{ message?: { content?: unknown; tool_calls?: unknown }; finish_reason?: string }> } | null
+    const choice = data?.choices?.[0]
+    const content = typeof choice?.message?.content === 'string' ? choice.message.content : ''
+    const calls = normalizeUpstreamToolCalls(choice?.message?.tool_calls, `call_${requestId.replace(/-/g, '').slice(0, 16)}`)
+    if (!isBillableCompletion(content, calls)) {
+      await settle('failed', null, EMPTY_COMPLETION_REASON)
+      return c.json(openAiBody('server_error', 'The model returned an empty answer — no charge was made.', 'upstream_empty'), 502)
+    }
+    const delta = { role: 'assistant', ...(content ? { content } : {}), ...(calls.length ? { tool_calls: calls.map((call, index) => ({ index, ...call })) } : {}) }
+    const usage = preUsage ? { prompt_tokens: preUsage.input, completion_tokens: preUsage.output, total_tokens: preUsage.total } : null
+    const encoder = new TextEncoder()
+    let sent = false
+    let cancelled = false
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (!sent) {
+          sent = true
+          controller.enqueue(encoder.encode(sse([{ index: 0, delta, finish_reason: null }])))
+          return
+        }
+        await settle('completed', preUsage)
+        if (cancelled) return
+        const ending = sse([{ index: 0, delta: {}, finish_reason: finishReasonForToolCalls(choice?.finish_reason ?? null, calls.length > 0) }], !includeUsage && usage ? { usage } : {}) +
+          (includeUsage ? sse([], { usage }) : '') + 'data: [DONE]\n\n'
+        controller.enqueue(encoder.encode(ending))
+        controller.close()
+      },
+      async cancel() {
+        cancelled = true
+        await settle('aborted', preUsage, 'client disconnected')
+      },
+    }, { highWaterMark: 0 })
+    return new Response(body, { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'X-Freellm-Completion-Id': completionId } })
   }
 
   // ---- streaming: reshape upstream chunks into OpenAI chunks ----
