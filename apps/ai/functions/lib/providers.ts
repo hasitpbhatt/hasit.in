@@ -426,7 +426,7 @@ export type UpstreamCall = {
   provider: UpstreamConfig
 }
 
-/** Tool-related request fields, included only when the caller supplied them. */
+/** Tool-related request fields in the canonical OpenAI-compatible shape. */
 function toolRequestBody(options: {
   tools?: ToolDefinition[]
   toolChoice?: ToolChoice
@@ -436,7 +436,24 @@ function toolRequestBody(options: {
   return {
     ...(hasTools ? { tools: options.tools } : {}),
     ...(hasTools && options.toolChoice !== undefined ? { tool_choice: options.toolChoice } : {}),
-    ...(hasTools && options.parallelToolCalls !== undefined ? { parallel_tool_calls: options.parallelToolCalls } : {}),
+    ...(hasTools ? { parallel_tool_calls: options.parallelToolCalls ?? true } : {}),
+  }
+}
+
+/**
+ * Some OpenAI-compatible upstreams reject the default-injected
+ * `parallel_tool_calls` field with a 400/422. Retrying without the field is
+ * only worth a second upstream call when the rejection actually points at
+ * that field — an unrelated 400 (bad model, malformed body) must not double
+ * the call.
+ */
+async function rejectedForParallelToolCallsField(response: Response): Promise<boolean> {
+  try {
+    const text = (await response.clone().text()).slice(0, 8192).toLowerCase()
+    if (text.includes('parallel_tool_calls')) return true
+    return /unknown|unrecognized|unsupported|unexpected|extra input|not allowed|invalid (field|parameter|property)/.test(text)
+  } catch {
+    return false
   }
 }
 
@@ -471,7 +488,21 @@ export async function callProvider(
     (typeof AbortSignal.timeout === 'function'
       ? AbortSignal.timeout(options.timeoutMs ?? UPSTREAM_TIMEOUT_MS)
       : undefined)
-  const response = await fetch(`${base}/chat/completions`, {
+  const requestBody: Record<string, unknown> = {
+    model: provider.upstream_model,
+    messages,
+    max_tokens: options.maxTokens,
+    stream: options.stream,
+    ...toolRequestBody(options),
+    ...(options.responseFormat ? { response_format: options.responseFormat } : {}),
+    // Ask [OI]-compatible routers to include the usage block in the
+    // final SSE chunk — that's our authoritative billing signal.
+    ...(options.stream ? { stream_options: { include_usage: true } } : {}),
+    // Forward sampling params verbatim when the caller sent them.
+    ...(options.sampling?.temperature !== undefined ? { temperature: options.sampling.temperature } : {}),
+    ...(options.sampling?.top_p !== undefined ? { top_p: options.sampling.top_p } : {}),
+  }
+  let response = await fetch(`${base}/chat/completions`, {
     method: 'POST',
     headers: {
       // Caller extras first: the built-in Content-Type and Authorization
@@ -481,21 +512,21 @@ export async function callProvider(
       Authorization: `Bearer ${apiKey}`,
     },
     ...(signal ? { signal } : {}),
-    body: JSON.stringify({
-      model: provider.upstream_model,
-      messages,
-      max_tokens: options.maxTokens,
-      stream: options.stream,
-      ...toolRequestBody(options),
-      ...(options.responseFormat ? { response_format: options.responseFormat } : {}),
-      // Ask [OI]-compatible routers to include the usage block in the
-      // final SSE chunk — that's our authoritative billing signal.
-      ...(options.stream ? { stream_options: { include_usage: true } } : {}),
-      // Forward sampling params verbatim when the caller sent them.
-      ...(options.sampling?.temperature !== undefined ? { temperature: options.sampling.temperature } : {}),
-      ...(options.sampling?.top_p !== undefined ? { top_p: options.sampling.top_p } : {}),
-    }),
+    body: JSON.stringify(requestBody),
   })
+  if ((response.status === 400 || response.status === 422) && options.tools?.length && options.parallelToolCalls === undefined && await rejectedForParallelToolCallsField(response)) {
+    const { parallel_tool_calls: _parallel, ...retryBody } = requestBody
+    response = await fetch(`${base}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        ...(options.headers ?? {}),
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      ...(signal ? { signal } : {}),
+      body: JSON.stringify(retryBody),
+    })
+  }
   return { response, provider }
 }
 
@@ -532,6 +563,16 @@ export async function callProviderNonStreaming(
     (typeof AbortSignal.timeout === 'function'
       ? AbortSignal.timeout(options.timeoutMs ?? UPSTREAM_TIMEOUT_MS)
       : undefined)
+  const requestBody: Record<string, unknown> = {
+    model: provider.upstream_model,
+    messages,
+    max_tokens: options.maxTokens,
+    stream: false,
+    ...toolRequestBody(options),
+    ...(options.responseFormat ? { response_format: options.responseFormat } : {}),
+    ...(options.sampling?.temperature !== undefined ? { temperature: options.sampling.temperature } : {}),
+    ...(options.sampling?.top_p !== undefined ? { top_p: options.sampling.top_p } : {}),
+  }
   let response = await fetch(`${base}/chat/completions`, {
     method: 'POST',
     headers: {
@@ -539,17 +580,17 @@ export async function callProviderNonStreaming(
       Authorization: `Bearer ${apiKey}`,
     },
     ...(signal ? { signal } : {}),
-    body: JSON.stringify({
-      model: provider.upstream_model,
-      messages,
-      max_tokens: options.maxTokens,
-      stream: false,
-      ...toolRequestBody(options),
-      ...(options.responseFormat ? { response_format: options.responseFormat } : {}),
-      ...(options.sampling?.temperature !== undefined ? { temperature: options.sampling.temperature } : {}),
-      ...(options.sampling?.top_p !== undefined ? { top_p: options.sampling.top_p } : {}),
-    }),
+    body: JSON.stringify(requestBody),
   })
+  if ((response.status === 400 || response.status === 422) && options.tools?.length && options.parallelToolCalls === undefined && await rejectedForParallelToolCallsField(response)) {
+    const { parallel_tool_calls: _parallel, ...retryBody } = requestBody
+    response = await fetch(`${base}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      ...(signal ? { signal } : {}),
+      body: JSON.stringify(retryBody),
+    })
+  }
 
   // The shim must inspect the whole response, so bound the stream *before*
   // cloning or parsing it. A size failure is local, not a provider outage.

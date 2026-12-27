@@ -958,6 +958,86 @@ test('openCall forwards tools, tool_choice, and parallel_tool_calls on streaming
   }
 })
 
+test('callProvider defaults omitted parallel_tool_calls to true when tools are present', async () => {
+  const originalFetch = globalThis.fetch
+  let upstreamBody: Record<string, unknown> = {}
+  globalThis.fetch = (async (_input, init) => {
+    upstreamBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+    return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }) as typeof fetch
+  try {
+    await callProvider(
+      { id: 'p', base_url: 'https://tools.example/v1', upstream_model: 'm' },
+      'secret-key',
+      [{ role: 'user', content: 'hi' }],
+      {
+        maxTokens: 8,
+        stream: false,
+        tools: [{ type: 'function', function: { name: 'lookup', parameters: { type: 'object', properties: {} } } }],
+      },
+    )
+    assert.equal(upstreamBody.parallel_tool_calls, true)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('callProvider retries once without the injected parallel field when an upstream rejects it', async () => {
+  const originalFetch = globalThis.fetch
+  const bodies: Array<Record<string, unknown>> = []
+  globalThis.fetch = (async (_input, init) => {
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+    bodies.push(body)
+    return bodies.length === 1
+      ? new Response('parallel unsupported', { status: 400 })
+      : new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }) as typeof fetch
+  try {
+    const result = await callProvider(
+      { id: 'p', base_url: 'https://tools.example/v1', upstream_model: 'm' },
+      'secret-key',
+      [{ role: 'user', content: 'hi' }],
+      {
+        maxTokens: 8,
+        stream: false,
+        tools: [{ type: 'function', function: { name: 'lookup', parameters: { type: 'object', properties: {} } } }],
+      },
+    )
+    assert.equal(result.response.status, 200)
+    assert.equal(bodies.length, 2)
+    assert.equal(bodies[0].parallel_tool_calls, true)
+    assert.equal('parallel_tool_calls' in bodies[1], false)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('callProvider does not retry when a 400 is unrelated to the parallel field', async () => {
+  const originalFetch = globalThis.fetch
+  const bodies: Array<Record<string, unknown>> = []
+  globalThis.fetch = (async (_input, init) => {
+    bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+    // An unrelated rejection: no mention of the injected field or unknown params.
+    return new Response('model not found', { status: 400 })
+  }) as typeof fetch
+  try {
+    const result = await callProvider(
+      { id: 'p', base_url: 'https://tools.example/v1', upstream_model: 'm' },
+      'secret-key',
+      [{ role: 'user', content: 'hi' }],
+      {
+        maxTokens: 8,
+        stream: false,
+        tools: [{ type: 'function', function: { name: 'lookup', parameters: { type: 'object', properties: {} } } }],
+      },
+    )
+    assert.equal(result.response.status, 400)
+    assert.equal(bodies.length, 1)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
 test('openCall forwards tools on the non-streaming fallback path', async () => {
   const key = Buffer.alloc(32, 9).toString('base64')
   const encrypted = await encryptSecret('tools-test-key', key)
