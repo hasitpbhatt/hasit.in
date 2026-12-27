@@ -120,6 +120,73 @@ export interface RewardRange {
   max: number;
 }
 
+export type RewardsValidationResult =
+  | { ok: true; ranges: RewardRange[] }
+  | { ok: false; error: string };
+
+const UNSIGNED_INT_RE = /^\d+$/;
+const POSITIVE_DECIMAL_RE = /^\d+(?:\.\d+)?$/;
+
+/**
+ * Strictly validate Faucet-in-a-BOX `range*weight` reward configs before saving.
+ * Rejects reversed `weight*range` segments (where `parseFloat("1-5")` would
+ * otherwise return `1`), inverted ranges, zero/negative values, and empty entries.
+ */
+export function validateRewards(rewardsStr: string): RewardsValidationResult {
+  const trimmed = rewardsStr.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'Rewards must contain at least one range*weight tier (e.g. 1-5*1,10*2,25-50*1).' };
+  }
+
+  const parts = trimmed.split(',').map((p) => p.trim());
+  const ranges: RewardRange[] = [];
+
+  for (const part of parts) {
+    if (!part) {
+      return { ok: false, error: 'Rewards contains an empty segment. Use range*weight separated by commas (e.g. 1-5*1,10*2,25-50*1).' };
+    }
+
+    const starParts = part.split('*');
+    if (starParts.length !== 2) {
+      return { ok: false, error: `Invalid reward tier "${part}". Expected range*weight (e.g. 1-5*1,10*2,25-50*1).` };
+    }
+
+    const rangeStr = starParts[0].trim();
+    const weightStr = starParts[1].trim();
+    if (!POSITIVE_DECIMAL_RE.test(weightStr)) {
+      return { ok: false, error: `Invalid weight in "${part}". Expected range*weight with a positive numeric weight.` };
+    }
+    const weight = Number(weightStr);
+    if (!Number.isFinite(weight) || weight <= 0) {
+      return { ok: false, error: `Weight must be greater than 0 in "${part}".` };
+    }
+
+    if (rangeStr.includes('-')) {
+      const bounds = rangeStr.split('-').map((b) => b.trim());
+      if (bounds.length !== 2 || !UNSIGNED_INT_RE.test(bounds[0]) || !UNSIGNED_INT_RE.test(bounds[1])) {
+        return { ok: false, error: `Invalid range in "${part}". Expected min-max*weight with positive integers.` };
+      }
+      const min = Number(bounds[0]);
+      const max = Number(bounds[1]);
+      if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || min < 1 || max < min) {
+        return { ok: false, error: `Range must have 1 <= min <= max in "${part}".` };
+      }
+      ranges.push({ weight, min, max });
+    } else {
+      if (!UNSIGNED_INT_RE.test(rangeStr)) {
+        return { ok: false, error: `Invalid amount in "${part}". Expected value*weight with a positive integer.` };
+      }
+      const value = Number(rangeStr);
+      if (!Number.isSafeInteger(value) || value < 1) {
+        return { ok: false, error: `Reward amount must be at least 1 in "${part}".` };
+      }
+      ranges.push({ weight, min: value, max: value });
+    }
+  }
+
+  return { ok: true, ranges };
+}
+
 export function parseRewards(rewardsStr: string): RewardRange[] {
   const rewards: RewardRange[] = [];
   const parts = rewardsStr.split(',').map(p => p.trim());

@@ -1,7 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
-import { parseRewards, pickReward, pickRewardSelection, formatRewardsDisplay } from '../src/lib/validator.ts';
+import {
+  parseRewards,
+  validateRewards,
+  pickReward,
+  pickRewardSelection,
+  formatRewardsDisplay,
+} from '../src/lib/validator.ts';
 
 test('parseRewards reads Faucet-in-a-BOX range*weight format', () => {
   const r = parseRewards('12000-16000*90, 26000-34000*9.5, 120000*0.5');
@@ -52,4 +60,43 @@ test('pickRewardSelection reports the server-selected tier and its normalized ch
 
 test('pickRewardSelection rejects an empty reward configuration', () => {
   assert.throws(() => pickRewardSelection([]), /positively weighted reward tier/);
+});
+
+test('validateRewards accepts valid range*weight configurations', () => {
+  const res = validateRewards('1-5*1,10*2,25-50*1');
+  assert.equal(res.ok, true);
+  if (res.ok) {
+    assert.deepEqual(res.ranges, [
+      { min: 1, max: 5, weight: 1 },
+      { min: 10, max: 10, weight: 2 },
+      { min: 25, max: 50, weight: 1 },
+    ]);
+  }
+
+  const decimal = validateRewards('12000-16000*90, 26000-34000*9.5, 120000*0.5');
+  assert.equal(decimal.ok, true);
+  if (decimal.ok) assert.equal(decimal.ranges.length, 3);
+});
+
+test('validateRewards rejects reversed weight*range syntax and malformed tiers', () => {
+  // Reversed syntax from the old placeholder: parseFloat('1-5') would silently return 1.
+  const reversed = validateRewards('1*1-5,2*10,1*25-50');
+  assert.equal(reversed.ok, false);
+  if (!reversed.ok) assert.match(reversed.error, /1\*1-5/);
+
+  for (const bad of ['', '   ', '100-200*0', '100-200*-5', '200-100*5', '0*1', '100-200*5,', '100*1*2', '10.5*1', 'abc*1']) {
+    const res = validateRewards(bad);
+    assert.equal(res.ok, false, `expected "${bad}" to be rejected`);
+  }
+});
+
+test('TRX admin settings documents range*weight, validates saves, previews tiers, and renders flash', () => {
+  const admin = readFileSync(path.resolve(import.meta.dirname, '../src/apps/trx/routes/admin.ts'), 'utf8');
+  assert.doesNotMatch(admin, /weight\*min-max/);
+  assert.doesNotMatch(admin, /1\*1-5/);
+  assert.match(admin, /range\*weight/);
+  assert.match(admin, /1-5\*1,10\*2,25-50\*1/);
+  assert.match(admin, /validateRewards\(/);
+  assert.match(admin, /id="rewards-preview"/);
+  assert.match(admin, /renderAdminSettings\(settingsMap,\s*c\.get\('adminCsrf'\)\s*\?\?\s*'',\s*flash\)/);
 });
