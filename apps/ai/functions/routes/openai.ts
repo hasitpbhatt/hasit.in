@@ -29,10 +29,10 @@ import {
   finishReasonForToolCalls,
   mergeToolCallDelta,
   messagesUseTools,
-  normalizeUpstreamToolCalls,
   parseParallelToolCalls,
   parseToolChoice,
   parseTools,
+  validateNativeToolCalls,
   type ToolCall,
 } from '../lib/tools'
 import { newId } from '../lib/crypto'
@@ -792,10 +792,15 @@ app.post('/v1/chat/completions', openAiGatewayAuth, async (c) => {
         }> | undefined
         const choice = choices?.[0]
         if (typeof choice?.message?.content === 'string') content = choice.message.content
-        completeToolCalls = normalizeUpstreamToolCalls(
+        const nativeCalls = validateNativeToolCalls(
           choice?.message?.tool_calls,
+          tools,
+          parsedToolChoice.toolChoice,
+          parsedParallelToolCalls.parallelToolCalls,
           `call_${requestId.replace(/-/g, '').slice(0, 16)}`,
         )
+        if (!nativeCalls.ok) throw new Error(nativeCalls.error)
+        completeToolCalls = nativeCalls.toolCalls
         if (choice?.finish_reason) finishReason = choice.finish_reason
         // usage is already in preUsage from openCall
         usage = preUsage ?? null
@@ -815,6 +820,18 @@ app.post('/v1/chat/completions', openAiGatewayAuth, async (c) => {
     const toolCalls = completeToolCalls.length > 0
       ? completeToolCalls
       : finalizeToolCalls(streamedToolCalls, `call_${requestId.replace(/-/g, '').slice(0, 16)}`)
+
+    const validatedToolCalls = validateNativeToolCalls(
+      toolCalls,
+      tools,
+      parsedToolChoice.toolChoice,
+      parsedParallelToolCalls.parallelToolCalls,
+      `call_${requestId.replace(/-/g, '').slice(0, 16)}`,
+    )
+    if (!validatedToolCalls.ok || ((parsedToolChoice.toolChoice === 'required' || typeof parsedToolChoice.toolChoice === 'object') && validatedToolCalls.toolCalls.length === 0)) {
+      await settle('failed', null, validatedToolCalls.ok ? 'required tool call missing' : validatedToolCalls.error)
+      return c.json(openAiBody('server_error', 'The upstream returned an invalid tool response.', 'invalid_upstream_response'), 502)
+    }
 
     // An empty body is never a usable completion: it happens when the upstream
     // stops at the caller's token budget before emitting the answer. The caller
@@ -849,10 +866,10 @@ app.post('/v1/chat/completions', openAiGatewayAuth, async (c) => {
         index: 0,
         message: {
           role: 'assistant',
-          content: toolCalls.length > 0 && content.length === 0 ? null : content,
-          ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
+          content: validatedToolCalls.toolCalls.length > 0 && content.length === 0 ? null : content,
+          ...(validatedToolCalls.toolCalls.length > 0 ? { tool_calls: validatedToolCalls.toolCalls } : {}),
         },
-        finish_reason: finishReasonForToolCalls(finishReason, toolCalls.length > 0),
+        finish_reason: finishReasonForToolCalls(finishReason, validatedToolCalls.toolCalls.length > 0),
       }],
       usage: usage
         ? { prompt_tokens: usage.input, completion_tokens: usage.output, total_tokens: usage.total }
@@ -872,7 +889,18 @@ app.post('/v1/chat/completions', openAiGatewayAuth, async (c) => {
     const data = await response.json().catch(() => null) as { choices?: Array<{ message?: { content?: unknown; tool_calls?: unknown }; finish_reason?: string }> } | null
     const choice = data?.choices?.[0]
     const content = typeof choice?.message?.content === 'string' ? choice.message.content : ''
-    const calls = normalizeUpstreamToolCalls(choice?.message?.tool_calls, `call_${requestId.replace(/-/g, '').slice(0, 16)}`)
+    const validatedCalls = validateNativeToolCalls(
+      choice?.message?.tool_calls,
+      tools,
+      parsedToolChoice.toolChoice,
+      parsedParallelToolCalls.parallelToolCalls,
+      `call_${requestId.replace(/-/g, '').slice(0, 16)}`,
+    )
+    if (!validatedCalls.ok || ((parsedToolChoice.toolChoice === 'required' || typeof parsedToolChoice.toolChoice === 'object') && validatedCalls.toolCalls.length === 0)) {
+      await settle('failed', null, validatedCalls.ok ? 'required tool call missing' : validatedCalls.error)
+      return c.json(openAiBody('server_error', 'The upstream returned an invalid tool response.', 'invalid_upstream_response'), 502)
+    }
+    const calls = validatedCalls.toolCalls
     if (!isBillableCompletion(content, calls)) {
       await settle('failed', null, EMPTY_COMPLETION_REASON)
       return c.json(openAiBody('server_error', 'The model returned an empty answer — no charge was made.', 'upstream_empty'), 502)

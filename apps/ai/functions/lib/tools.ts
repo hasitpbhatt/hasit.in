@@ -10,6 +10,8 @@
 // MCP/agent clients routinely send dozens of tools; a lower gateway cap
 // rejects valid requests with a 400 before any upstream is consulted.
 // Anthropic/Responses tool lists are converted to this canonical form first.
+
+import { findUnsupportedSchemaKeywords, validateJsonSchema } from './decision.ts'
 export const MAX_TOOLS = 128
 export const MAX_TOOL_NAME_CHARS = 64
 export const MAX_TOOL_DESCRIPTION_CHARS = 4_000
@@ -68,6 +70,10 @@ export type ParallelToolCallsParseResult =
   | { ok: false; error: string }
 
 export type ToolCallsParseResult =
+  | { ok: true; toolCalls: ToolCall[] }
+  | { ok: false; error: string }
+
+export type NativeToolCallsValidationResult =
   | { ok: true; toolCalls: ToolCall[] }
   | { ok: false; error: string }
 
@@ -400,4 +406,73 @@ export function normalizeUpstreamToolCalls(raw: unknown, fallbackIdPrefix = 'cal
     })
   }
   return result
+}
+
+/**
+ * Strictly validates a complete native tool-call array against the tools and
+ * choices offered on this request. This is deliberately protocol-only: it
+ * never executes a tool and makes no assumptions about the client, harness,
+ * operating system, or tool semantics.
+ */
+export function validateNativeToolCalls(
+  raw: unknown,
+  tools: readonly ToolDefinition[],
+  choice?: ToolChoice,
+  parallel?: boolean,
+  fallbackIdPrefix = 'call',
+): NativeToolCallsValidationResult {
+  if (raw == null || (Array.isArray(raw) && raw.length === 0)) return { ok: true, toolCalls: [] }
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return { ok: false, error: 'upstream tool_calls must be a non-empty array.' }
+  }
+  if (raw.length > MAX_TOOL_CALLS_PER_MESSAGE) {
+    return { ok: false, error: `upstream tool_calls may contain at most ${MAX_TOOL_CALLS_PER_MESSAGE} calls.` }
+  }
+  if (tools.length === 0 || choice === 'none') {
+    return { ok: false, error: 'upstream returned tool calls when tools are not available.' }
+  }
+  if (parallel === false && raw.length > 1) {
+    return { ok: false, error: 'upstream returned multiple tool calls while parallel_tool_calls is false.' }
+  }
+
+  const prepared: ToolCall[] = []
+  const usedIds = new Set<string>()
+  for (let index = 0; index < raw.length; index += 1) {
+    const item = raw[index]
+    if (!isRecord(item)) return { ok: false, error: `upstream tool_calls[${index}] must be an object.` }
+    const fn = item.function
+    if (!isRecord(fn) || typeof fn.name !== 'string' || typeof fn.arguments !== 'string') {
+      return { ok: false, error: `upstream tool_calls[${index}] has an invalid function envelope.` }
+    }
+    if (item.type !== undefined && item.type !== 'function') {
+      return { ok: false, error: `upstream tool_calls[${index}].type must be "function".` }
+    }
+    let id = typeof item.id === 'string' && item.id ? item.id : `${fallbackIdPrefix}_${crypto.randomUUID()}`
+    if (!TOOL_CALL_ID_PATTERN.test(id) || usedIds.has(id)) {
+      return { ok: false, error: `upstream tool_calls[${index}].id is invalid or duplicated.` }
+    }
+    usedIds.add(id)
+    prepared.push({ id, type: 'function', function: { name: fn.name, arguments: fn.arguments } })
+  }
+
+  const parsed = parseToolCalls(prepared, 'upstream tool_calls')
+  if (!parsed.ok) return parsed
+  for (const call of parsed.toolCalls) {
+    const tool = tools.find((item) => item.function.name === call.function.name)
+    if (!tool) return { ok: false, error: `upstream called an unavailable tool: ${call.function.name}.` }
+    if (choice !== undefined && choice !== 'auto' && choice !== 'required' && choice.function.name !== call.function.name) {
+      return { ok: false, error: `upstream called ${call.function.name} despite the requested tool choice.` }
+    }
+    let args: unknown
+    try { args = JSON.parse(call.function.arguments) } catch {
+      return { ok: false, error: `upstream arguments for ${call.function.name} are not valid JSON.` }
+    }
+    if (!isRecord(args)) return { ok: false, error: `upstream arguments for ${call.function.name} must be a JSON object.` }
+    if (findUnsupportedSchemaKeywords(tool.function.parameters).length) {
+      return { ok: false, error: `tool schema for ${call.function.name} uses unsupported keywords.` }
+    }
+    const schemaError = validateJsonSchema(args, tool.function.parameters)
+    if (schemaError) return { ok: false, error: `upstream arguments for ${call.function.name} are invalid: ${schemaError}` }
+  }
+  return parsed
 }
