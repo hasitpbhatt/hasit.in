@@ -431,12 +431,29 @@ function toolRequestBody(options: {
   tools?: ToolDefinition[]
   toolChoice?: ToolChoice
   parallelToolCalls?: boolean
-}, defaultParallel = true): Record<string, unknown> {
+}): Record<string, unknown> {
   const hasTools = Array.isArray(options.tools) && options.tools.length > 0
   return {
     ...(hasTools ? { tools: options.tools } : {}),
     ...(hasTools && options.toolChoice !== undefined ? { tool_choice: options.toolChoice } : {}),
-    ...(hasTools && (options.parallelToolCalls !== undefined || defaultParallel) ? { parallel_tool_calls: options.parallelToolCalls ?? true } : {}),
+    ...(hasTools ? { parallel_tool_calls: options.parallelToolCalls ?? true } : {}),
+  }
+}
+
+/**
+ * Some OpenAI-compatible upstreams reject the default-injected
+ * `parallel_tool_calls` field with a 400/422. Retrying without the field is
+ * only worth a second upstream call when the rejection actually points at
+ * that field — an unrelated 400 (bad model, malformed body) must not double
+ * the call.
+ */
+async function rejectedForParallelToolCallsField(response: Response): Promise<boolean> {
+  try {
+    const text = (await response.clone().text()).slice(0, 8192).toLowerCase()
+    if (text.includes('parallel_tool_calls')) return true
+    return /unknown|unrecognized|unsupported|unexpected|extra input|not allowed|invalid (field|parameter|property)/.test(text)
+  } catch {
+    return false
   }
 }
 
@@ -471,7 +488,7 @@ export async function callProvider(
     (typeof AbortSignal.timeout === 'function'
       ? AbortSignal.timeout(options.timeoutMs ?? UPSTREAM_TIMEOUT_MS)
       : undefined)
-  const requestBody = {
+  const requestBody: Record<string, unknown> = {
     model: provider.upstream_model,
     messages,
     max_tokens: options.maxTokens,
@@ -497,7 +514,7 @@ export async function callProvider(
     ...(signal ? { signal } : {}),
     body: JSON.stringify(requestBody),
   })
-  if ((response.status === 400 || response.status === 422) && options.tools?.length && options.parallelToolCalls === undefined) {
+  if ((response.status === 400 || response.status === 422) && options.tools?.length && options.parallelToolCalls === undefined && await rejectedForParallelToolCallsField(response)) {
     const { parallel_tool_calls: _parallel, ...retryBody } = requestBody
     response = await fetch(`${base}/chat/completions`, {
       method: 'POST',
@@ -546,7 +563,7 @@ export async function callProviderNonStreaming(
     (typeof AbortSignal.timeout === 'function'
       ? AbortSignal.timeout(options.timeoutMs ?? UPSTREAM_TIMEOUT_MS)
       : undefined)
-  const requestBody = {
+  const requestBody: Record<string, unknown> = {
     model: provider.upstream_model,
     messages,
     max_tokens: options.maxTokens,
@@ -565,7 +582,7 @@ export async function callProviderNonStreaming(
     ...(signal ? { signal } : {}),
     body: JSON.stringify(requestBody),
   })
-  if ((response.status === 400 || response.status === 422) && options.tools?.length && options.parallelToolCalls === undefined) {
+  if ((response.status === 400 || response.status === 422) && options.tools?.length && options.parallelToolCalls === undefined && await rejectedForParallelToolCallsField(response)) {
     const { parallel_tool_calls: _parallel, ...retryBody } = requestBody
     response = await fetch(`${base}/chat/completions`, {
       method: 'POST',

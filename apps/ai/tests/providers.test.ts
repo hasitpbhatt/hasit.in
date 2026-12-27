@@ -1012,6 +1012,32 @@ test('callProvider retries once without the injected parallel field when an upst
   }
 })
 
+test('callProvider does not retry when a 400 is unrelated to the parallel field', async () => {
+  const originalFetch = globalThis.fetch
+  const bodies: Array<Record<string, unknown>> = []
+  globalThis.fetch = (async (_input, init) => {
+    bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+    // An unrelated rejection: no mention of the injected field or unknown params.
+    return new Response('model not found', { status: 400 })
+  }) as typeof fetch
+  try {
+    const result = await callProvider(
+      { id: 'p', base_url: 'https://tools.example/v1', upstream_model: 'm' },
+      'secret-key',
+      [{ role: 'user', content: 'hi' }],
+      {
+        maxTokens: 8,
+        stream: false,
+        tools: [{ type: 'function', function: { name: 'lookup', parameters: { type: 'object', properties: {} } } }],
+      },
+    )
+    assert.equal(result.response.status, 400)
+    assert.equal(bodies.length, 1)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
 test('openCall forwards tools on the non-streaming fallback path', async () => {
   const key = Buffer.alloc(32, 9).toString('base64')
   const encrypted = await encryptSecret('tools-test-key', key)

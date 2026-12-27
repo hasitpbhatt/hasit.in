@@ -829,6 +829,13 @@ app.post('/v1/chat/completions', openAiGatewayAuth, async (c) => {
       `call_${requestId.replace(/-/g, '').slice(0, 16)}`,
     )
     if (!validatedToolCalls.ok || ((parsedToolChoice.toolChoice === 'required' || typeof parsedToolChoice.toolChoice === 'object') && validatedToolCalls.toolCalls.length === 0)) {
+      if (streaming) recordProviderStreamLifecycleFailure(c.env, {
+        providerId: provider.upstream.id,
+        modelId: alias.model.id,
+        keyId: key.id,
+        outcome: 'failed',
+        latencyMs: Date.now() - startedAt,
+      })
       await settle('failed', null, validatedToolCalls.ok ? 'required tool call missing' : validatedToolCalls.error)
       return c.json(openAiBody('server_error', 'The upstream returned an invalid tool response.', 'invalid_upstream_response'), 502)
     }
