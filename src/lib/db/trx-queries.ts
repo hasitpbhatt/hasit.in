@@ -88,12 +88,20 @@ export const trx = {
     getLastUsed: (db: D1Database, address: string) =>
       db.prepare('SELECT last_used, ref_id FROM trx_addresses WHERE address = ?').bind(address).first(),
     setLastUsed: (db: D1Database, address: string, refId?: number) => {
+      // Do not use INSERT OR REPLACE here: SQLite replaces the whole row and
+      // would erase an existing referral attribution on a later direct claim.
       if (refId) {
-        return db.prepare('INSERT OR REPLACE INTO trx_addresses (address, last_used, ref_id) VALUES (?, unixepoch(), ?)')
-          .bind(address, refId).run();
+        return db.prepare(`
+          INSERT INTO trx_addresses (address, last_used, ref_id) VALUES (?, unixepoch(), ?)
+          ON CONFLICT(address) DO UPDATE SET
+            last_used = excluded.last_used,
+            ref_id = excluded.ref_id
+        `).bind(address, refId).run();
       }
-      return db.prepare('INSERT OR REPLACE INTO trx_addresses (address, last_used) VALUES (?, unixepoch())')
-        .bind(address).run();
+      return db.prepare(`
+        INSERT INTO trx_addresses (address, last_used) VALUES (?, unixepoch())
+        ON CONFLICT(address) DO UPDATE SET last_used = excluded.last_used
+      `).bind(address).run();
     },
   },
 
@@ -119,7 +127,7 @@ export const trx = {
         SELECT a.address, a.last_used 
         FROM trx_refs r 
         LEFT JOIN trx_addresses a ON r.id = a.ref_id 
-        WHERE r.address = ? 
+        WHERE r.address = ? AND a.address IS NOT NULL
         ORDER BY a.last_used DESC
       `).bind(refAddress).all(),
     countReferred: (db: D1Database) =>

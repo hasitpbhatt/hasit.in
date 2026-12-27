@@ -5,6 +5,7 @@ import adminRoutes from '../routes/admin'
 import promoRoutes from '../routes/promos'
 import chatRoutes from '../routes/chat'
 import economyRoutes from '../routes/economy'
+import hpRoutes from '../routes/hp'
 import apiKeyRoutes from '../routes/apikeys'
 import openAiRoutes from '../routes/openai'
 import gamesRoutes from '../routes/games'
@@ -69,6 +70,7 @@ app.route('/', adminRoutes)
 app.route('/', promoRoutes)
 app.route('/', chatRoutes)
 app.route('/', economyRoutes)
+app.route('/', hpRoutes)
 app.route('/', apiKeyRoutes)
 app.route('/', openAiRoutes)
 app.route('/', gamesRoutes)

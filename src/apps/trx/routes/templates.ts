@@ -45,6 +45,13 @@ export interface ClaimPageData {
   activity: FaucetActivity;
   site: SiteConfig;
   flash: ClaimFlash | null;
+  /** Optional so older render fixtures remain valid; the route always supplies it. */
+  hp?: {
+    balance: number;
+    available: boolean;
+    creditsPerHp: number;
+    trxUnitsPerHp?: number;
+  };
 }
 
 export interface ClaimFlash {
@@ -133,7 +140,10 @@ function renderFlash(data: ClaimPageData): string {
     : '';
 
   return `<section class="claim-reveal" aria-labelledby="claim-result-title">
-    <div class="claim-scan" aria-hidden="true"><span></span></div>
+    <div class="claim-scan is-scanning" aria-hidden="true">
+      <span class="claim-scan-needle"></span>
+      <span class="claim-scan-core">TRX</span>
+    </div>
     <div class="claim-reveal-copy">
       <p class="claim-reveal-kicker">Reward revealed · payment successful</p>
       <h2 id="claim-result-title">You received ${escapeHtml(formatTRX(result.reward))}</h2>
@@ -141,28 +151,72 @@ function renderFlash(data: ClaimPageData): string {
       <p class="claim-reveal-note">Selected from the ${escapeHtml(tier)} tier (${(result.tierProbability * 100).toFixed(2)}% tier chance). The reward was selected by the server before this reveal.</p>
       ${streakNote}
       <p class="claim-reveal-note">The scan is only a visual reveal; it does not affect your reward or payment.</p>
-      <button type="button" class="claim-scan-skip" id="claim-scan-skip">Skip animation</button>
+      <button type="button" class="claim-scan-skip" id="claim-scan-skip" hidden>Skip animation</button>
     </div>
   </section>${renderAdSlot(data.site, 'ad-claim-result')}
   <script>
     (() => {
       const scan = document.querySelector('.claim-scan');
       const skip = document.getElementById('claim-scan-skip');
-      if (!scan || !skip || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        scan?.classList.add('is-complete');
-        if (skip) skip.hidden = true;
-        return;
-      }
-      scan.classList.add('is-scanning');
+      if (!scan) return;
+
+      let fallback;
+      let finished = false;
       const finish = () => {
+        if (finished) return;
+        finished = true;
+        window.clearTimeout(fallback);
         scan.classList.remove('is-scanning');
         scan.classList.add('is-complete');
-        skip.hidden = true;
+        if (skip) skip.hidden = true;
       };
-      skip.addEventListener('click', finish, { once: true });
-      scan.addEventListener('animationend', finish, { once: true });
+      const onAnimationEnd = (event) => {
+        if (event.animationName === 'claim-scan-sweep' || event.animationName === 'claim-scan-needle') {
+          finish();
+        }
+      };
+      const reduceMotion = window.matchMedia &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduceMotion) {
+        finish();
+        return;
+      }
+
+      if (skip) skip.hidden = false;
+      skip?.addEventListener('click', finish, { once: true });
+      scan.addEventListener('animationend', onAnimationEnd);
+      // Pseudo-element animation events are not consistently bubbled across
+      // browsers. The timeout guarantees a final state even if none arrives.
+      fallback = window.setTimeout(finish, 2600);
     })();
   </script>`;
+}
+
+function renderHpWallet(data: ClaimPageData): string {
+  if (!data.hp) return '';
+  if (!data.hp.available) {
+    return `<section class="hp-wallet hp-wallet-unavailable" aria-labelledby="hp-wallet-title">
+      <div><p class="hp-wallet-kicker">Hasit Points</p><h2 id="hp-wallet-title">HP wallet temporarily unavailable</h2>
+      <p>Your TRX claim and referrals still work. Please try the HP wallet again later.</p></div>
+    </section>`;
+  }
+  const balance = Math.max(0, Math.floor(data.hp.balance)).toLocaleString('en-US');
+  const rate = Math.max(1, Math.floor(data.hp.creditsPerHp)).toLocaleString('en-US');
+  const unitsPerHp = Number.isSafeInteger(data.hp.trxUnitsPerHp) && (data.hp.trxUnitsPerHp ?? 0) > 0
+    ? data.hp.trxUnitsPerHp!
+    : 10;
+  return `<section class="hp-wallet" aria-labelledby="hp-wallet-title">
+    <div class="hp-wallet-copy">
+      <p class="hp-wallet-kicker">Hasit Points · no account needed</p>
+      <h2 id="hp-wallet-title"><span class="num">${balance}</span> HP</h2>
+      <p>Successful TRX claims earn HP in addition to your payout. Keep it here or use it in Hasit AI.</p>
+      <p class="hp-wallet-journey">Claim → Earn HP → Convert in AI</p>
+    </div>
+    <div class="hp-wallet-action">
+      <a class="btn btn-primary" href="https://ai.hasit.in/earn#hp-conversion">Use HP in AI <span aria-hidden="true">→</span></a>
+      <p><strong>${unitsPerHp} faucet reward units = 1 HP</strong> · <strong>1 HP = ${rate} AI credit${rate === '1' ? '' : 's'}</strong>. Sign-in is optional until you choose to convert.</p>
+    </div>
+  </section>`;
 }
 
 function renderActivity(activity: FaucetActivity): string {
@@ -383,7 +437,9 @@ function renderRecentPayouts(payouts: PayoutRow[]): string {
     </section>`;
   }
 
-  const visible = payouts.slice(0, 8);
+  // Keep the wheel, list, and selection indexes on the same records. The route
+  // fetches at most 10 rows; cap here as well for future callers.
+  const visible = payouts.slice(0, 10);
   const showWheel = visible.length >= 2;
   const cx = 120;
   const cy = 120;
@@ -401,7 +457,7 @@ function renderRecentPayouts(payouts: PayoutRow[]): string {
       <text x="${labelX.toFixed(1)}" y="${labelY.toFixed(1)}" aria-hidden="true">${index + 1}</text>
     </g>`;
   }).join('');
-  const entries = payouts.map((payout, index) => {
+  const entries = visible.map((payout, index) => {
     const validTime = Number.isFinite(payout.time) && payout.time > 0;
     const isoTime = validTime ? new Date(payout.time * 1000).toISOString() : '';
     const dateLabel = validTime ? new Date(payout.time * 1000).toLocaleString() : 'Date unavailable';
@@ -450,6 +506,7 @@ ${renderNav(`https://${data.trxHost}`)}
 ${renderHeader(data)}
 <main id="main" class="container">
 ${renderFlash(data)}
+${renderHpWallet(data)}
 ${content}
 ${renderQuoteOfDay()}
 </main>

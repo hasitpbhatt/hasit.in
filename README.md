@@ -172,6 +172,7 @@ an `onClick` to a `[data-theme-toggle]` element — a second handler cancels the
 | `fitness_` | `workouts`, `goals`, `streaks` | Fitness tracker |
 | `blog_` | `posts`, `tags`, `post_tags` | Blog |
 | `analytics_` | `events` | Cross-app analytics |
+| `hasit_hp_` | `wallets`, `ledger`, `redemptions` | Anonymous shared HP wallet and AI conversion receipts |
 
 Table names above are suffixes of their prefix (`core_users`, `analytics_events`, …).
 `trx_claimlog` intentionally has **no** shortlink column; shortlinks were removed.
@@ -189,6 +190,8 @@ Table names above are suffixes of their prefix (`core_users`, `analytics_events`
 | `011_trx_streaks.sql` | Daily claim streaks |
 | `012_freellm_runtime_state.sql` | D1-backed Hasit AI sessions and rate-limit counters |
 | `013_freellm_remove_user_credentials.sql` | Deletes personal vault rows and token bindings |
+| `020_shared_hp_wallet.sql` | Shared HP wallet, ledger, and idempotent HP→AI conversion |
+| `021_hp_wallet_links.sql` | Explicit AI-account links for recovering HP wallets |
 
 ```bash
 npm run db:migrate:local    # local D1

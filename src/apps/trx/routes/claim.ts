@@ -33,6 +33,14 @@ import { trxClaimRobotsTag } from '../../../lib/trx-seo';
 import { getLegacyPageRedirect } from '../../../lib/trx-author-pages';
 import { maximumCooldownSeconds, remainingCooldownSeconds } from '../../../lib/trx-cooldown';
 import { renderClaimPage, type PayoutRow } from './templates';
+import {
+  ensureHpWallet,
+  recordTrxHpClaim,
+  setHpWalletCookie,
+  hpAiCreditsPerHp,
+  hpTrxUnitsPerHp,
+  type HpWallet,
+} from '../../../lib/hp';
 
 export const claimRoutes = new Hono<{ Bindings: Env }>();
 
@@ -132,6 +140,17 @@ claimRoutes.get('/', async (c) => {
 
   const flash = await readFlashCookie(c.env, c.req.header('Cookie') ?? null);
 
+  // HP is additive to the faucet, never a replacement for its payout. If the
+  // forward migration has not run yet, keep the existing faucet page available.
+  let hpWallet: HpWallet | null = null;
+  let hpAvailable = true;
+  try {
+    hpWallet = await ensureHpWallet(c.env.DB, c.req.header('Cookie') ?? null);
+  } catch (error) {
+    hpAvailable = false;
+    console.error('trx HP wallet unavailable', error);
+  }
+
   const html = renderClaimPage({
     page,
     timer: timeLeft,
@@ -154,6 +173,12 @@ claimRoutes.get('/', async (c) => {
     activity,
     site: getSiteConfig(c.env),
     flash,
+    hp: {
+      balance: hpWallet?.balanceHp ?? 0,
+      available: hpAvailable,
+      creditsPerHp: hpAiCreditsPerHp(c.env),
+      trxUnitsPerHp: hpTrxUnitsPerHp(c.env),
+    },
   });
 
   const headers = new Headers();
@@ -164,6 +189,7 @@ claimRoutes.get('/', async (c) => {
   headers.set('Pragma', 'no-cache');
   headers.set('Expires', '0');
   if (sessionToken) headers.append('Set-Cookie', setClaimSessionCookie(sessionToken, c.env));
+  if (hpWallet) headers.append('Set-Cookie', setHpWalletCookie(hpWallet.token, c.env));
   if (flash) headers.append('Set-Cookie', clearFlashCookie(c.env));
   // `/?r=<address>` and `/?address=<address>` are referral/entry variants of
   // `/`, which already declares itself canonical. Mark the variants noindex so
@@ -200,6 +226,7 @@ claimRoutes.post(
     const disallowEmail = settingsMap.get('disallow_email_claiming') === 'on';
 
     const ip = getClientIP(c.req.raw);
+    const hpCookie = c.req.header('Cookie') ?? null;
 
     const session = await readClaimSession(c.env, sessionToken);
     // A plain GET mints an unbound session before the user pastes an address;
@@ -322,8 +349,21 @@ claimRoutes.post(
         }
       }
 
+      // HP is a separate points reward. Run it only after the established
+      // claim and referral payout paths, and never let its storage affect them.
+      let hpClaim: Awaited<ReturnType<typeof recordTrxHpClaim>> | null = null;
+      try {
+        hpClaim = await recordTrxHpClaim(c.env.DB, hpCookie, reward, session.csrf, c.env, { id: result.payout_id });
+      } catch (error) {
+        console.error('trx HP claim bookkeeping failed after payout', { address, reward, error });
+      }
+
       const headers = new Headers({ Location: '/' });
       headers.append('Set-Cookie', clearClaimSession(c.env));
+      if (hpClaim) headers.append('Set-Cookie', setHpWalletCookie(hpClaim.wallet.token, c.env));
+      const hpNote = hpClaim?.applied
+        ? ` +${hpClaim.hpEarned.toLocaleString('en-US')} HP`
+        : '';
       let resultToken: string | undefined;
       try {
         resultToken = await createClaimResultToken(c.env, {
@@ -340,7 +380,7 @@ claimRoutes.post(
         console.error('trx claim reveal token could not be signed', { address, reward, error });
       }
       headers.append('Set-Cookie', createFlashCookie({
-        message: `Successfully claimed ${formatTRX(reward)}!` +
+        message: `Successfully claimed ${formatTRX(reward)}!${hpNote}` +
           (streak.streak > 1 ? ` (${streak.streak}-day streak, +${Math.round((streak.multiplier - 1) * 100)}%)` : ''),
         type: 'success',
         ...(resultToken ? { claimResultToken: resultToken } : {}),
