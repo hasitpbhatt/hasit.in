@@ -25,6 +25,7 @@ import {
   parseParallelToolCalls,
   parseToolChoice,
   parseTools,
+  validateNativeToolCalls,
 } from '../lib/tools'
 import type { Bindings, UpstreamKeyRow, Variables } from '../lib/types'
 
@@ -330,18 +331,36 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
       const text = await response.text()
       let content = ''
       let finishReason: string | undefined
-      let toolCalls: unknown[] | undefined
+      let rawToolCalls: unknown
       let usage: Usage | null = preUsage ?? null
       try {
         const data = JSON.parse(text)
         const choice = data.choices?.[0]
         const message = choice?.message ?? {}
         content = typeof message.content === 'string' ? message.content : ''
-        if (Array.isArray(message.tool_calls) && message.tool_calls.length > 0) {
-          toolCalls = message.tool_calls
-        }
+        if (Object.prototype.hasOwnProperty.call(message, 'tool_calls')) rawToolCalls = message.tool_calls
         finishReason = typeof choice?.finish_reason === 'string' ? choice.finish_reason : undefined
       } catch {}
+      const nativeCalls = validateNativeToolCalls(
+        rawToolCalls,
+        tools,
+        parsedToolChoice.toolChoice,
+        parsedParallelToolCalls.parallelToolCalls,
+        `call_${requestId.replace(/-/g, '').slice(0, 16)}`,
+      )
+      if (!nativeCalls.ok || ((parsedToolChoice.toolChoice === 'required' || typeof parsedToolChoice.toolChoice === 'object') && nativeCalls.toolCalls.length === 0)) {
+        await settleRequest(c.env.DB, {
+          userId: user.id,
+          requestId,
+          model: alias.model,
+          providerLabel,
+          settlement: { kind: 'failed', reason: nativeCalls.ok ? 'required tool call missing' : nativeCalls.error },
+          latencyMs: Date.now() - startedAt,
+          tokenId,
+        })
+        return c.json({ error: 'upstream_failed', message: 'The upstream returned an invalid tool response.' }, 502)
+      }
+      const toolCalls = nativeCalls.toolCalls.length > 0 ? nativeCalls.toolCalls : undefined
       // Inline settle for non-streaming case to avoid temporal dead zone.
       // The settlement result is returned so JSON clients can render a
       // truthful receipt (actual reported usage or fallback charge).

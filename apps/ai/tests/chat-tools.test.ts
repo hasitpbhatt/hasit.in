@@ -521,6 +521,43 @@ test('/api/chat emulates tool calls for an opt-in text-only provider', async () 
   }
 })
 
+test('shim normalizes multiple independent fallback calls in one response', async () => {
+  await addProvider('prov-chat-shim-multi', ['tools-shim'], 0)
+  const originalFetch = globalThis.fetch
+  const secondTool = { type: 'function' as const, function: { name: 'lookup', parameters: { type: 'object', properties: {} } } }
+  globalThis.fetch = (async () => Response.json({
+    choices: [{
+      message: { role: 'assistant', content: [
+        '<tool_call>{"name":"get_current_time","arguments":{"timezone":"UTC"}}</tool_call>',
+        '<tool_call>{"name":"lookup","arguments":{}}</tool_call>',
+      ].join('\n') },
+      finish_reason: 'stop',
+    }],
+  })) as typeof fetch
+  try {
+    const response = await chatRequest({ messages: [{ role: 'user', content: 'do both' }], tools: [testTool, secondTool] })
+    assert.equal(response.status, 200)
+    const body = await response.json() as { choices: Array<{ message: { tool_calls: Array<{ function: { name: string } }> }; finish_reason: string }> }
+    assert.deepEqual(body.choices[0].message.tool_calls.map((call) => call.function.name), ['get_current_time', 'lookup'])
+    assert.equal(body.choices[0].finish_reason, 'tool_calls')
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('shim rejects multiple fallback calls when parallel_tool_calls is false', async () => {
+  await addProvider('prov-chat-shim-serial', ['tools-shim'], 0)
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => Response.json({
+    choices: [{ message: { role: 'assistant', content: [
+      '<tool_call>{"name":"get_current_time","arguments":{"timezone":"UTC"}}</tool_call>',
+      '<tool_call>{"name":"get_current_time","arguments":{"timezone":"UTC"}}</tool_call>',
+    ].join('') }, finish_reason: 'stop' }],
+  })) as typeof fetch
+  try {
+    const response = await chatRequest({ messages: [{ role: 'user', content: 'do both serially' }], tools: [testTool], parallel_tool_calls: false })
+    assert.equal(response.status, 502)
+  } finally { globalThis.fetch = originalFetch }
+})
+
 test('catalogs advertise shim as tools without exposing internal tag', async () => {
   await addProvider('prov-catalog-shim', ['tools-shim'])
   const a = await chatRoutes.request('/api/models', {}, env)

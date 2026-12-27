@@ -18,6 +18,7 @@ import {
   parseToolCalls,
   parseToolChoice,
   parseTools,
+  validateNativeToolCalls,
   type ToolCall,
   type ToolDefinition,
 } from '../functions/lib/tools'
@@ -247,6 +248,37 @@ test('parseToolCalls: invalid ids, duplicates, names, types, and arguments are r
     id: `call_${index}`,
   }))
   assert.equal(parseToolCalls(tooMany, 'calls').ok, false)
+})
+
+test('validateNativeToolCalls: enforces offered tools, JSON arguments, schema, and parallel choice', () => {
+  const tools = parseTools([validTool('lookup')])
+  assert.equal(tools.ok, true)
+  if (!tools.ok) return
+  const valid = validateNativeToolCalls([
+    { id: 'call_1', type: 'function', function: { name: 'lookup', arguments: '{"timezone":"UTC"}' } },
+  ], tools.tools, 'required', false)
+  assert.equal(valid.ok, true)
+
+  const unknown = validateNativeToolCalls([
+    { id: 'call_1', type: 'function', function: { name: 'missing', arguments: '{}' } },
+  ], tools.tools)
+  assert.equal(unknown.ok, false)
+
+  const badJson = validateNativeToolCalls([
+    { id: 'call_1', type: 'function', function: { name: 'lookup', arguments: '{' } },
+  ], tools.tools)
+  assert.equal(badJson.ok, false)
+
+  const badSchema = validateNativeToolCalls([
+    { id: 'call_1', type: 'function', function: { name: 'lookup', arguments: '{"timezone":12}' } },
+  ], tools.tools)
+  assert.equal(badSchema.ok, false)
+
+  const serialViolation = validateNativeToolCalls([
+    { id: 'call_1', type: 'function', function: { name: 'lookup', arguments: '{}' } },
+    { id: 'call_2', type: 'function', function: { name: 'lookup', arguments: '{}' } },
+  ], tools.tools, 'auto', false)
+  assert.equal(serialViolation.ok, false)
 })
 
 test('capability helpers: tools or tool history add the tools requirement once', () => {
