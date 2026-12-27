@@ -6,7 +6,11 @@
 // limits, routes only to provider configs tagged `tools`, forwards the
 // definitions verbatim, and relays tool calls/results between turns.
 
-export const MAX_TOOLS = 16
+// Matches OpenAI's per-request tool limit (Chat Completions / Responses).
+// MCP/agent clients routinely send dozens of tools; a lower gateway cap
+// rejects valid requests with a 400 before any upstream is consulted.
+// Anthropic/Responses tool lists are converted to this canonical form first.
+export const MAX_TOOLS = 128
 export const MAX_TOOL_NAME_CHARS = 64
 export const MAX_TOOL_DESCRIPTION_CHARS = 4_000
 export const MAX_TOOL_SCHEMA_CHARS = 32_000
