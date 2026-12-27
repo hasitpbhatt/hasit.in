@@ -691,6 +691,30 @@ test('/v1/responses tolerates a missing function-tool type and names unsupported
   }
 })
 
+// Robustness bundle: out-of-range sampling params are rejected at the
+// gateway (like /v1/responses) instead of being forwarded to upstreams
+// that 400 and cool down.
+test('/v1/chat/completions rejects out-of-range temperature and top_p', async () => {
+  await addProvider('prov-temp-bounds', 1, ['tools'])
+  const originalFetch = globalThis.fetch
+  let called = false
+  globalThis.fetch = (async () => { called = true; return Response.json({}) }) as typeof fetch
+  try {
+    const badTemp = await chatCompletionsRequest({ messages: [{ role: 'user', content: 'hi' }], temperature: 3 })
+    assert.equal(badTemp.status, 400)
+    const tempBody = await badTemp.json() as { error?: { message?: string } }
+    assert.match(tempBody.error?.message ?? '', /temperature must be between 0 and 2/)
+
+    const badTopP = await chatCompletionsRequest({ messages: [{ role: 'user', content: 'hi' }], top_p: -1 })
+    assert.equal(badTopP.status, 400)
+    const topPBody = await badTopP.json() as { error?: { message?: string } }
+    assert.match(topPBody.error?.message ?? '', /top_p must be between 0 and 1/)
+    assert.equal(called, false)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
 test('/v1/chat/completions returns tool calls from a non-streaming upstream', async () => {
   await addProvider('prov-tools-upstream-json', 0, ['tools'])
   const originalFetch = globalThis.fetch

@@ -605,7 +605,15 @@ app.post('/v1/chat/completions', openAiGatewayAuth, async (c) => {
   )
 
   // Sampling params are forwarded verbatim when present — silently dropping
-  // them would make the surface lie about what it honours.
+  // them would make the surface lie about what it honours. Out-of-range
+  // values are rejected here instead of surface as an upstream 400 that
+  // cools the endpoint (mirrors the Responses surface bounds).
+  if (typeof payload?.temperature === 'number' && (payload.temperature < 0 || payload.temperature > 2)) {
+    return c.json(openAiBody('invalid_request_error', 'temperature must be between 0 and 2.', 'invalid_temperature'), 400)
+  }
+  if (typeof payload?.top_p === 'number' && (payload.top_p < 0 || payload.top_p > 1)) {
+    return c.json(openAiBody('invalid_request_error', 'top_p must be between 0 and 1.', 'invalid_top_p'), 400)
+  }
   const sampling = {
     temperature: typeof payload?.temperature === 'number' ? payload.temperature : undefined,
     top_p: typeof payload?.top_p === 'number' ? payload.top_p : undefined,

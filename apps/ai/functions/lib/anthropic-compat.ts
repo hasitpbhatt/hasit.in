@@ -404,6 +404,12 @@ export function parseAnthropicRequest(value: unknown): AnthropicParseResult {
   if (topP !== undefined && (typeof topP !== 'number' || !Number.isFinite(topP))) {
     return { ok: false, error: 'top_p must be a number.' }
   }
+  if (typeof temperature === 'number' && (temperature < 0 || temperature > 2)) {
+    return { ok: false, error: 'temperature must be between 0 and 2.' }
+  }
+  if (typeof topP === 'number' && (topP < 0 || topP > 1)) {
+    return { ok: false, error: 'top_p must be between 0 and 1.' }
+  }
   if (value.stream !== undefined && typeof value.stream !== 'boolean') {
     return { ok: false, error: 'stream must be a boolean.' }
   }

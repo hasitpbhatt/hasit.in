@@ -198,7 +198,9 @@ export async function loadAlias(env: Bindings, slug: string): Promise<AliasWithP
             up.cooldown_base_ms, up.last_checked_at, up.last_error, 
             up.created_at AS up_created_at, up.updated_at AS up_updated_at,
             um.capabilities AS um_capabilities,
-            um.supports_streaming AS um_supports_streaming
+            um.supports_streaming AS um_supports_streaming,
+            um.context_window AS um_context_window,
+            um.max_output_tokens AS um_max_output_tokens
      FROM freellm_model_providers mp
      JOIN freellm_upstream_providers up ON up.id = mp.upstream_provider_id
      LEFT JOIN freellm_upstream_models um
@@ -229,6 +231,8 @@ export async function loadAlias(env: Bindings, slug: string): Promise<AliasWithP
     up_updated_at: number
     um_capabilities: string | null
     um_supports_streaming: number | null
+    um_context_window: number | null
+    um_max_output_tokens: number | null
   }>()
 
   // Load the key pool for the distinct upstream providers in one query.
@@ -277,6 +281,8 @@ export async function loadAlias(env: Bindings, slug: string): Promise<AliasWithP
       model_capabilities: parseCapabilities(r.um_capabilities),
       keys: keysByProvider.get(r.up_id) ?? [],
       supports_streaming: r.um_supports_streaming ?? 1,
+      model_context_window: r.um_context_window ?? null,
+      model_max_output_tokens: r.um_max_output_tokens ?? null,
     },
   }))
 
@@ -924,6 +930,37 @@ export async function openCall(
             fallback: attemptNumber > 1,
           })
         }
+        // Per-candidate output budget: never ask a config for more output
+        // than its catalogued limit, and never send a prompt its context
+        // window cannot fit. Oversized asks otherwise surface as upstream
+        // 400s that cool the whole endpoint.
+        let candidateMaxTokens = options.maxTokens
+        const catalogMaxOutput = candidate.upstream.model_max_output_tokens
+        if (typeof catalogMaxOutput === 'number' && Number.isInteger(catalogMaxOutput) && catalogMaxOutput > 0) {
+          candidateMaxTokens = Math.min(candidateMaxTokens, catalogMaxOutput)
+        }
+        let attemptMessages = messages
+        if (shim) {
+          try {
+            attemptMessages = shimMessages(messages, options.tools ?? [], options.toolChoice, options.parallelToolCalls)
+          } catch {
+            lastError = 'invalid emulated tool request'
+            recordShimFailure('invalid_request')
+            break
+          }
+        }
+        const catalogContext = candidate.upstream.model_context_window
+        if (typeof catalogContext === 'number' && Number.isInteger(catalogContext) && catalogContext > 0) {
+          const inputEstimate = estimateReserve(attemptMessages, 0, shim ? undefined : options.tools)
+          const remaining = catalogContext - inputEstimate
+          if (remaining < 1) {
+            lastError = 'prompt exceeds candidate context window'
+            if (shim) recordShimFailure('invalid_request')
+            break
+          }
+          candidateMaxTokens = Math.min(candidateMaxTokens, remaining)
+        }
+        const attemptMaxTokens = candidateMaxTokens
         const supportsStreaming = !shim && candidate.upstream.supports_streaming === 1
         let fallThroughToNonStreaming = !supportsStreaming
 
@@ -934,7 +971,7 @@ export async function openCall(
             selected.apiKey,
             messages,
             {
-              maxTokens: options.maxTokens,
+              maxTokens: candidateMaxTokens,
               stream: true,
               sampling: options.sampling,
               responseFormat: options.responseFormat,
@@ -992,24 +1029,16 @@ export async function openCall(
         }
 
         if (fallThroughToNonStreaming) {
-          // Non-streaming fallback. Local prompt conversion errors must not
-          // cool down an otherwise healthy upstream endpoint.
-          let upstreamMessages = messages
-          if (shim) {
-            try {
-              upstreamMessages = shimMessages(messages, options.tools ?? [], options.toolChoice, options.parallelToolCalls)
-            } catch {
-              lastError = 'invalid emulated tool request'
-              recordShimFailure('invalid_request')
-              break
-            }
-          }
+          // Non-streaming fallback: send the messages converted above
+          // (the shim prompt already accounts for this candidate's
+          // catalogued context window).
+          const upstreamMessages = attemptMessages
           const result = await callProviderNonStreaming(
             { id: candidate.id, base_url: candidate.upstream.base_url, upstream_model: candidate.upstream_model },
             selected.apiKey,
             upstreamMessages,
             {
-              maxTokens: options.maxTokens,
+              maxTokens: shim ? attemptMaxTokens : candidateMaxTokens,
               sampling: options.sampling,
               responseFormat: options.responseFormat,
               tools: shim ? undefined : options.tools,
