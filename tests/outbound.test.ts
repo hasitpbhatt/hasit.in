@@ -42,6 +42,36 @@ test('isPrivateHost leaves public addresses alone', () => {
   }
 });
 
+test('isPrivateHost blocks trailing-dot FQDN variants', () => {
+  for (const host of [
+    'localhost.',
+    'localhost....',
+    'metadata.google.internal.',
+    '127.0.0.1.',
+    'db.internal.',
+    '::1.',
+  ]) {
+    assert.equal(isPrivateHost(host), true, `${host} should be blocked`);
+  }
+});
+
+test('isPrivateHost still allows public trailing-dot hosts', () => {
+  for (const host of ['example.com.', '8.8.8.8.']) {
+    assert.equal(isPrivateHost(host), false, `${host} should be allowed`);
+  }
+});
+
+test('checkTarget blocks trailing-dot loopback and metadata hosts', () => {
+  assert.match(checkTarget(new URL('http://localhost./x')) ?? '', /private or internal/);
+  assert.match(checkTarget(new URL('http://metadata.google.internal./x')) ?? '', /private or internal/);
+  assert.equal(checkTarget(new URL('https://example.com./x')), null, 'public trailing-dot host is allowed');
+  // A trailing dot must not let a lookalike slip past an allow-list either.
+  assert.notEqual(
+    checkTarget(new URL('https://api.example.com.evil.com./v1'), ['api.example.com']),
+    null,
+  );
+});
+
 test('parseAllowedHosts accepts bare hosts and full URLs', () => {
   assert.deepEqual(
     parseAllowedHosts('api.openai.com, https://api.anthropic.com/v1, ,not a url'),
