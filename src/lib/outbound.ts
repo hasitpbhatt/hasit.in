@@ -64,7 +64,10 @@ const CREDENTIAL_HEADERS = ['authorization', 'x-api-key', 'cookie'];
  * unspecified, unique-local and link-local, plus well-known internal names.
  */
 export function isPrivateHost(hostname: string): boolean {
-  const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  // Strip a trailing DNS dot (FQDN marker) before matching: `localhost.` and
+  // `metadata.google.internal.` would otherwise slip past the exact/suffix
+  // checks and reach loopback / cloud metadata.
+  const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
   if (host === '') return true;
 
   const exact = new Set([
@@ -148,7 +151,9 @@ export function parseAllowedHosts(raw: string | undefined): string[] {
 
 function hostAllowed(hostname: string, allowedHosts: readonly string[]): boolean {
   if (allowedHosts.length === 0) return true;
-  const host = hostname.toLowerCase();
+  // Normalize the same way as isPrivateHost so a trailing-dot target still
+  // matches its allow-listed host.
+  const host = hostname.toLowerCase().replace(/\.+$/, '');
   return allowedHosts.some((allowed) => host === allowed || host.endsWith(`.${allowed}`));
 }
 

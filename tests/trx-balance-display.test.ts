@@ -61,7 +61,13 @@ test('/api/stats returns formatted companions for balance and total paid', () =>
   assert.match(body, /totalPaidTrx:\s*formatTRX/, 'totalPaid has no formatted companion');
 });
 
-test('/api/claims formats each reward', () => {
+test('/api/claims returns only aggregates with a formatted total', () => {
   const api = read('src/apps/trx/routes/api.ts');
-  assert.match(api, /rewardTrx:\s*formatTRX/, 'claim rows expose raw units only');
+  const block = api.slice(api.indexOf("apiRoutes.get('/claims/"));
+  const body = block.slice(0, block.indexOf('});'));
+  // The endpoint no longer exposes the per-claim timeline (privacy fix in
+  // #60); the aggregate total still goes through formatTRX so no raw units
+  // are ever printed to a client.
+  assert.match(body, /totalRewardTrx:\s*formatTRX/, 'the claims total exposes raw units only');
+  assert.doesNotMatch(body, /time:\s*row\.time/, 'per-claim timestamps leaked');
 });

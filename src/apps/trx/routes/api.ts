@@ -6,6 +6,16 @@ import { parseRewards, formatTRX } from '../../../lib/validator';
 import { getClientIP } from '../../../lib/validator';
 import type { Env } from '../../../env';
 
+/**
+ * Masks all but the first and last few characters of a wallet address so a
+ * public endpoint can prove a referral/claim relationship exists without
+ * leaking the full identifier (which would let anyone reconstruct the graph).
+ */
+function redactAddress(address: string): string {
+  if (address.length <= 8) return `${address.slice(0, 2)}…${address.slice(-1)}`;
+  return `${address.slice(0, 4)}…${address.slice(-4)}`;
+}
+
 export const apiRoutes = new Hono<{ Bindings: Env }>();
 
 apiRoutes.use('*', cors({
@@ -44,13 +54,15 @@ apiRoutes.get('/referral/:address', async (c) => {
   
   const referred = await trx.refs.getReferredUsers(c.env.DB, address);
   const count = referred.results.length;
-  
+
+  // Redact referred wallet addresses and drop `lastUsed`: the public endpoint
+  // must not let anyone enumerate another wallet's referral graph or see the
+  // timing of its activity. The aggregate count is enough for transparency.
   return c.json({
     address,
     referredCount: count,
-    referredUsers: referred.results.map(r => ({
-      address: r.address,
-      lastUsed: r.last_used,
+    referredUsers: referred.results.map((r) => ({
+      address: redactAddress(String(r.address)),
     })),
   });
 });
@@ -65,16 +77,19 @@ apiRoutes.get('/claims/:address', async (c) => {
   }
   
   const claims = await trx.claimlog.byAddress(c.env.DB, address, limit);
-  
+  const totalReward = claims.results.reduce(
+    (sum, row) => sum + Number(row.reward ?? 0),
+    0,
+  );
+
+  // Return aggregates only. Per-claim timestamps and the full reward timeline
+  // would reveal a wallet's payout activity to anyone who knows its address, so
+  // we no longer expose them on this unauthenticated endpoint.
   return c.json({
     address,
-    claims: claims.results.map((row) => ({
-      time: row.time,
-      // Raw FaucetPay units, plus the display string so a consumer never has
-      // to guess the scale (see formatTRX).
-      reward: row.reward,
-      rewardTrx: formatTRX(Number(row.reward ?? 0)),
-    })),
+    claimCount: claims.results.length,
+    totalReward,
+    totalRewardTrx: formatTRX(totalReward),
   });
 });
 
