@@ -818,3 +818,161 @@ test('shim reserves for expanded tool-result serialization before calling upstre
     await db.prepare("UPDATE freellm_users SET balance_credits = 100000 WHERE id = 'user_test'").run()
   }
 })
+
+// Robustness bundle (shim audit): array-part content from text-only servers
+// is joined and translated like string content.
+test('shim accepts array text-part content from the upstream', async () => {
+  await addProvider('prov-shim-parts', ['tools-shim'], 0)
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => Response.json({
+    choices: [{
+      message: {
+        role: 'assistant',
+        content: [
+          { type: 'text', text: '<tool_call>{"name":"get_current_time"' },
+          { type: 'text', text: ',"arguments":{"timezone":"UTC"}}</tool_call>' },
+        ],
+      },
+      finish_reason: 'stop',
+    }],
+    usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 },
+  })) as typeof fetch
+  try {
+    const response = await chatRequest({ messages: [{ role: 'user', content: 'what time is it?' }], tools: [testTool] })
+    assert.equal(response.status, 200)
+    const body = await response.json() as { choices: Array<{ message: { tool_calls: Array<{ function: { name: string } }> } }> }
+    assert.equal(body.choices[0].message.tool_calls[0].function.name, 'get_current_time')
+  } finally { globalThis.fetch = originalFetch }
+})
+
+// Robustness bundle: a server tagged tools-shim that actually speaks native
+// tool calling has its calls validated and relayed instead of hard-failing.
+test('shim validates and relays native tool_calls from an actually-capable upstream', async () => {
+  await addProvider('prov-shim-native', ['tools-shim'], 0)
+  const originalFetch = globalThis.fetch
+  let nativeCalls: unknown = [{ id: 'call_native', type: 'function', function: { name: 'get_current_time', arguments: '{"timezone":"UTC"}' } }]
+  globalThis.fetch = (async () => Response.json({
+    choices: [{ message: { role: 'assistant', content: null, tool_calls: nativeCalls }, finish_reason: 'tool_calls' }],
+    usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 },
+  })) as typeof fetch
+  try {
+    const ok = await chatRequest({ messages: [{ role: 'user', content: 'what time is it?' }], tools: [testTool] })
+    assert.equal(ok.status, 200)
+    const okBody = await ok.json() as { choices: Array<{ message: { tool_calls: Array<{ id: string; function: { name: string } }> } }> }
+    assert.equal(okBody.choices[0].message.tool_calls[0].id, 'call_native')
+    assert.equal(okBody.choices[0].message.tool_calls[0].function.name, 'get_current_time')
+
+    nativeCalls = [{ id: 'call_bad', type: 'function', function: { name: 'not_a_tool', arguments: '{}' } }]
+    const bad = await chatRequest({ messages: [{ role: 'user', content: 'what time is it?' }], tools: [testTool] })
+    assert.equal(bad.status, 502)
+  } finally { globalThis.fetch = originalFetch }
+})
+
+// PR review P1: with no tools offered in the request (history-only
+// follow-up), native tool_calls from the upstream must fail closed — there
+// is no offered tool set to validate them against.
+test('shim rejects native tool_calls when no tools are offered in the request', async () => {
+  await addProvider('prov-shim-native-notools', ['tools-shim'], 0)
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => Response.json({
+    choices: [{ message: { role: 'assistant', content: null, tool_calls: [{ id: 'call_native', type: 'function', function: { name: 'get_current_time', arguments: '{"timezone":"UTC"}' } }] }, finish_reason: 'tool_calls' }],
+    usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 },
+  })) as typeof fetch
+  try {
+    const res = await chatRequest({ messages: [
+      { role: 'user', content: 'time?' },
+      { role: 'assistant', content: null, tool_calls: [{ id: 'call_hist', type: 'function', function: { name: 'get_current_time', arguments: '{"timezone":"UTC"}' } }] },
+      { role: 'tool', tool_call_id: 'call_hist', content: 'UTC' },
+      { role: 'user', content: 'and again?' },
+    ] })
+    assert.equal(res.status, 502)
+  } finally { globalThis.fetch = originalFetch }
+})
+
+// PR review P2: relayed native call ids must satisfy the same contract as
+// parseToolCalls (TOOL_CALL_ID_PATTERN, uniqueness). Malformed, overlong,
+// duplicate, or non-string supplied ids fail closed; only absent ids are
+// generated locally.
+test('shim rejects native tool_calls with malformed ids and generates absent ones', async () => {
+  await addProvider('prov-shim-native-ids', ['tools-shim'], 0)
+  const originalFetch = globalThis.fetch
+  let nativeCalls: unknown = []
+  globalThis.fetch = (async () => Response.json({
+    choices: [{ message: { role: 'assistant', content: null, tool_calls: nativeCalls }, finish_reason: 'tool_calls' }],
+    usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 },
+  })) as typeof fetch
+  const call = (id: unknown) => [{ ...(id !== undefined ? { id } : {}), type: 'function', function: { name: 'get_current_time', arguments: '{"timezone":"UTC"}' } }]
+  const request = () => chatRequest({ messages: [{ role: 'user', content: 'what time is it?' }], tools: [testTool] })
+  try {
+    nativeCalls = call('bad id with spaces!')
+    assert.equal((await request()).status, 502)
+
+    nativeCalls = call('x'.repeat(129))
+    assert.equal((await request()).status, 502)
+
+    nativeCalls = call(123)
+    assert.equal((await request()).status, 502)
+
+    nativeCalls = [...call('call_dup'), ...call('call_dup')]
+    assert.equal((await request()).status, 502)
+
+    nativeCalls = call(undefined)
+    const ok = await request()
+    assert.equal(ok.status, 200)
+    const body = await ok.json() as { choices: Array<{ message: { tool_calls: Array<{ id: string }> } }> }
+    assert.match(body.choices[0].message.tool_calls[0].id, /^call_[0-9a-f-]{36}$/)
+  } finally { globalThis.fetch = originalFetch }
+})
+
+// Robustness bundle: <tool_call> markup must not leak to the client as raw
+// text when no tool list is in play (choice "none", or a history-only
+// follow-up turn without a tools array).
+test('shim fails closed instead of leaking tool-call markup when no tools are in play', async () => {
+  await addProvider('prov-shim-leak', ['tools-shim'], 0)
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => Response.json({
+    choices: [{ message: { role: 'assistant', content: '<tool_call>{"name":"get_current_time","arguments":{"timezone":"UTC"}}</tool_call>' }, finish_reason: 'stop' }],
+    usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 },
+  })) as typeof fetch
+  try {
+    const none = await chatRequest({ messages: [{ role: 'user', content: 'what time is it?' }], tools: [testTool], tool_choice: 'none' })
+    assert.equal(none.status, 502)
+
+    const followUp = await chatRequest({ messages: [
+      { role: 'user', content: 'time?' },
+      { role: 'assistant', content: null, tool_calls: [{ id: 'call_hist', type: 'function', function: { name: 'get_current_time', arguments: '{"timezone":"UTC"}' } }] },
+      { role: 'tool', tool_call_id: 'call_hist', content: 'UTC' },
+      { role: 'user', content: 'and again?' },
+    ] })
+    assert.equal(followUp.status, 502)
+  } finally { globalThis.fetch = originalFetch }
+})
+
+// Robustness bundle: per-candidate output budget honours the upstream
+// model's catalogued max_output_tokens, and a candidate whose context
+// window cannot fit the estimated prompt is skipped without being called.
+test('shim clamps max_tokens to the candidate catalog limit and skips candidates that cannot fit the prompt', async () => {
+  await addProvider('prov-shim-clamp', ['tools-shim'], 0)
+  await db.prepare("UPDATE freellm_upstream_models SET max_output_tokens = 100 WHERE upstream_provider_id = 'prov-shim-clamp'").run()
+  const originalFetch = globalThis.fetch
+  let upstreamBody: Record<string, unknown> = {}
+  globalThis.fetch = (async (_input, init) => {
+    upstreamBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+    return Response.json({ choices: [{ message: { role: 'assistant', content: 'Hello' }, finish_reason: 'stop' }], usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 } })
+  }) as typeof fetch
+  try {
+    const clamped = await chatRequest({ messages: [{ role: 'user', content: 'hello' }], tools: [testTool], max_tokens: 5000 })
+    assert.equal(clamped.status, 200)
+    assert.equal(upstreamBody.max_tokens, 100)
+
+    await db.prepare("UPDATE freellm_upstream_models SET context_window = 10 WHERE upstream_provider_id = 'prov-shim-clamp'").run()
+    let called = false
+    globalThis.fetch = (async () => { called = true; return Response.json({}) }) as typeof fetch
+    const skipped = await chatRequest({ messages: [{ role: 'user', content: 'hello' }], tools: [testTool] })
+    assert.equal(skipped.status, 502)
+    assert.equal(called, false, 'candidate with a too-small context window must not be called')
+  } finally {
+    globalThis.fetch = originalFetch
+    await db.prepare("UPDATE freellm_upstream_models SET max_output_tokens = NULL, context_window = NULL WHERE upstream_provider_id = 'prov-shim-clamp'").run()
+  }
+})

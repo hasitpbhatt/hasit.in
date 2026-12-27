@@ -123,6 +123,9 @@ export type UpstreamProviderWithModel = UpstreamProviderRow & {
   model_capabilities: string[]
   keys: UpstreamKeyRow[]
   supports_streaming: number
+  /** Catalogued limits from freellm_upstream_models; null/undefined = unknown. */
+  model_context_window?: number | null
+  model_max_output_tokens?: number | null
 }
 
 /** Model provider mapping: alias -> upstream provider + upstream_model. */

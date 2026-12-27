@@ -249,6 +249,10 @@ test('parseAnthropicRequest: malformed fields are rejected with the field name',
   assert.match(errorOf({ ...base, messages: [{ role: 'user', content: [{ type: 'tool_use' }] }] }), /unsupported block type/)
   assert.match(errorOf({ ...base, system: 42 }), /system/)
   assert.match(errorOf({ ...base, stream: 'yes' }), /stream/)
+  assert.match(errorOf({ ...base, temperature: 3 }), /temperature must be between 0 and 2/)
+  assert.match(errorOf({ ...base, temperature: -1 }), /temperature must be between 0 and 2/)
+  assert.match(errorOf({ ...base, temperature: 'hot' }), /temperature must be a number/)
+  assert.match(errorOf({ ...base, top_p: 2 }), /top_p must be between 0 and 1/)
   assert.match(errorOf('not an object'), /JSON object/)
 })
 

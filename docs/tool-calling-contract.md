@@ -127,9 +127,15 @@ a tool-call-only reply.
 | Chat UI tool rounds | 5 model calls per user message |
 | Chat UI tool output | 8,000 characters per result |
 
-Missing `parameters` is normalized to an empty object schema. Invalid tools,
-unknown named `tool_choice`, malformed `tool_calls`, or missing
-`tool_call_id` are rejected with a 400 before any upstream call or hold.
+Missing `parameters` is normalized to an empty object schema. An omitted
+tool `type` is tolerated when the shape is unambiguously a function tool
+(nested `function` object on OpenAI surfaces, flat fields on Responses);
+explicit non-`function` types — built-in/server tools such as `web_search`,
+`code_interpreter`, or `custom` — are rejected with a 400 naming the
+received type, because pool upstreams are invoked over Chat Completions
+and cannot execute server tools. Invalid tools, unknown named
+`tool_choice`, malformed `tool_calls`, or missing `tool_call_id` are
+rejected with a 400 before any upstream call or hold.
 
 ## Capability routing and catalog
 
