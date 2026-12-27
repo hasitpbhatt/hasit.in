@@ -75,6 +75,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/** Renders a received tool `type` for error messages without echoing unbounded input. */
+export function describeReceivedType(value: unknown): string {
+  const text = typeof value === 'string' ? value : String(value)
+  return JSON.stringify(text.length > 64 ? `${text.slice(0, 63)}…` : text)
+}
+
 /**
  * Validates an OpenAI-shaped `tools` array. Absent/null/empty means "no tools".
  * A tool with no `parameters` gets an empty object schema; any other schema
@@ -96,8 +102,16 @@ export function parseTools(raw: unknown): ToolsParseResult {
   for (let index = 0; index < raw.length; index += 1) {
     const item = raw[index]
     if (!isRecord(item)) return { ok: false, error: `tools[${index}] must be an object.` }
-    if (item.type !== 'function') {
-      return { ok: false, error: `tools[${index}].type must be "function".` }
+    if (item.type === undefined && isRecord(item.function)) {
+      // Tolerate an omitted type on the unambiguous nested function shape;
+      // canonical tools forwarded upstream always carry type: "function".
+    } else if (item.type === undefined) {
+      return { ok: false, error: `tools[${index}].type is required; only "function" tools are supported.` }
+    } else if (item.type !== 'function') {
+      return {
+        ok: false,
+        error: `tools[${index}].type ${describeReceivedType(item.type)} is not supported; only function tools are supported.`,
+      }
     }
     const fn = item.function
     if (!isRecord(fn)) return { ok: false, error: `tools[${index}].function must be an object.` }
@@ -239,7 +253,10 @@ export function parseToolCalls(raw: unknown, label: string): ToolCallsParseResul
     if (ids.has(id)) return { ok: false, error: `${label}[${index}].id "${id}" is duplicated.` }
     ids.add(id)
     if (item.type !== 'function') {
-      return { ok: false, error: `${label}[${index}].type must be "function".` }
+      return {
+        ok: false,
+        error: `${label}[${index}].type ${describeReceivedType(item.type)} is not supported; only function tool calls are supported.`,
+      }
     }
     const fn = item.function
     if (!isRecord(fn)) return { ok: false, error: `${label}[${index}].function must be an object.` }

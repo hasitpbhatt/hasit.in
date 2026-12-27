@@ -21,6 +21,7 @@ import {
   MAX_TOOL_RESULT_CHARS,
   TOOL_CALL_ID_PATTERN,
   TOOL_NAME_PATTERN,
+  describeReceivedType,
   finalizeToolCalls,
   mergeToolCallDelta,
   normalizeUpstreamToolCalls,
@@ -304,7 +305,7 @@ function parseAnthropicTools(raw: unknown): { ok: true; tools: ToolDefinition[] 
     if (item.type !== undefined && item.type !== 'custom') {
       return {
         ok: false,
-        error: `tools[${index}].type "${String(item.type)}" is not supported; only custom tools are supported.`,
+        error: `tools[${index}].type ${describeReceivedType(item.type)} is not supported; only custom tools are supported.`,
       }
     }
     converted.push({

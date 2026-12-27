@@ -1,5 +1,6 @@
 import { MAX_MESSAGE_TEXT_CHARS, normalizeChatRole, parseOpenAiMessages, type ChatMessage } from './openai-messages.ts'
 import {
+  describeReceivedType,
   normalizeUpstreamToolCalls,
   parseParallelToolCalls,
   parseToolChoice,
@@ -101,16 +102,27 @@ function parseResponsesTools(raw: unknown): { ok: true; tools: ToolDefinition[] 
   const converted: unknown[] = []
   for (const [index, item] of raw.entries()) {
     if (!isRecord(item)) return { ok: false, error: `tools[${index}] must be an object.` }
-    if (item.type !== 'function') {
-      return { ok: false, error: `tools[${index}].type must be "function".` }
+    if (item.type === undefined) {
+      // Tolerate an omitted type on an unambiguous function shape (flat
+      // Responses fields or a nested `function` object); canonical tools
+      // forwarded upstream always carry type: "function".
+      if (!isRecord(item.function) && typeof item.name !== 'string') {
+        return { ok: false, error: `tools[${index}].type is required; only "function" tools are supported.` }
+      }
+    } else if (item.type !== 'function') {
+      return {
+        ok: false,
+        error: `tools[${index}].type ${describeReceivedType(item.type)} is not supported; only function tools are supported.`,
+      }
     }
+    const fn = isRecord(item.function) ? item.function : item
     converted.push({
       type: 'function',
       function: {
-        name: item.name,
-        ...(item.description !== undefined ? { description: item.description } : {}),
-        ...(item.parameters !== undefined ? { parameters: item.parameters } : {}),
-        ...(item.strict !== undefined ? { strict: item.strict } : {}),
+        name: fn.name,
+        ...(fn.description !== undefined ? { description: fn.description } : {}),
+        ...(fn.parameters !== undefined ? { parameters: fn.parameters } : {}),
+        ...(fn.strict !== undefined ? { strict: fn.strict } : {}),
       },
     })
   }

@@ -89,6 +89,32 @@ test('parseTools: up to 128 tool definitions are accepted', () => {
   if (!rejected.ok) assert.match(rejected.error, /at most 128 definitions/)
 })
 
+// Regression: clients that omit `type` on an otherwise unambiguous nested
+// function tool were rejected, and built-in server tools (web_search,
+// code_interpreter, custom, ...) produced a generic error that did not say
+// which type arrived at tools[4].
+test('parseTools: missing type on a nested function tool is tolerated; explicit non-function types name the received type', () => {
+  const missing = parseTools([{
+    function: { name: 'lookup', description: 'Look up.', parameters: { type: 'object', properties: {} } },
+  }])
+  assert.equal(missing.ok, true, 'nested function shape without type should be accepted')
+  if (missing.ok) assert.equal(missing.tools[0].type, 'function')
+
+  const shapeless = parseTools([{ name: 'lookup' }])
+  assert.equal(shapeless.ok, false)
+  if (!shapeless.ok) assert.match(shapeless.error, /tools\[0\]\.type is required/)
+
+  const mixed = [
+    ...Array.from({ length: 4 }, (_, index) => validTool(`tool_${index}`)),
+    { type: 'web_search_preview' },
+  ]
+  const result = parseTools(mixed)
+  assert.equal(result.ok, false)
+  if (!result.ok) {
+    assert.match(result.error, /tools\[4\]\.type "web_search_preview" is not supported; only function tools/)
+  }
+})
+
 test('parseTools: letters, digits, underscores, and hyphens are valid in names', () => {
   for (const name of ['get_current_time', 'get-time-2', 'lookup2']) {
     assert.equal(parseTools([validTool(name)]).ok, true, `${name} should be valid`)

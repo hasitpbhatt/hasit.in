@@ -641,6 +641,56 @@ test('/v1/responses supports function tools and function_call follow-up history'
   }
 })
 
+// Regression: Responses clients that omit `type` on a flat function tool
+// were rejected with `tools[0].type must be "function"`, and built-in tools
+// at tools[4] produced the same generic message without naming the type.
+test('/v1/responses tolerates a missing function-tool type and names unsupported tool types', async () => {
+  await addProvider('prov-responses-missing-type', 1, ['tools'])
+  const originalFetch = globalThis.fetch
+  let upstreamBody: Record<string, unknown> = {}
+  globalThis.fetch = (async (_input, init) => {
+    upstreamBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+    return sseResponse([
+      'data: {"choices":[{"delta":{"content":"It is noon UTC."}}]}\n\n',
+      'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":5,"total_tokens":25}}\n\n',
+      'data: [DONE]\n\n',
+    ])
+  }) as typeof fetch
+  const post = (body: Record<string, unknown>) => openAiRoutes.request('/v1/responses', {
+    method: 'POST',
+    headers: { 'x-api-key': API_TOKEN, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: 'test-model', ...body }),
+  }, env)
+  try {
+    const missingType = await post({
+      input: 'what time is it?',
+      tools: [{
+        name: 'get_current_time',
+        description: 'Get the current time.',
+        parameters: { type: 'object', properties: { timezone: { type: 'string' } } },
+      }],
+    })
+    assert.equal(missingType.status, 200)
+    assert.deepEqual(upstreamBody.tools, [testTool], 'missing-type flat tool canonicalizes to a function tool')
+
+    const builtin = await post({
+      input: 'search the web',
+      tools: [
+        { type: 'function', name: 'a', parameters: { type: 'object', properties: {} } },
+        { type: 'function', name: 'b', parameters: { type: 'object', properties: {} } },
+        { type: 'function', name: 'c', parameters: { type: 'object', properties: {} } },
+        { type: 'function', name: 'd', parameters: { type: 'object', properties: {} } },
+        { type: 'web_search' },
+      ],
+    })
+    assert.equal(builtin.status, 400)
+    const body = await builtin.json() as { error?: { message?: string } }
+    assert.match(body.error?.message ?? '', /tools\[4\]\.type "web_search" is not supported; only function tools/)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
 test('/v1/chat/completions returns tool calls from a non-streaming upstream', async () => {
   await addProvider('prov-tools-upstream-json', 0, ['tools'])
   const originalFetch = globalThis.fetch
