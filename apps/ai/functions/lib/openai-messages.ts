@@ -224,7 +224,7 @@ export function parseOpenAiMessages(raw: unknown): ParseMessagesResult {
     }
     const record = item as Record<string, unknown>
     const roleResult = normalizeChatRole(record.role, index)
-    if (!roleResult.ok) return roleResult
+    if (roleResult.ok === false) return { ok: false, error: roleResult.error }
     const role = roleResult.role
 
     if (record.function_call != null) {
@@ -240,7 +240,7 @@ export function parseOpenAiMessages(raw: unknown): ParseMessagesResult {
         return { ok: false, error: `messages[${index}].tool_calls is only valid on assistant messages.` }
       }
       const parsedCalls = parseToolCalls(record.tool_calls, `messages[${index}].tool_calls`)
-      if (!parsedCalls.ok) return parsedCalls
+      if (parsedCalls.ok === false) return { ok: false, error: parsedCalls.error }
       toolCalls = parsedCalls.toolCalls
     }
 

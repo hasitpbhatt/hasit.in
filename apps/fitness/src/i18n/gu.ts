@@ -143,7 +143,7 @@ export const gu: Record<TranslationKey, string> = {
   'dash.scanFood': 'ખાવાનું સ્કેન કરો',
   'dash.viewBadges': 'બેજ જુઓ',
   'dash.streakAtRisk': 'તમારી સ્ટ્રીક તૂટી શકે છે',
-  'dash.niceWork': 'શાબાશ, {name}',
+  'dash.niceWork': 'શાબાશ',
   'dash.readyWhen': 'જ્યારે તમે તૈયાર હો',
   'dash.streakAtRiskBody': 'તમારી {count} દિવસની સ્ટ્રીક જાળવવા આજે કંઈક નોંધો.',
   'dash.niceWorkBody': 'આજની નોંધ થઈ ગઈ છે. આ રીતે ચાલુ રાખો.',

@@ -4,8 +4,60 @@ export type ChatStorage = {
   removeItem(key: string): void
 }
 
+export const LEGACY_FAILED_DRAFT_KEY = 'freellm:chat:failed-draft:v1'
+
 export function chatHistoryKey(userId: string): string {
   return `freellm:chat:history:v1:${userId}`
+}
+
+export function failedDraftKey(userId: string): string {
+  return `freellm:chat:failed-draft:v1:${userId}`
+}
+
+export function clearLegacyFailedDraft(storage: Pick<ChatStorage, 'removeItem'>): void {
+  try {
+    storage.removeItem(LEGACY_FAILED_DRAFT_KEY)
+  } catch {
+    // Storage may be disabled.
+  }
+}
+
+export function loadFailedDraft(
+  storage: Pick<ChatStorage, 'getItem' | 'removeItem'>,
+  userId: string,
+): string {
+  // Drop any un-namespaced legacy key so account B can never inherit account A's prompt.
+  clearLegacyFailedDraft(storage)
+  try {
+    return storage.getItem(failedDraftKey(userId)) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+export function saveFailedDraft(
+  storage: Pick<ChatStorage, 'setItem' | 'removeItem'>,
+  userId: string,
+  draft: string,
+): void {
+  try {
+    if (!draft) storage.removeItem(failedDraftKey(userId))
+    else storage.setItem(failedDraftKey(userId), draft)
+  } catch {
+    // Storage may be full or disabled.
+  }
+}
+
+export function clearFailedDraft(
+  storage: Pick<ChatStorage, 'removeItem'>,
+  userId: string,
+): void {
+  clearLegacyFailedDraft(storage)
+  try {
+    storage.removeItem(failedDraftKey(userId))
+  } catch {
+    // Storage may be disabled.
+  }
 }
 
 export function loadChatMessages<T>(storage: Pick<ChatStorage, 'getItem'>, userId: string): T[] {

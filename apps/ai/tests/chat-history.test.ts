@@ -1,10 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  LEGACY_FAILED_DRAFT_KEY,
   chatHistoryKey,
+  clearFailedDraft,
+  failedDraftKey,
   loadChatMessages,
+  loadFailedDraft,
   restoreableChatMessages,
   saveChatMessages,
+  saveFailedDraft,
 } from '../src/lib/chat-history'
 
 function fakeStorage() {
@@ -60,4 +65,36 @@ test('Chat restores and saves the signed-in user conversation', () => {
   assert.ok(chat.includes('clearChatMessages'))
   assert.ok(chat.includes('restoreableChatMessages'))
   assert.ok(chat.includes('hydratedKey'), 'saving waits for hydration so an empty initial render cannot erase history')
+})
+
+test('failed drafts are isolated per user and legacy global drafts are removed without leaking', () => {
+  const storage = fakeStorage()
+  storage.setItem(LEGACY_FAILED_DRAFT_KEY, 'secret prompt from old account')
+
+  assert.equal(loadFailedDraft(storage, 'user-a'), '')
+  assert.equal(storage.getItem(LEGACY_FAILED_DRAFT_KEY), null, 'legacy global draft must be removed')
+
+  saveFailedDraft(storage, 'user-a', 'account A prompt')
+  assert.equal(storage.getItem(failedDraftKey('user-a')), 'account A prompt')
+  assert.equal(loadFailedDraft(storage, 'user-b'), '')
+
+  saveFailedDraft(storage, 'user-b', 'account B prompt')
+  assert.equal(loadFailedDraft(storage, 'user-a'), 'account A prompt')
+  assert.equal(loadFailedDraft(storage, 'user-b'), 'account B prompt')
+
+  clearFailedDraft(storage, 'user-a')
+  assert.equal(loadFailedDraft(storage, 'user-a'), '')
+  assert.equal(loadFailedDraft(storage, 'user-b'), 'account B prompt')
+})
+
+test('Chat and AuthProvider use per-account failed draft helpers instead of a global key', () => {
+  const read = (p: string) => require('fs').readFileSync(p, 'utf8')
+  const chat = read('./src/pages/Chat.tsx')
+  const auth = read('./src/lib/auth.tsx')
+  assert.ok(!chat.includes('FAILED_DRAFT_KEY'), 'no global FAILED_DRAFT_KEY remains in Chat.tsx')
+  assert.ok(chat.includes('loadFailedDraft'))
+  assert.ok(chat.includes('saveFailedDraft'))
+  assert.ok(chat.includes('clearFailedDraft'))
+  assert.ok(auth.includes('clearFailedDraft'), 'logout clears the user failed draft')
+  assert.ok(auth.includes('clearLegacyFailedDraft'), 'logout clears any legacy global draft')
 })

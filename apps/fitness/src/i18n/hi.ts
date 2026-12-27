@@ -143,7 +143,7 @@ export const hi: Record<TranslationKey, string> = {
   'dash.scanFood': 'खाना स्कैन करें',
   'dash.viewBadges': 'बैज देखें',
   'dash.streakAtRisk': 'आपकी स्ट्रीक पर ख़तरा है',
-  'dash.niceWork': 'शाबाश, {name}',
+  'dash.niceWork': 'शाबाश',
   'dash.readyWhen': 'जब आप तैयार हों',
   'dash.streakAtRiskBody': 'अपनी {count}-दिन की स्ट्रीक बचाने के लिए आज कुछ लॉग करें।',
   'dash.niceWorkBody': 'आज लॉग हो गया। यही रफ़्तार बनाए रखें।',

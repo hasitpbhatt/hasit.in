@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { AuthContext } from './authContext'
+import { clearFailedDraft, clearLegacyFailedDraft } from './chat-history'
 import {
   isSessionExpired,
   persistAccessToken,
@@ -113,11 +114,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // Ignore logout errors
       }
     }
+    if (user?.id) clearFailedDraft(localStorage, user.id)
+    else clearLegacyFailedDraft(localStorage)
     setSessionExpired(false)
     setAccessTokenState(null)
     setUserState(null)
     persistAccessToken(null)
-  }, [accessToken, makeAuthenticatedFetch])
+  }, [accessToken, makeAuthenticatedFetch, user?.id])
 
   const setToken = useCallback(async (token: string) => {
     setSessionExpired(false)

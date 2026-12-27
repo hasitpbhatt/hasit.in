@@ -16,9 +16,12 @@ import { audienceForUser, starterGreeting, taskSuggestions } from '../lib/onboar
 import { loginHref } from '../lib/login-redirect'
 import {
   clearChatMessages,
+  clearFailedDraft,
   loadChatMessages,
+  loadFailedDraft,
   restoreableChatMessages,
   saveChatMessages,
+  saveFailedDraft,
 } from '../lib/chat-history'
 import { api, normalizeCatalogModel, type CatalogModel } from '../lib/api'
 import { fileToImageDataUrl } from '../lib/image'
@@ -87,7 +90,6 @@ const CHAT_STORAGE_KEY = 'freellm:chat:v1'
 const MAX_ATTACHMENTS = 4
 
 type ChatPersisted = { selectedModel?: string; toolsEnabled?: boolean }
-const FAILED_DRAFT_KEY = 'freellm:chat:failed-draft:v1'
 
 function loadChatPersisted(): ChatPersisted {
   try {
@@ -204,22 +206,16 @@ export default function Chat() {
   }, [selected, toolsEnabled])
 
   useEffect(() => {
-    try {
-      setFailedDraft(localStorage.getItem(FAILED_DRAFT_KEY) ?? '')
-    } catch {
-      // The editable composer remains available if storage is blocked.
-    }
-  }, [])
-
-  useEffect(() => {
     if (!userId) {
       setMessages([])
+      setFailedDraft('')
       setHydratedKey(null)
       return
     }
-    // Restore the signed-in user's active conversation without leaking it to
-    // another account on the same browser.
+    // Restore the signed-in user's active conversation and failed draft without
+    // leaking either to another account on the same browser.
     setMessages(restoreableChatMessages(loadChatMessages<Message>(localStorage, userId)))
+    setFailedDraft(loadFailedDraft(localStorage, userId))
     setHydratedKey(userId)
   }, [userId])
 
@@ -402,7 +398,7 @@ export default function Chat() {
     setFailedTurnIds([])
     if (content) {
       setFailedDraft(content)
-      try { localStorage.setItem(FAILED_DRAFT_KEY, content) } catch { /* best effort */ }
+      if (userId) saveFailedDraft(localStorage, userId, content)
     }
 
     abortRef.current?.abort()
@@ -560,7 +556,7 @@ export default function Chat() {
           if (result.error && result.error !== 'aborted') {
             if (!content && previousFailedDraft && round === 0) {
               setFailedDraft(previousFailedDraft)
-              try { localStorage.setItem(FAILED_DRAFT_KEY, previousFailedDraft) } catch { /* best effort */ }
+              if (userId) saveFailedDraft(localStorage, userId, previousFailedDraft)
             }
             const failedAssistantId = assistantId
             setMessages((prev) =>
@@ -616,13 +612,11 @@ export default function Chat() {
           return
         }
 
-        if (content) {
-          try {
-            if (localStorage.getItem(FAILED_DRAFT_KEY) === content) {
-              setFailedDraft('')
-              localStorage.removeItem(FAILED_DRAFT_KEY)
-            }
-          } catch { /* best effort */ }
+        if (content && userId) {
+          if (loadFailedDraft(localStorage, userId) === content) {
+            setFailedDraft('')
+            clearFailedDraft(localStorage, userId)
+          }
         }
         setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, streaming: false } : m)))
         await refresh()
@@ -757,7 +751,7 @@ export default function Chat() {
       setMessages((prev) => prev.filter((message) => !ids.has(message.id)))
       setFailedTurnIds([])
     }
-    try { localStorage.removeItem(FAILED_DRAFT_KEY) } catch { /* best effort */ }
+    if (userId) clearFailedDraft(localStorage, userId)
     requestAnimationFrame(() => inputRef.current?.focus())
   }
 
@@ -775,8 +769,10 @@ export default function Chat() {
     setPinned(true)
     stickRef.current = true
     setLiveStatus('New chat started.')
-    if (userId) clearChatMessages(localStorage, userId)
-    try { localStorage.removeItem(FAILED_DRAFT_KEY) } catch { /* best effort */ }
+    if (userId) {
+      clearChatMessages(localStorage, userId)
+      clearFailedDraft(localStorage, userId)
+    }
   }
 
   function startNewChat() {

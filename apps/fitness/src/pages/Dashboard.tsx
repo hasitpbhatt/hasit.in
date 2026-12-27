@@ -146,7 +146,7 @@ export default function Dashboard() {
               {atRisk
                 ? t('dash.streakAtRisk')
                 : loggedToday
-                  ? t('dash.niceWork', { name: user.username })
+                  ? t('dash.niceWork')
                   : t('dash.readyWhen')}
             </h1>
             <p className="mt-1 max-w-md text-[13px] text-muted">
