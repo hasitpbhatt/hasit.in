@@ -28,6 +28,15 @@ test('claim and referral flows expose labels, visible action, progress, and copy
   assert.match(interactions, /aria-invalid/)
 })
 
+test('readonly referral field and copy action use theme tokens in both schemes', () => {
+  const readonlyRule = css.match(/\.form-control\[readonly\][^{]*\{([^}]*)\}/)?.[1] ?? ''
+  assert.match(readonlyRule, /background-color:\s*var\(--bg-subtle\)/)
+  assert.match(readonlyRule, /color:\s*var\(--text-primary\)/)
+  assert.match(readonlyRule, /opacity:\s*1/)
+  assert.doesNotMatch(template, /class="[^"]*\bbtn-default\b/)
+  assert.match(template, /class="btn btn-secondary copy-trigger"[^>]*id="copy-referral"/)
+})
+
 test('payout view offers a selectable real-record wheel and complete accessible list', () => {
   assert.match(template, /const visible = payouts\.slice\(0, 10\)/)
   assert.match(template, /const entries = visible\.map/)

@@ -348,6 +348,17 @@ a:hover, a:focus { color: var(--accent-hover); }
     transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 .form-control:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-subtle); }
+/* Bootstrap 3 paints readonly and disabled inputs #eee, which beats the
+   .form-control background above and left light text on a light box in dark
+   mode. Keep both states on the theme tokens so the referral link stays legible. */
+.form-control[readonly],
+.form-control[disabled] {
+    background-color: var(--bg-subtle);
+    color: var(--text-primary);
+    opacity: 1;
+}
+.form-control[disabled] { cursor: not-allowed; color: var(--text-secondary); }
+.form-control::placeholder { color: var(--text-tertiary); opacity: 1; }
 
 /* Buttons */
 .btn { display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-ui); font-weight: 500; font-family: var(--font-ui); font-size: 1rem; cursor: pointer; transition: all var(--transition-fast); border: none; }
