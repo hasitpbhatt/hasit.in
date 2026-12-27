@@ -1,4 +1,4 @@
-import { normalizeChatRole, parseOpenAiMessages, type ChatMessage } from './openai-messages.ts'
+import { MAX_MESSAGE_TEXT_CHARS, normalizeChatRole, parseOpenAiMessages, type ChatMessage } from './openai-messages.ts'
 import {
   normalizeUpstreamToolCalls,
   parseParallelToolCalls,
@@ -238,7 +238,7 @@ export function parseResponsesRequest(value: unknown): ResponsesParseResult {
   const parsedInput = toInputMessages(value.input)
   if (!parsedInput.ok) return parsedInput
   const instructions = typeof value.instructions === 'string' ? value.instructions : null
-  if (instructions !== null && instructions.length > 100_000) {
+  if (instructions !== null && instructions.length > MAX_MESSAGE_TEXT_CHARS) {
     return { ok: false, error: 'instructions exceeds the size limit.' }
   }
   const messages = instructions

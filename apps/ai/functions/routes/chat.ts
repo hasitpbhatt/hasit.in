@@ -13,7 +13,7 @@
 import { Hono } from 'hono'
 import { centralAuthMiddleware, getCentralUser, getTokenId, canAccessCentralUserModel } from '../lib/middleware'
 import { computeSpendable, placeHold, settleRequest, IMAGE_RESERVE_TOKENS, resolveMaxOutputTokens, type Usage } from '../lib/metering'
-import { contentImageCount, contentTextLength, parseOpenAiMessages } from '../lib/openai-messages'
+import { MAX_MESSAGE_TEXT_CHARS, contentImageCount, contentTextLength, parseOpenAiMessages } from '../lib/openai-messages'
 import { aliasSupportsTools, aliasSupportsVision, estimateAliasReserve, loadAlias, openCall, recordOutcome, resolveCandidates, type ModelProviderRow, type UpstreamProviderWithModel } from '../lib/providers' // up_labels is unused and can be removed in future
 import { readJsonBody } from '../lib/request-body'
 import { recordProviderStreamLifecycleFailure } from '../lib/telemetry'
@@ -157,7 +157,7 @@ app.post('/api/chat', centralAuthMiddleware, async (c) => {
   if (!slug || messages.length === 0 || !/^[\w.-]{2,48}$/.test(requestId)) {
     return c.json({ error: 'invalid_input', message: 'model, messages, and a request_id are required.' }, 400)
   }
-  if (messages.some((m) => contentTextLength(m.content) > 100_000)) {
+  if (messages.some((m) => contentTextLength(m.content) > MAX_MESSAGE_TEXT_CHARS)) {
     return c.json({ error: 'invalid_input', message: 'A single message is too long.' }, 400)
   }
 

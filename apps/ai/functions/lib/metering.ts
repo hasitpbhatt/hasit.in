@@ -25,6 +25,18 @@ const HOLD_STALE_MS = 10 * 60 * 1000
 /** Safe default for ordinary requests; model.max_output_tokens is a ceiling, not a reservation. */
 export const DEFAULT_MAX_OUTPUT_TOKENS = 4_096
 
+/**
+ * Bounds for an alias's `max_output_tokens` ceiling (Admin → Models).
+ * The ceiling is 1,000,000 so long-context models advertising 256k output
+ * budgets can be configured; requests that omit a limit still reserve only
+ * DEFAULT_MAX_OUTPUT_TOKENS, and explicit requests reserve what they ask
+ * for (see resolveMaxOutputTokens / estimateReserve). There is deliberately
+ * no matching upper bound for `context_window` — it is validated as a
+ * positive integer only.
+ */
+export const MIN_MODEL_MAX_OUTPUT_TOKENS = 256
+export const MAX_MODEL_MAX_OUTPUT_TOKENS = 1_000_000
+
 /** Resolve a caller's output budget without reserving the model's full ceiling by default. */
 export function resolveMaxOutputTokens(requested: unknown, modelMax: number): number {
   const ceiling = Number.isFinite(modelMax) && Number.isInteger(modelMax) && modelMax > 0
