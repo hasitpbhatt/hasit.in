@@ -115,7 +115,7 @@ a tool-call-only reply.
 
 | Limit | Value |
 |---|---|
-| `tools` array | 16 definitions max |
+| `tools` array | 128 definitions max (matches OpenAI's per-request limit) |
 | Tool name | `^[A-Za-z0-9_-]{1,64}$`, unique per request |
 | Description | 4,000 characters per tool |
 | `parameters` | JSON object; defaults to `{ type: "object", properties: {} }` when omitted; 32,000 characters per tool |

@@ -21,7 +21,7 @@ import { aiGatewayAuthMiddleware, getCentralUser, getTokenId, canAccessCentralUs
 import { cors } from 'hono/cors'
 import { GATEWAY_CORS_OPTIONS } from '../lib/gateway-cors'
 import { computeSpendable, placeHold, settleRequest, IMAGE_RESERVE_TOKENS, resolveMaxOutputTokens, type Usage } from '../lib/metering'
-import { contentImageCount, contentTextLength, parseOpenAiMessages } from '../lib/openai-messages'
+import { MAX_MESSAGE_TEXT_CHARS, contentImageCount, contentTextLength, parseOpenAiMessages } from '../lib/openai-messages'
 import { aliasSupportsTools, aliasSupportsVision, estimateAliasReserve, loadAlias, openCall, recordOutcome } from '../lib/providers'
 import {
   addToolCapability,
@@ -534,7 +534,7 @@ app.post('/v1/chat/completions', openAiGatewayAuth, async (c) => {
   if (!slug || messages.length === 0) {
     return c.json(openAiBody('invalid_request_error', 'model and a non-empty messages array are required.'), 400)
   }
-  if (messages.some((m) => contentTextLength(m.content) > 100_000)) {
+  if (messages.some((m) => contentTextLength(m.content) > MAX_MESSAGE_TEXT_CHARS)) {
     return c.json(openAiBody('invalid_request_error', 'A single message is too long.'), 400)
   }
 

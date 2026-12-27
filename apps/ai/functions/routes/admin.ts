@@ -28,7 +28,7 @@ import {
 } from '../lib/validate'
 import type { Bindings, ModelProviderRow, ModelRow, UpstreamKeyRow, UpstreamProviderRow, Variables } from '../lib/types'
 import { createProxy, deleteProxy, listProxies, pickProxy, revealProxyPassword, testProxy, updateProxy } from '../lib/proxy'
-import { readModelMetrics } from '../lib/metering'
+import { MAX_MODEL_MAX_OUTPUT_TOKENS, MIN_MODEL_MAX_OUTPUT_TOKENS, readModelMetrics } from '../lib/metering'
 import { readProviderMonitoring } from '../lib/telemetry'
 
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
@@ -260,8 +260,8 @@ app.post('/api/admin/models', async (c) => {
   }
 
   const maxOutput = body.max_output_tokens == null ? 4096 : Number(body.max_output_tokens)
-  if (!Number.isInteger(maxOutput) || maxOutput < 256 || maxOutput > 200_000) {
-    return c.json({ error: 'invalid_input', message: 'Max output tokens must be an integer 256–200,000.' }, 400)
+  if (!Number.isInteger(maxOutput) || maxOutput < MIN_MODEL_MAX_OUTPUT_TOKENS || maxOutput > MAX_MODEL_MAX_OUTPUT_TOKENS) {
+    return c.json({ error: 'invalid_input', message: `Max output tokens must be an integer ${MIN_MODEL_MAX_OUTPUT_TOKENS}–${MAX_MODEL_MAX_OUTPUT_TOKENS.toLocaleString('en-US')}.` }, 400)
   }
 
   const id = newId()
@@ -361,8 +361,8 @@ app.patch('/api/admin/models/:id', async (c) => {
   }
   if (body.max_output_tokens !== undefined) {
     const maxOutput = Number(body.max_output_tokens)
-    if (!Number.isInteger(maxOutput) || maxOutput < 256 || maxOutput > 200_000) {
-      return c.json({ error: 'invalid_input', message: 'Max output tokens must be an integer 256–200,000.' }, 400)
+    if (!Number.isInteger(maxOutput) || maxOutput < MIN_MODEL_MAX_OUTPUT_TOKENS || maxOutput > MAX_MODEL_MAX_OUTPUT_TOKENS) {
+      return c.json({ error: 'invalid_input', message: `Max output tokens must be an integer ${MIN_MODEL_MAX_OUTPUT_TOKENS}–${MAX_MODEL_MAX_OUTPUT_TOKENS.toLocaleString('en-US')}.` }, 400)
     }
     updates.max_output_tokens = maxOutput
   }

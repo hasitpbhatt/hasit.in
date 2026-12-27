@@ -216,6 +216,18 @@ test('parseOpenAiMessages: oversized image URLs are rejected', () => {
   assert.equal(result.ok, false)
 })
 
+// Regression: long-context models (256k+) could not receive a single
+// message over the old 100k-char cap (~25k tokens). The per-message budget
+// is now 1,000,000 chars (~250k tokens at the metering estimate).
+test('parseOpenAiMessages: long messages within the raised budget are accepted', () => {
+  assert.equal(MAX_MESSAGE_TEXT_CHARS, 1_000_000)
+  const long = 'x'.repeat(250_000)
+  const plain = parseOpenAiMessages([{ role: 'user', content: long }])
+  assert.equal(plain.ok, true, 'a 250k-char single message should pass')
+  const parts = parseOpenAiMessages([{ role: 'user', content: [{ type: 'text', text: long }] }])
+  assert.equal(parts.ok, true, 'a 250k-char text part should pass')
+})
+
 test('parseOpenAiMessages: oversized text messages are rejected', () => {
   const plain = parseOpenAiMessages([{ role: 'user', content: 'a'.repeat(MAX_MESSAGE_TEXT_CHARS + 1) }])
   const part = parseOpenAiMessages([

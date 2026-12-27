@@ -74,6 +74,21 @@ test('parseTools: null, non-arrays, and too many tools are rejected', () => {
   if (!result.ok) assert.match(result.error, new RegExp(`at most ${MAX_TOOLS}`))
 })
 
+// Regression: clients routinely send far more than 16 tools (MCP/agent tool
+// lists), and OpenAI's Chat Completions limit is 128 per request. The gateway
+// must not reject those with "400 tools may contain at most 16 definitions."
+test('parseTools: up to 128 tool definitions are accepted', () => {
+  for (const count of [17, 32, 128]) {
+    const tools = Array.from({ length: count }, (_, index) => validTool(`tool_${index}`))
+    const result = parseTools(tools)
+    assert.equal(result.ok, true, `${count} tools should be accepted`)
+    if (result.ok) assert.equal(result.tools.length, count)
+  }
+  const rejected = parseTools(Array.from({ length: 129 }, (_, index) => validTool(`tool_${index}`)))
+  assert.equal(rejected.ok, false)
+  if (!rejected.ok) assert.match(rejected.error, /at most 128 definitions/)
+})
+
 test('parseTools: letters, digits, underscores, and hyphens are valid in names', () => {
   for (const name of ['get_current_time', 'get-time-2', 'lookup2']) {
     assert.equal(parseTools([validTool(name)]).ok, true, `${name} should be valid`)

@@ -30,8 +30,14 @@ export type ChatMessage = {
   tool_call_id?: string
 }
 
-/** Per-message text budget (same cap the text-only route always enforced). */
-export const MAX_MESSAGE_TEXT_CHARS = 100_000
+/**
+ * Per-message text budget: 1,000,000 chars ≈ 250k tokens at the metering
+ * estimate (chars / 4), so a single message can fill a 256k-context model.
+ * Total request size is still bounded by the 25 MB body cap, and input is
+ * billed through the reserve estimate, so the upstream model remains the
+ * real context limit for multi-message histories.
+ */
+export const MAX_MESSAGE_TEXT_CHARS = 1_000_000
 
 /** ~7.5 MB of binary data once base64 is decoded. */
 export const MAX_IMAGE_URL_CHARS = 10_000_000

@@ -8,6 +8,11 @@ import type { ModelAlias, ModelProvider, UpstreamModel, UpstreamProvider } from 
 
 type TestResult = { ok: boolean; status: string; latencyMs: number | null; error?: string; mode: string; viaProxy?: boolean }
 
+// Must match MIN/MAX_MODEL_MAX_OUTPUT_TOKENS in functions/lib/metering.ts
+// (the admin API enforces the same bounds server-side).
+const MIN_MAX_OUTPUT_TOKENS = 256
+const MAX_MAX_OUTPUT_TOKENS = 1_000_000
+
 /** Human retry cooldown: null = global 30m default, 0 = retry immediately. */
 function formatCooldown(ms: number | null): string {
   if (ms == null) return 'retry default 30m'
@@ -486,8 +491,8 @@ function EditAliasForm({
       return
     }
     const maxOutputTokens = Number(maxOutput)
-    if (!Number.isInteger(maxOutputTokens) || maxOutputTokens < 256 || maxOutputTokens > 200_000) {
-      setError('Max output tokens must be an integer 256–200,000.')
+    if (!Number.isInteger(maxOutputTokens) || maxOutputTokens < MIN_MAX_OUTPUT_TOKENS || maxOutputTokens > MAX_MAX_OUTPUT_TOKENS) {
+      setError(`Max output tokens must be an integer ${MIN_MAX_OUTPUT_TOKENS}–${MAX_MAX_OUTPUT_TOKENS.toLocaleString('en-US')}.`)
       return
     }
     const flatRateCredits = Number(flatRate)
@@ -692,8 +697,8 @@ function NewAliasForm({ onCreated }: { onCreated: () => void }) {
       return
     }
     const maxOutputTokens = Number(maxOutput)
-    if (!Number.isInteger(maxOutputTokens) || maxOutputTokens < 256 || maxOutputTokens > 200_000) {
-      setError('Max output tokens must be an integer 256–200,000.')
+    if (!Number.isInteger(maxOutputTokens) || maxOutputTokens < MIN_MAX_OUTPUT_TOKENS || maxOutputTokens > MAX_MAX_OUTPUT_TOKENS) {
+      setError(`Max output tokens must be an integer ${MIN_MAX_OUTPUT_TOKENS}–${MAX_MAX_OUTPUT_TOKENS.toLocaleString('en-US')}.`)
       return
     }
     const flatRateCredits = Number(flatRate)

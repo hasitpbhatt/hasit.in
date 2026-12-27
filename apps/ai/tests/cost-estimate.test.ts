@@ -39,6 +39,8 @@ test('omitted output limits use a usable default rather than the model ceiling',
   assert.equal(resolveMaxOutputTokens(null, 200_000), 4096)
   assert.equal(resolveMaxOutputTokens(12_000, 200_000), 12_000, 'callers can explicitly request more output')
   assert.equal(resolveMaxOutputTokens(12_000, 2_000), 2_000, 'the model limit still wins')
+  assert.equal(resolveMaxOutputTokens(256_000, 256_000), 256_000, 'a 256k alias ceiling honours a 256k request')
+  assert.equal(resolveMaxOutputTokens(256_000, 1_000_000), 256_000, 'requests are not capped below the alias ceiling')
   assert.equal(resolveMaxOutputTokens(0, 200_000), 4096, 'invalid/zero limits fall back safely')
 })
 

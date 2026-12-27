@@ -256,7 +256,7 @@ test('parseAnthropicRequest: text and image budgets match the gateway limits', (
   const text = 'x'.repeat(MAX_MESSAGE_TEXT_CHARS + 1)
   assert.match(
     errorOf({ model: 'm', max_tokens: 1, messages: [{ role: 'user', content: text }] }),
-    /100,000 text characters/,
+    /1,000,000 text characters/,
   )
   const images = Array.from({ length: MAX_IMAGES_PER_REQUEST + 1 }, () => ({
     type: 'image',
