@@ -418,7 +418,7 @@ function renderReferralSection(data: ClaimPageData): string {
       <div class="input-group">
         <input type="text" class="form-control" id="referral-link" value="${escapeHtml(data.refLink)}" readonly>
         <span class="input-group-btn">
-           <button class="btn btn-default copy-trigger" type="button" id="copy-referral" aria-label="Copy referral link" data-copy="${escapeHtml(data.refLink)}">Copy</button>
+           <button class="btn btn-secondary copy-trigger" type="button" id="copy-referral" aria-label="Copy referral link" data-copy="${escapeHtml(data.refLink)}">Copy</button>
         </span>
      </div>
      <p id="referral-copy-status" class="sr-only" role="status" aria-live="polite"></p>
