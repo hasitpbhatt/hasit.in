@@ -868,6 +868,62 @@ test('shim validates and relays native tool_calls from an actually-capable upstr
   } finally { globalThis.fetch = originalFetch }
 })
 
+// PR review P1: with no tools offered in the request (history-only
+// follow-up), native tool_calls from the upstream must fail closed — there
+// is no offered tool set to validate them against.
+test('shim rejects native tool_calls when no tools are offered in the request', async () => {
+  await addProvider('prov-shim-native-notools', ['tools-shim'], 0)
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => Response.json({
+    choices: [{ message: { role: 'assistant', content: null, tool_calls: [{ id: 'call_native', type: 'function', function: { name: 'get_current_time', arguments: '{"timezone":"UTC"}' } }] }, finish_reason: 'tool_calls' }],
+    usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 },
+  })) as typeof fetch
+  try {
+    const res = await chatRequest({ messages: [
+      { role: 'user', content: 'time?' },
+      { role: 'assistant', content: null, tool_calls: [{ id: 'call_hist', type: 'function', function: { name: 'get_current_time', arguments: '{"timezone":"UTC"}' } }] },
+      { role: 'tool', tool_call_id: 'call_hist', content: 'UTC' },
+      { role: 'user', content: 'and again?' },
+    ] })
+    assert.equal(res.status, 502)
+  } finally { globalThis.fetch = originalFetch }
+})
+
+// PR review P2: relayed native call ids must satisfy the same contract as
+// parseToolCalls (TOOL_CALL_ID_PATTERN, uniqueness). Malformed, overlong,
+// duplicate, or non-string supplied ids fail closed; only absent ids are
+// generated locally.
+test('shim rejects native tool_calls with malformed ids and generates absent ones', async () => {
+  await addProvider('prov-shim-native-ids', ['tools-shim'], 0)
+  const originalFetch = globalThis.fetch
+  let nativeCalls: unknown = []
+  globalThis.fetch = (async () => Response.json({
+    choices: [{ message: { role: 'assistant', content: null, tool_calls: nativeCalls }, finish_reason: 'tool_calls' }],
+    usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 },
+  })) as typeof fetch
+  const call = (id: unknown) => [{ ...(id !== undefined ? { id } : {}), type: 'function', function: { name: 'get_current_time', arguments: '{"timezone":"UTC"}' } }]
+  const request = () => chatRequest({ messages: [{ role: 'user', content: 'what time is it?' }], tools: [testTool] })
+  try {
+    nativeCalls = call('bad id with spaces!')
+    assert.equal((await request()).status, 502)
+
+    nativeCalls = call('x'.repeat(129))
+    assert.equal((await request()).status, 502)
+
+    nativeCalls = call(123)
+    assert.equal((await request()).status, 502)
+
+    nativeCalls = [...call('call_dup'), ...call('call_dup')]
+    assert.equal((await request()).status, 502)
+
+    nativeCalls = call(undefined)
+    const ok = await request()
+    assert.equal(ok.status, 200)
+    const body = await ok.json() as { choices: Array<{ message: { tool_calls: Array<{ id: string }> } }> }
+    assert.match(body.choices[0].message.tool_calls[0].id, /^call_[0-9a-f-]{36}$/)
+  } finally { globalThis.fetch = originalFetch }
+})
+
 // Robustness bundle: <tool_call> markup must not leak to the client as raw
 // text when no tool list is in play (choice "none", or a history-only
 // follow-up turn without a tools array).

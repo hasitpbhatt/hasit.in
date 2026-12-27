@@ -2,7 +2,7 @@
 // executes the generated calls. A complete response is required before parsing.
 import type { ChatContentPart, ChatMessage } from './openai-messages'
 import { findUnsupportedSchemaKeywords, validateJsonSchema } from './decision'
-import { MAX_TOOL_ARGUMENT_CHARS, MAX_TOOL_CALLS_PER_MESSAGE, type ToolChoice, type ToolDefinition } from './tools'
+import { MAX_TOOL_ARGUMENT_CHARS, MAX_TOOL_CALLS_PER_MESSAGE, TOOL_CALL_ID_PATTERN, type ToolChoice, type ToolDefinition } from './tools'
 
 function historyArguments(value: string): unknown {
   try { return JSON.parse(value) } catch { return value }
@@ -27,10 +27,11 @@ function textContentOf(value: unknown): string | null {
 
 /**
  * A server tagged `tools-shim` that nevertheless returns native
- * `tool_calls`: validate them against the offered tools (when any) and
- * relay the structured reply instead of discarding it. Returns null when
- * the calls cannot be honored (unknown tool, bad arguments, choice
- * violations), leaving the caller to fail the attempt closed.
+ * `tool_calls`: validate them against the offered tools and relay the
+ * structured reply instead of discarding it. Returns null when the calls
+ * cannot be honored — no tools offered, unknown tool, bad arguments,
+ * choice violations, or supplied ids that fail the parseToolCalls
+ * contract — leaving the caller to fail the attempt closed.
  */
 function relayNativeToolCalls(
   data: { choices?: Array<unknown> } | unknown,
@@ -41,15 +42,27 @@ function relayNativeToolCalls(
   parallel?: boolean,
 ): Response | null {
   if (upstreamCalls.length === 0 || upstreamCalls.length > MAX_TOOL_CALLS_PER_MESSAGE) return null
+  // No offered tool set: nothing to validate the calls against, so any
+  // native calls are as much a leak as emulated markup would be.
+  if (tools.length === 0) return null
   if (choice === 'none') return null
   if (parallel === false && upstreamCalls.length > 1) return null
+  const seenIds = new Set<string>()
   for (const call of upstreamCalls) {
     if (!isRecord(call)) return null
     if (call.type !== undefined && call.type !== 'function') return null
+    // Supplied ids must satisfy the parseToolCalls contract (pattern +
+    // uniqueness) or later tool-result correlation breaks. Only absent
+    // ids are generated below; present-but-invalid fails closed.
+    const id = call.id
+    if (id !== undefined && id !== null && id !== '') {
+      if (typeof id !== 'string' || !TOOL_CALL_ID_PATTERN.test(id)) return null
+      if (seenIds.has(id)) return null
+      seenIds.add(id)
+    }
     const fn = call.function
     if (!isRecord(fn) || typeof fn.name !== 'string' || typeof fn.arguments !== 'string') return null
     if (fn.arguments.length > MAX_TOOL_ARGUMENT_CHARS) return null
-    if (tools.length === 0) continue
     const tool = tools.find((item) => item.function.name === fn.name)
     if (!tool) return null
     if (choice !== null && typeof choice === 'object' && choice.function.name !== fn.name) return null
@@ -59,7 +72,12 @@ function relayNativeToolCalls(
     if (findUnsupportedSchemaKeywords(tool.function.parameters).length || validateJsonSchema(args, tool.function.parameters)) return null
   }
   for (const call of upstreamCalls as Array<Record<string, unknown>>) {
-    if (typeof call.id !== 'string' || !call.id) call.id = `call_${crypto.randomUUID()}`
+    if (typeof call.id !== 'string' || !call.id) {
+      let generated = `call_${crypto.randomUUID()}`
+      while (seenIds.has(generated)) generated = `call_${crypto.randomUUID()}`
+      call.id = generated
+      seenIds.add(generated)
+    }
     call.type = 'function'
   }
   first.finish_reason = 'tool_calls'
