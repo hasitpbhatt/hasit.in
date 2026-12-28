@@ -131,7 +131,18 @@ async function saveQueueToDB(): Promise<void> {
   const store = tx.objectStore('mutations')
   await store.clear()
   for (const mutation of mutationQueue) {
-    store.put(mutation)
+    // resolve/reject are closures and cannot be structured-cloned into
+    // IndexedDB (put would throw DataCloneError and lose the whole queue
+    // across reloads). Persist only the serializable fields; callbacks are
+    // reattached on load.
+    store.put({
+      id: mutation.id,
+      path: mutation.path,
+      method: mutation.method,
+      body: mutation.body,
+      timestamp: mutation.timestamp,
+      retries: mutation.retries,
+    })
   }
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve()
@@ -145,7 +156,9 @@ async function loadQueueFromDB(): Promise<void> {
   const store = tx.objectStore('mutations')
   const request = store.getAll()
   request.onsuccess = () => {
-    mutationQueue.push(...request.result)
+    for (const stored of request.result as Array<Omit<QueuedMutation, 'resolve' | 'reject'>>) {
+      mutationQueue.push({ ...stored, resolve: () => {}, reject: () => {} })
+    }
   }
 }
 
@@ -252,7 +265,7 @@ export function queueMutation(
     mutation.resolve = resolve
     mutation.reject = reject
     mutationQueue.push(mutation)
-    saveQueueToDB()
+    void saveQueueToDB().catch(() => undefined)
     notifyQueueChange()
     if (isOnline) void processQueue()
   })

@@ -16,6 +16,7 @@ import privacyRoutes from './routes/privacy'
 import profileRoutes from './routes/profile'
 import rewardsRoutes from './routes/rewards'
 import scanRoutes from './routes/scan'
+import workoutRoutes from './routes/workouts'
 import { securityHeaders } from './lib/security'
 import { beginSessionRequest, endSessionRequest, getSession } from './lib/session'
 import type { Bindings, Variables } from './lib/types'
@@ -102,6 +103,7 @@ export function createFitnessApp() {
   app.route('/', profileRoutes)
   app.route('/', rewardsRoutes)
   app.route('/', scanRoutes)
+  app.route('/', workoutRoutes)
 
   return app
 }

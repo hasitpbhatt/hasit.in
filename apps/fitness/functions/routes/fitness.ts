@@ -367,6 +367,15 @@ app.patch('/api/fitness/log/:id', async (c) => {
       )
         .bind(updates.recorded_at, session.userId, id)
         .run()
+      try {
+        await c.env.DB.prepare(
+          'UPDATE fitness_workout_sessions SET recorded_at = ? WHERE user_id = ? AND log_id = ?',
+        )
+          .bind(updates.recorded_at, session.userId, id)
+          .run()
+      } catch (err) {
+        if (!/no such table/i.test(String(err))) throw err
+      }
     }
   } catch (err) {
     if (/UNIQUE constraint failed/i.test(String(err))) {
@@ -396,14 +405,36 @@ app.delete('/api/fitness/log/:id', async (c) => {
   if (!session) return c.json({ error: 'unauthorized' }, 401)
 
   const id = c.req.param('id')
+  const exercisesTable = await c.env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'fitness_workout_sessions'",
+  ).first()
+  const workoutStatements = exercisesTable
+    ? [
+        c.env.DB.prepare(
+          `DELETE FROM fitness_workout_sets WHERE session_id IN (
+             SELECT id FROM fitness_workout_sessions WHERE user_id = ? AND log_id = ?
+           )`,
+        ).bind(session.userId, id),
+        c.env.DB.prepare(
+          `DELETE FROM fitness_workout_exercises WHERE session_id IN (
+             SELECT id FROM fitness_workout_sessions WHERE user_id = ? AND log_id = ?
+           )`,
+        ).bind(session.userId, id),
+        c.env.DB.prepare(
+          'DELETE FROM fitness_workout_sessions WHERE user_id = ? AND log_id = ?',
+        ).bind(session.userId, id),
+      ]
+    : []
   const result = await c.env.DB.batch([
+    ...workoutStatements,
     c.env.DB.prepare('DELETE FROM fitness_logs WHERE id = ? AND user_id = ?').bind(id, session.userId),
     c.env.DB.prepare('DELETE FROM fitness_scan_ledger WHERE user_id = ? AND log_id = ?').bind(
       session.userId,
       id,
     ),
   ])
-  if ((result[0]?.meta.changes ?? 0) === 0) {
+  const logResult = result[workoutStatements.length]
+  if ((logResult?.meta.changes ?? 0) === 0) {
     return c.json({ error: 'not_found', message: 'That log does not exist.' }, 404)
   }
   return c.json({ ok: true, deleted: true })

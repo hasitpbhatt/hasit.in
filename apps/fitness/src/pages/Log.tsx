@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { ApiError, api, getQueueLength, subscribeToQueueChanges } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { addDays, detectTimezone, localDate } from '../lib/timezone'
@@ -8,10 +8,12 @@ import { Button, Card } from '../components/ui'
 import { Alert, EmptyState, Skeleton } from '../components/feedback'
 import { Icon } from '../components/icons'
 import { ScanFoodModal } from '../components/food/ScanFoodModal'
+import WorkoutBuilder from '../components/workout/WorkoutBuilder'
+import { WORKOUT_TEMPLATES, formatKg, formatVolume } from '../lib/exercises'
 import { EditLogModal } from '../components/EditLogModal'
 import { useLocale } from '../i18n'
 import type { TranslationKey } from '../i18n/en'
-import type { FitnessLog } from '../lib/types'
+import type { FitnessLog, WorkoutSession } from '../lib/types'
 
 type ActivityType = 'workout' | 'nutrition' | 'sleep' | 'water' | 'custom'
 
@@ -36,7 +38,23 @@ export default function Log() {
   const { user, loading: authLoading } = useAuth()
   const entitlement = useEntitlement(user?.id)
   const { t } = useLocale()
-  const [type, setType] = useState<ActivityType>('workout')
+  const [searchParams] = useSearchParams()
+  const initialRoutineId = searchParams.get('routine')
+  const validType = (value: string | null): ActivityType | null =>
+    value === 'workout' || value === 'nutrition' || value === 'sleep' || value === 'water' || value === 'custom' ? value : null
+  const [workoutMode, setWorkoutMode] = useState<'quick' | 'builder'>(
+    searchParams.get('builder') === '1' || initialRoutineId ? 'builder' : 'quick',
+  )
+  // Mount the builder (and its library fetches) only once it has been
+  // opened; from then on it stays mounted (hidden in quick mode) so drafts
+  // survive toggling without taxing quick-only visits.
+  const [hasOpenedBuilder, setHasOpenedBuilder] = useState(workoutMode === 'builder')
+  const [builderKey, setBuilderKey] = useState(0)
+  const [strengthSets, setStrengthSets] = useState<string>('')
+  const [strengthReps, setStrengthReps] = useState<string>('')
+  const [strengthWeight, setStrengthWeight] = useState<string>('')
+  const [daySessions, setDaySessions] = useState<WorkoutSession[]>([])
+  const [type, setType] = useState<ActivityType>(() => validType(searchParams.get('type')) ?? 'workout')
   const [activity, setActivity] = useState('')
   const [durationMin, setDurationMin] = useState<string>('')
   const [calories, setCalories] = useState<string>('')
@@ -94,13 +112,38 @@ export default function Log() {
         setLogsError('Could not load your entries.')
         setLogsLoading(false)
       })
+    api
+      .get<{ sessions: WorkoutSession[] }>(`/fitness/workouts?date=${targetDate}`)
+      .then((data) => {
+        if (!cancelled) setDaySessions(data.sessions)
+      })
+      .catch(() => {
+        // Built-workout history is optional here; the quick log still works
+        // when the exercise tables are unavailable.
+        if (!cancelled) setDaySessions([])
+      })
     return () => {
       cancelled = true
     }
   }, [user, targetDate, refresh])
 
+  const handleDeleteSession = async (session: WorkoutSession) => {
+    if (!window.confirm(t('log.deleteSessionConfirm'))) return
+    try {
+      await api.del(`/fitness/workouts/${session.id}`)
+      setDaySessions((prev) => prev.filter((s) => s.id !== session.id))
+      setRefresh((value) => value + 1)
+      setMessage({ kind: 'success', text: 'Workout deleted.' })
+    } catch (err) {
+      setMessage({ kind: 'error', text: err instanceof ApiError ? err.message : 'Could not delete that workout.' })
+    }
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    // The workout builder lives inside this form for layout; its own Save
+    // button posts the session. Never also create a quick log from Enter.
+    if (type === 'workout' && workoutMode === 'builder') return
     setBusy(true)
     setMessage(null)
     setAlreadyLogged(false)
@@ -120,9 +163,9 @@ export default function Log() {
       protein_g: protein ? parseFloat(protein) : null,
       carbs_g: carbs ? parseFloat(carbs) : null,
       fat_g: fat ? parseFloat(fat) : null,
-      sets: null,
-      reps: null,
-      weight: null,
+      sets: type === 'workout' && strengthSets ? parseInt(strengthSets) : null,
+      reps: type === 'workout' && strengthReps ? parseInt(strengthReps) : null,
+      weight: type === 'workout' && strengthWeight ? parseFloat(strengthWeight) : null,
       hours: hours ? parseFloat(hours) : null,
       quality: null,
       label: null,
@@ -149,6 +192,13 @@ export default function Log() {
         carbs_g: carbs ? parseFloat(carbs) : null,
         fat_g: fat ? parseFloat(fat) : null,
         hours: hours ? parseFloat(hours) : null,
+        ...(type === 'workout'
+          ? {
+              sets: strengthSets ? parseInt(strengthSets) : null,
+              reps: strengthReps ? parseInt(strengthReps) : null,
+              weight: strengthWeight ? parseFloat(strengthWeight) : null,
+            }
+          : {}),
         ...(day === 'yesterday' ? { date: yesterday } : {}),
         timezone,
       })
@@ -162,6 +212,9 @@ export default function Log() {
       setCarbs('')
       setFat('')
       setHours('')
+      setStrengthSets('')
+      setStrengthReps('')
+      setStrengthWeight('')
     } catch (err: unknown) {
       // Rollback optimistic log on error
       setDayLogs((prev) => prev.filter((log) => log.id !== logId))
@@ -172,9 +225,11 @@ export default function Log() {
         setMessage({
           kind: 'error',
           text:
-            day === 'yesterday'
-              ? `${label} is already logged for yesterday. Edit it in the entries below.`
-              : `${label} is already logged for today. Edit it in the entries below, or use "Scan food" to add a meal.`,
+            type === 'workout'
+              ? `${label} is already logged for ${day === 'yesterday' ? 'yesterday' : 'today'}. Use “Build workout” to add a session with exercises and sets, or edit the entry below.`
+              : day === 'yesterday'
+                ? `${label} is already logged for yesterday. Edit it in the entries below.`
+                : `${label} is already logged for today. Edit it in the entries below, or use "Scan food" to add a meal."`,
         })
       } else {
         setMessage({
@@ -355,7 +410,70 @@ export default function Log() {
             ))}
           </div>
 
+          {type === 'workout' && (
+            <div className="mb-4 inline-flex rounded-lg border border-line bg-surface-2 p-1" role="group" aria-label={t('log.type.workout')}>
+              {(['quick', 'builder'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => { setWorkoutMode(mode); if (mode === 'builder') setHasOpenedBuilder(true) }}
+                  aria-pressed={workoutMode === mode}
+                  className={`tap rounded-md px-3 text-[12px] font-medium transition-colors ${
+                    workoutMode === mode ? 'bg-accent text-accent-fg' : 'text-muted hover:text-content'
+                  }`}
+                >
+                  {mode === 'quick' ? t('log.quickLog') : t('log.buildWorkout')}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* The builder stays mounted (hidden) in quick mode so toggling
+              modes never destroys a half-entered workout draft. */}
+          {hasOpenedBuilder && (
+          <div className={type === 'workout' && workoutMode === 'builder' ? '' : 'hidden'}>
+            <WorkoutBuilder
+              key={builderKey}
+              date={targetDate}
+              timezone={timezone}
+              initialRoutineId={initialRoutineId}
+              onSaved={(info) => {
+                setMessage({
+                  kind: 'success',
+                  text: info.queued
+                    ? t('log.workoutQueued')
+                    : t('log.workoutSaved', { sets: info.sets, exercises: info.exercises }),
+                })
+                setBuilderKey((value) => value + 1)
+                setRefresh((value) => value + 1)
+              }}
+            />
+          </div>
+          )}
+          {!(type === 'workout' && workoutMode === 'builder') && (
+          <>
           <div className="space-y-3">
+            {type === 'workout' && (
+              <div>
+                <p className="mb-1.5 text-[12px] font-medium text-content">{t('log.workoutTemplates')}</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {WORKOUT_TEMPLATES.map((template) => (
+                    <button
+                      key={template.name}
+                      type="button"
+                      onClick={() => {
+                        setActivity(template.activity)
+                        if (template.durationMin != null) setDurationMin(String(template.durationMin))
+                      }}
+                      className="tap rounded-full border border-line bg-surface-2 px-3 py-1.5 text-[12px] font-medium text-content hover:border-accent"
+                    >
+                      {template.name}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1 text-[11px] text-muted">{t('log.tapTemplate')}</p>
+              </div>
+            )}
             <div>
               <label htmlFor="log-activity" className="mb-1 block text-[12px] font-medium text-content">
                 Activity
@@ -371,6 +489,7 @@ export default function Log() {
             </div>
 
             {type === 'workout' && (
+              <>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                 <label htmlFor="log-duration" className="mb-1 block text-[12px] font-medium text-content">
@@ -399,6 +518,34 @@ export default function Log() {
                   />
                 </div>
               </div>
+              <div>
+                <p className="mb-1.5 text-[12px] font-medium text-content">{t('log.strengthDetails')}</p>
+                <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                  {(
+                    [
+                      [t('log.sets'), strengthSets, setStrengthSets, 'log-sets'],
+                      [t('log.reps'), strengthReps, setStrengthReps, 'log-reps'],
+                      [t('log.weightKg'), strengthWeight, setStrengthWeight, 'log-weight'],
+                    ] as const
+                  ).map(([label, value, setter, id]) => (
+                    <div key={id}>
+                      <label htmlFor={id} className="mb-1 block text-[12px] font-medium text-content">
+                        {label}
+                      </label>
+                      <input
+                        id={id}
+                        type="number"
+                        inputMode="decimal"
+                        min={0}
+                        className="input min-w-0 px-2"
+                        value={value}
+                        onChange={(e) => setter(e.target.value)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+              </>
             )}
 
             {type === 'nutrition' && (
@@ -475,6 +622,8 @@ export default function Log() {
               </div>
             )}
           </div>
+          </>
+          )}
 
           {message && (
             <div className="mt-4">
@@ -502,9 +651,11 @@ export default function Log() {
             </div>
           )}
 
-          <Button type="submit" className="mt-5 w-full" loading={busy}>
-            {day === 'yesterday' ? t('log.submitYesterday') : t('log.submit')}
-          </Button>
+          {!(type === 'workout' && workoutMode === 'builder') && (
+            <Button type="submit" className="mt-5 w-full" loading={busy}>
+              {day === 'yesterday' ? t('log.submitYesterday') : t('log.submit')}
+            </Button>
+          )}
         </form>
       </Card>
 
@@ -612,6 +763,59 @@ export default function Log() {
           </ul>
         )}
       </Card>
+
+      {daySessions.length > 0 && (
+        <Card>
+          <div className="border-b border-line px-4 py-3">
+            <h2 className="font-semibold text-content">
+              {day === 'yesterday' ? t('log.sessionsYesterdayTitle') : t('log.sessionsTitle')}
+            </h2>
+          </div>
+          <ul className="flex flex-col divide-y divide-line">
+            {daySessions.map((session) => (
+              <li key={session.id} className="px-4 py-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="min-w-0 truncate text-[13px] font-medium text-content">
+                    {session.title || session.exercises.map((ex) => ex.name).join(', ') || t('log.type.workout')}
+                  </p>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {session.duration_min != null && (
+                      <span className="num text-[12px] text-muted">{session.duration_min} min</span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteSession(session)}
+                      className="tap rounded px-2 text-[12px] font-medium text-loss hover:underline"
+                    >
+                      {t('log.delete')}
+                    </button>
+                  </div>
+                </div>
+                <ul className="mt-1 flex flex-col gap-0.5">
+                  {session.exercises.map((exercise, index) => {
+                    const setText = exercise.sets
+                      .map((set) =>
+                        set.reps != null
+                          ? `${set.reps}${set.weight != null ? `×${set.weight}` : ''}`
+                          : set.weight != null
+                            ? formatKg(set.weight)
+                            : '—',
+                      )
+                      .join(', ')
+                    return (
+                      <li key={exercise.id ?? index} className="text-[12px] text-muted">
+                        <span className="font-medium text-content">{exercise.name}</span>
+                        {setText ? ` — ${setText}` : ''}
+                        {exercise.volume_kg ? ` · ${formatVolume(exercise.volume_kg)}` : ''}
+                      </li>
+                    )
+                  })}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       {editingLog && (
         <EditLogModal
