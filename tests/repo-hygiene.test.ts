@@ -144,3 +144,17 @@ test('a flash message is never base64-ed from a raw string again', () => {
   );
   assert.match(codec, /new TextEncoder\(\)\.encode\(/, 'flash payload is not UTF-8 encoded');
 });
+
+test('migration numeric prefixes are unique', () => {
+  // Two files sharing a prefix make scripts/migrate.js ordering ambiguous
+  // (it replays the directory lexicographically), and the deploy workflow
+  // relies on explicit per-file steps.
+  const seen = new Map<string, string>();
+  for (const file of readdirSync(path.join(root, 'migrations')).filter((f) => f.endsWith('.sql'))) {
+    const prefix = file.match(/^(\d+)/)?.[1];
+    assert.ok(prefix, `migration file without a numeric prefix: ${file}`);
+    const previous = seen.get(prefix);
+    assert.ok(!previous, `duplicate migration prefix ${prefix}: ${previous} and ${file}`);
+    seen.set(prefix, file);
+  }
+});

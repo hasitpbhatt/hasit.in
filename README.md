@@ -22,6 +22,9 @@ per-app table prefixes.
 │    ai.hasit.in             → Hasit AI (SPA + Worker API)       │
 │    freellm.hasit.in        → 308 to ai.hasit.in               │
 │    validate-llm.hasit.in   → 308 to ai.hasit.in/validate      │
+│    fitness.hasit.in        → Fitness (SPA + Worker API)       │
+│    quizify.hasit.in        → Quizify (SPA + Worker API)       │
+│    quiz.hasit.in           → 308 to quizify.hasit.in          │
 │    interview.hasit.in      → Interview (SPA + Worker API)     │
 │    auth.hasit.in           → shared OAuth / JWT broker (API)  │
 ├──────────────────────────────────────────────────────────────┤
@@ -82,7 +85,6 @@ hasit.in/
 │   │   ├── ui-components.ts     # Shared page chrome
 │   │   ├── quotes.ts            # Author page nav and quote-of-day
 │   │   ├── cmc-widget.ts        # Coinmarketcap widget and footer links
-│   │   ├── coingecko.ts         # CoinGecko client (Cache API backing)
 │   │   ├── faucetpay.ts         # FaucetPay payouts
 │   │   ├── streak.ts            # Daily claim streaks
 │   │   ├── validator.ts         # Address validation, Turnstile, bans

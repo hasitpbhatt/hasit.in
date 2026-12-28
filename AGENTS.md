@@ -50,7 +50,8 @@ maintained in this repository and deployed separately to Cloudflare Pages:
 - `auth-state.ts` - Durable Object for session state
 
 ### Database (src/lib/db/)
-- `queries/` - Type-safe query helpers for each domain
+- `queries.ts` - Type-safe query helpers (non-TRX domains)
+- `trx-queries.ts` - TRX faucet query helpers
 
 ## Build & Deploy
 
@@ -67,7 +68,7 @@ npm test
 # Build all SPA apps (copies to public/_spa/)
 npm run build:apps
 
-# Dry-run deploy (typecheck + test + build + wrangler deploy --dry-run)
+# Dry-run deploy (config check + SPA build + wrangler deploy --dry-run; typecheck and tests run separately in CI)
 npm run deploy:dry
 
 # Full deploy
@@ -79,6 +80,8 @@ npm run deploy
 - Tests are in `tests/*.test.ts`
 - Run with `npm test` (uses Node.js native test runner)
 - Tests cover: host routing, JWT, rate limiting, the AI gateway, SSRF guard, security
+- `validator-proxy.ts` is exercised by the Hasit AI suite (`npm --prefix apps/ai test`), not the root runner
+- `apps/blog/` has no test suite; `tests/worker-routes.test.ts` guards its deploy hazard (blog host stays off Worker routes)
 
 ## Security
 
@@ -131,7 +134,7 @@ gateway's own `apps/ai/functions/` provider layer is the only exception.
 
 
 ### Database Queries
-Use the query helpers in `src/lib/db/queries/` for type-safe database access.
+Use the query helpers in `src/lib/db/queries.ts` (non-TRX) and `src/lib/db/trx-queries.ts` (TRX faucet) for type-safe database access.
 
 ### Adding Routes
 Each app uses Hono. Mount at root in `src/apps/<name>/index.ts`.
@@ -145,8 +148,8 @@ Use `authMiddleware(appName)` from `src/lib/auth` to protect routes.
 ## CI/CD
 
 - `.github/workflows/deploy.yml` - Deploys on push to main
-- `.github/workflows/pr-gate.yml` - Runs typecheck, test, deploy:dry on PRs
-- Migrations are manual (workflow_dispatch with run_migrations=true)
+- `.github/workflows/pr-gate.yml` - Runs lint, typecheck, test, deploy:dry on PRs
+- Migrations are manual (workflow_dispatch with run_migrations=true). `scripts/migrate.js` replays the full migration directory and is not idempotent — do not run it against remote; the deploy workflow applies versioned migrations individually.
 
 ## Troubleshooting
 

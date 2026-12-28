@@ -51,7 +51,7 @@ This document outlines the strategic direction for the Hasit.in ecosystem — a 
 | SEO | Preserve existing URLs and search history |
 | Analytics | Returning users, claim completion, referral conversions |
 
-**Critical:** Current monorepo shows `trx.hasit.in` pending route-ownership check while `trx2.hasit.in` is configured. **Do not interrupt established service during infrastructure consolidation.** Maintain, measure, gradually improve — no unnecessary rewrite.
+**Resolved:** `trx.hasit.in` and `trx2.hasit.in` are both Worker custom domains; `trx2` 308-redirects to `trx`, and `wrangler.toml` documents why the faucet hosts must stay custom domains (a zone route would delete the DNS record). **Do not interrupt established service during infrastructure consolidation.** Maintain, measure, gradually improve — no unnecessary rewrite.
 
 ---
 

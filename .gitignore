@@ -5,6 +5,8 @@ node_modules/
 dumpyard/
 .opencode/
 .orcacode-review/
+.worktrees/
+hasit.in-fixes/
 
 # Build output
 dist/
