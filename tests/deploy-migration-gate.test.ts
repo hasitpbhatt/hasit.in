@@ -31,7 +31,7 @@ test('remote migration job must finish before deploy and deploy verifies Respons
   assert.match(workflow, /npx wrangler d1 execute hasit-in --remote --file=migrations\/017_ai_provider_attempts\.sql[\s\S]*?run_migrations/);
   assert.match(workflow, /npx wrangler d1 execute hasit-in --remote --file=migrations\/018_ai_usage_attribution\.sql[\s\S]*?run_migrations/);
   assert.match(workflow, /node scripts\/migrate-ai-memory-match\.js --remote[\s\S]*?run_migrations/);
-  assert.match(workflow, /npx wrangler d1 execute hasit-in --remote --file=migrations\/019_expiring_bonus_buckets\.sql[\s\S]*?run_migrations/);
+  assert.match(workflow, /npx wrangler d1 execute hasit-in --remote --file=migrations\/022_expiring_bonus_buckets\.sql[\s\S]*?run_migrations/);
   assert.match(workflow, /\(SELECT 1 FROM freellm_bonus_buckets LIMIT 0\)/);
   assert.match(workflow, /\(SELECT memory_first_index FROM freellm_game_rounds LIMIT 0\)/);
   assert.match(workflow, /\(SELECT memory_matched_mask FROM freellm_game_rounds LIMIT 0\)/);

@@ -342,7 +342,6 @@ export function renderTokenReveal(...args: unknown[]): string {
   const hint = cleanText(options.hint ?? '');
   const maskedText = cleanText(options.maskedText ?? options.placeholder) || '••••••••••••';
   const revealLabel = cleanText(options.revealLabel) || 'Reveal';
-  const hideLabel = cleanText(options.hideLabel) || 'Hide';
   const copy = options.copy !== false;
   const copyLabel = cleanText(options.copyLabel) || 'Copy';
   const animation = cleanText(options.animation) || 'fade';
