@@ -151,7 +151,7 @@ export const en = {
   'dash.scanFood': 'Scan food',
   'dash.viewBadges': 'View badges',
   'dash.streakAtRisk': 'Your streak is at risk',
-  'dash.niceWork': 'Nice work, {name}',
+  'dash.niceWork': 'Nice work',
   'dash.readyWhen': 'Ready when you are',
   'dash.streakAtRiskBody': 'Log an activity today to keep your {count}-day streak alive.',
   'dash.niceWorkBody': "You've logged today. Keep the momentum going.",

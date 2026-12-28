@@ -40,3 +40,17 @@ test('Fitness key provisioning checks an atomic privacy-deletion revocation fenc
   assert.match(sessions, /export async function beginSessionRequest/)
   assert.match(sessions, /export async function beginSessionDeletion/)
 })
+
+test('Fitness dashboard greeting does not expose derived username in any locale', () => {
+  const dashboard = readFileSync(new URL('../apps/fitness/src/pages/Dashboard.tsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(dashboard, /dash\.niceWork['"]\s*,\s*\{\s*name/)
+  assert.doesNotMatch(dashboard, /user\.username/)
+  assert.match(dashboard, /t\('dash\.niceWork'\)/)
+
+  for (const locale of ['en', 'gu', 'hi']) {
+    const catalogue = readFileSync(new URL(`../apps/fitness/src/i18n/${locale}.ts`, import.meta.url), 'utf8')
+    const match = catalogue.match(/'dash\.niceWork':\s*'([^']*)'/)
+    assert.ok(match, `${locale}.ts must define dash.niceWork`)
+    assert.doesNotMatch(match[1], /\{name\}/, `${locale}.ts dash.niceWork must not interpolate {name}`)
+  }
+})

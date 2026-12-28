@@ -320,15 +320,19 @@ export function WelcomeModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [confirmingDelete]);
 
+  const persistStorageDisclosure = () => {
+    try {
+      localStorage.setItem('quizify:storage-disclosure', 'true');
+    } catch {
+      // storage unavailable
+    }
+    setStorageAcknowledged(true);
+  };
+
   const handleSubmit = () => {
     if (!submitEnabled) return;
     if (!storageAcknowledged) {
-      try {
-        localStorage.setItem('quizify:storage-disclosure', 'true');
-      } catch {
-        // storage unavailable
-      }
-      setStorageAcknowledged(true);
+      persistStorageDisclosure();
     }
     onGenerate(url.trim());
   };
@@ -436,7 +440,7 @@ export function WelcomeModal({
                 className={styles.storageDismiss}
                 onClick={() => {
                   setDismissedStorage(true);
-                  setStorageAcknowledged(true);
+                  persistStorageDisclosure();
                 }}
                 aria-label="Dismiss"
                 type="button"

@@ -193,7 +193,7 @@ export function parseDecisionRequest(value: unknown): DecisionParseResult {
   if (value.instructions !== undefined && typeof value.instructions !== 'string') {
     return { ok: false, error: 'instructions must be a string.' }
   }
-  if (value.instructions !== undefined && value.instructions.length > 4_000) {
+  if (typeof value.instructions === 'string' && value.instructions.length > 4_000) {
     return { ok: false, error: 'instructions exceeds 4,000 characters.' }
   }
 

@@ -16,7 +16,13 @@ import { setNewPass, verifyPass, safeEqual } from '../../../lib/auth/db';
 import { escapeHtml } from '../../../lib/html';
 import { THEME_HEAD, THEME_RUNTIME, renderThemeToggle } from '../../../lib/theme';
 
-import { formatTRX, FAUCETPAY_UNITS_PER_COIN, getClientIP } from '../../../lib/validator';
+import {
+  formatTRX,
+  formatRewardsDisplay,
+  validateRewards,
+  FAUCETPAY_UNITS_PER_COIN,
+  getClientIP,
+} from '../../../lib/validator';
 import { TRX_ADMIN_ROBOTS_TAG } from '../../../lib/trx-seo';
 import type { Env } from '../../../env';
 import { limitRequest } from '../../../lib/rate-limit';
@@ -171,9 +177,12 @@ adminRoutes.get('/', async (c) => {
 adminRoutes.get('/settings', async (c) => {
   const settings = await trx.settings.getAll(c.env.DB);
   const settingsMap = toSettingsMap(settings.results ?? []);
+  const flash = await readFlashCookie(c.env, c.req.header('Cookie') ?? null);
 
-  const html = renderAdminSettings(settingsMap, c.get('adminCsrf') ?? '');
-  return c.html(html);
+  const html = renderAdminSettings(settingsMap, c.get('adminCsrf') ?? '', flash);
+  const headers = new Headers({ 'Content-Type': 'text/html; charset=utf-8' });
+  if (flash) headers.append('Set-Cookie', clearFlashCookie(c.env));
+  return new Response(html, { headers });
 });
 
 adminRoutes.post('/settings', async (c) => {
@@ -181,6 +190,18 @@ adminRoutes.post('/settings', async (c) => {
 
   if (!isValidAdminCsrf(c, formData)) {
     return c.json({ error: 'Invalid CSRF token' }, 403);
+  }
+
+  if (formData.has('rewards')) {
+    const rawRewards = formData.get('rewards');
+    const rewardsStr = typeof rawRewards === 'string' ? rawRewards : '';
+    const validation = validateRewards(rewardsStr);
+    if (!validation.ok) {
+      return c.body(null, 302, {
+        Location: '/admin/settings',
+        'Set-Cookie': createFlashCookie(validation.error, 'error', c.env),
+      });
+    }
   }
 
   for (const [key, value] of formData.entries()) {
@@ -404,11 +425,25 @@ function renderAdminDashboard(data: AdminDashboardData): string {
 </html>`;
 }
 
-function renderAdminSettings(settings: Map<string, string>, csrf: string): string {
+function renderAdminSettings(
+  settings: Map<string, string>,
+  csrf: string,
+  flash: { message: string; type: string } | null = null,
+): string {
   const get = (key: string, def = '') => settings.get(key) || def;
   const checked = (key: string) => (get(key) === 'on' ? 'checked' : '');
   // Never echo stored secrets back into the page
   const hidden = (key: string) => (settings.get(key) ? '•••••••• (saved)' : '');
+  const flashHtml = flash
+    ? `<div class="alert alert-${flash.type === 'error' ? 'danger' : flash.type === 'success' ? 'success' : 'info'}" role="alert">${escapeHtml(flash.message)}</div>`
+    : '';
+  const rewardsValue = get('rewards');
+  const rewardsValidation = validateRewards(rewardsValue);
+  const rewardsPreview = rewardsValidation.ok
+    ? `Parsed tiers: ${formatRewardsDisplay(rewardsValidation.ranges)}`
+    : rewardsValue.trim()
+      ? `Warning: ${rewardsValidation.error}`
+      : 'Enter one or more range*weight tiers to preview payout odds.';
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -455,6 +490,7 @@ function renderAdminSettings(settings: Map<string, string>, csrf: string): strin
   </nav>
 
   <div class="container" style="padding: 2rem 0;">
+    ${flashHtml}
     <form method="post" action="/admin/settings">
       <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
       <div class="card">
@@ -479,8 +515,10 @@ function renderAdminSettings(settings: Map<string, string>, csrf: string): strin
             <input type="number" name="timer" class="form-control" value="${escapeHtml(get('timer', '5'))}" min="1">
           </div>
           <div class="form-group">
-            <label>Rewards (format: weight*min-max,weight*value,...)</label>
-            <input type="text" name="rewards" class="form-control" value="${escapeHtml(get('rewards'))}" style="font-family: monospace;">
+            <label for="rewards-input">Rewards (format: range*weight, e.g. 1-5*1,10*2,25-50*1)</label>
+            <input type="text" id="rewards-input" name="rewards" class="form-control" value="${escapeHtml(rewardsValue)}" placeholder="1-5*1,10*2,25-50*1" aria-describedby="rewards-hint rewards-preview" style="font-family: monospace;">
+            <p id="rewards-hint" class="text-muted small" style="margin: 0.4rem 0 0;">Each tier is <code>min-max*weight</code> or <code>value*weight</code> in FaucetPay units (1 TRX = ${FAUCETPAY_UNITS_PER_COIN.toLocaleString('en-US')} units). Example: <code>12000-16000*90, 26000-34000*9.5, 120000*0.5</code>.</p>
+            <p id="rewards-preview" class="text-muted small" style="margin: 0.25rem 0 0;" role="status" aria-live="polite">${escapeHtml(rewardsPreview)}</p>
           </div>
           <div class="form-group">
             <label>Referral %</label>
@@ -519,6 +557,64 @@ function renderAdminSettings(settings: Map<string, string>, csrf: string): strin
       <button type="submit" class="btn btn-primary">Save Settings</button>
     </form>
   </div>
+  <script>
+  (function () {
+    var input = document.getElementById('rewards-input');
+    var preview = document.getElementById('rewards-preview');
+    if (!input || !preview) return;
+    var UNITS = ${FAUCETPAY_UNITS_PER_COIN};
+    function fmt(n) {
+      return (n / UNITS).toFixed(8).replace(/\\.?0+$/, '') + ' TRX';
+    }
+    function update() {
+      var raw = input.value.trim();
+      if (!raw) {
+        preview.textContent = 'Enter one or more range*weight tiers to preview payout odds.';
+        return;
+      }
+      var parts = raw.split(',');
+      var tiers = [];
+      for (var i = 0; i < parts.length; i++) {
+        var part = parts[i].trim();
+        if (!part) { preview.textContent = 'Warning: empty tier segment.'; return; }
+        var star = part.split('*');
+        if (star.length !== 2) { preview.textContent = 'Warning: invalid tier "' + part + '" (expected range*weight).'; return; }
+        var rangeStr = star[0].trim();
+        var weightStr = star[1].trim();
+        if (!/^\\d+(?:\\.\\d+)?$/.test(weightStr) || Number(weightStr) <= 0) {
+          preview.textContent = 'Warning: invalid weight in "' + part + '" (expected range*weight).'; return;
+        }
+        var weight = Number(weightStr);
+        if (rangeStr.indexOf('-') !== -1) {
+          var bounds = rangeStr.split('-');
+          if (bounds.length !== 2 || !/^\\d+$/.test(bounds[0].trim()) || !/^\\d+$/.test(bounds[1].trim())) {
+            preview.textContent = 'Warning: invalid range in "' + part + '".'; return;
+          }
+          var min = Number(bounds[0].trim());
+          var max = Number(bounds[1].trim());
+          if (min < 1 || max < min) {
+            preview.textContent = 'Warning: range must satisfy 1 <= min <= max in "' + part + '".'; return;
+          }
+          tiers.push({ min: min, max: max, weight: weight });
+        } else {
+          if (!/^\\d+$/.test(rangeStr) || Number(rangeStr) < 1) {
+            preview.textContent = 'Warning: invalid amount in "' + part + '".'; return;
+          }
+          var v = Number(rangeStr);
+          tiers.push({ min: v, max: v, weight: weight });
+        }
+      }
+      var total = tiers.reduce(function (s, t) { return s + t.weight; }, 0);
+      preview.textContent = 'Parsed tiers: ' + tiers.map(function (t) {
+        var pct = ((t.weight / total) * 100).toFixed(2);
+        return t.min === t.max
+          ? fmt(t.min) + ' (' + pct + '%)'
+          : fmt(t.min).replace(/ TRX$/, '') + '–' + fmt(t.max) + ' (' + pct + '%)';
+      }).join(', ');
+    }
+    input.addEventListener('input', update);
+  })();
+  </script>
   ${THEME_RUNTIME}
 </body>
 </html>`;

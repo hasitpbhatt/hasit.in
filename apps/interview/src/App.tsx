@@ -8,6 +8,7 @@ import DebriefPage from './pages/Debrief'
 import MemoryPage from './pages/Memory'
 import StoriesPage from './pages/Stories'
 import { signOut } from './auth'
+import { loginHref } from '../lib/login-redirect'
 
 type AuthState = 'checking' | 'in' | 'out'
 
@@ -59,6 +60,7 @@ function AppTopBar() {
  */
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<AuthState>('checking')
+  const location = useLocation()
 
   useEffect(() => {
     let live = true
@@ -81,7 +83,9 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
       </main>
     )
   }
-  if (state === 'out') return <Navigate to="/login" replace />
+  if (state === 'out') {
+    return <Navigate to={loginHref(location.pathname, location.search, location.hash)} replace />
+  }
   return <>{children}</>
 }
 

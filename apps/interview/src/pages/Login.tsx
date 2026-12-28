@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { IconLock } from '../../components/Icons'
+import { consumePendingNextPath, savePendingNextPath } from '../../lib/login-redirect'
 
 const AUTH_ORIGIN = 'https://auth.hasit.in'
 const LOGIN_RETURN = 'https://interview.hasit.in/login'
@@ -22,6 +23,10 @@ export default function LoginPage() {
     const params = new URLSearchParams(window.location.search)
     const code = params.get('code')
     const denied = params.get('error')
+    const nextParam = params.get('next')
+    if (nextParam) {
+      savePendingNextPath(sessionStorage, nextParam)
+    }
     if (denied) {
       setError('Google sign-in was cancelled.')
       window.history.replaceState({}, '', '/login')
@@ -65,7 +70,7 @@ export default function LoginPage() {
         }
 
         localStorage.setItem('user', result.username)
-        window.location.replace('/prep')
+        window.location.replace(consumePendingNextPath(sessionStorage, nextParam))
       } catch (err) {
         exchangeStarted = false
         setError(err instanceof Error ? err.message : 'Could not sign in — try again.')
@@ -83,6 +88,10 @@ export default function LoginPage() {
         <div className="glass-card p-8 space-y-4">
           <a
             href={GOOGLE_HREF}
+            onClick={() => {
+              const nextParam = new URLSearchParams(window.location.search).get('next')
+              if (nextParam) savePendingNextPath(sessionStorage, nextParam)
+            }}
             className={`btn-google w-full ${busy ? 'is-busy' : ''}`}
             aria-disabled={busy}
             aria-label="Continue with Google"
