@@ -12,6 +12,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Foods = lazy(() => import('./pages/Foods'))
 const MealPlan = lazy(() => import('./pages/MealPlan'))
 const Log = lazy(() => import('./pages/Log'))
+const Exercises = lazy(() => import('./pages/Exercises'))
 const Achievements = lazy(() => import('./pages/Achievements'))
 const AdminAccess = lazy(() => import('./pages/AdminAccess'))
 const AdminAnalytics = lazy(() => import('./pages/AdminAnalytics'))
@@ -39,6 +40,7 @@ export default function App() {
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/coach" element={<Coach />} />
               <Route path="/log" element={<Log />} />
+              <Route path="/exercises" element={<Exercises />} />
               <Route path="/foods" element={<Foods />} />
               <Route path="/meal-plan" element={<MealPlan />} />
               <Route path="/achievements" element={<Achievements />} />

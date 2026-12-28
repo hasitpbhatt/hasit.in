@@ -273,6 +273,111 @@ export type ScanResult = {
   quota?: ScanQuota
 }
 
+export type Exercise = {
+  id: string
+  user_id: string | null
+  name: string
+  muscle: string | null
+  equipment: string | null
+  is_custom?: boolean
+  last_used_at?: string | null
+  session_count?: number
+}
+
+export type WorkoutSet = {
+  id?: string
+  set_number?: number
+  reps: number | null
+  weight: number | null
+  rpe?: number | null
+  est_1rm?: number | null
+}
+
+export type WorkoutExercise = {
+  id?: string
+  exercise_id: string
+  name: string
+  muscle?: string | null
+  equipment?: string | null
+  position?: number
+  volume_kg?: number
+  sets: WorkoutSet[]
+}
+
+export type WorkoutSession = {
+  id: string
+  user_id: string
+  recorded_at: string
+  log_id: string | null
+  routine_id: string | null
+  title: string | null
+  duration_min: number | null
+  note: string | null
+  created_at: number
+  updated_at: number
+  exercises: WorkoutExercise[]
+  totals?: { sets: number; volume_kg: number }
+}
+
+export type RoutineItem = {
+  routine_id?: string
+  position?: number
+  exercise_id: string
+  name: string
+  muscle?: string | null
+  equipment?: string | null
+  target_sets: number | null
+  target_reps: number | null
+}
+
+export type Routine = {
+  id: string
+  user_id: string | null
+  name: string
+  is_custom?: boolean
+  items: RoutineItem[]
+}
+
+export type ExerciseStats = {
+  exercise: Exercise
+  prs: {
+    total_sets: number
+    total_sessions: number
+    max_weight: number | null
+    best_est_1rm: number | null
+    best_session_volume_kg: number | null
+    last_date: string | null
+  }
+  history: {
+    session_id: string
+    date: string
+    title: string | null
+    duration_min: number | null
+    top_weight: number | null
+    volume_kg: number
+    est_1rm: number | null
+    sets: WorkoutSet[]
+  }[]
+}
+
+export type WorkoutStats = {
+  days: number
+  since: string
+  totals: { sessions: number; sets: number; volume_kg: number }
+  exercises: {
+    exercise_id: string
+    name: string
+    muscle: string | null
+    equipment: string | null
+    sessions: number
+    sets: number
+    volume_kg: number
+    max_weight: number | null
+    best_est_1rm: number | null
+    last_date: string | null
+  }[]
+}
+
 export type Preferences = {
   diets: string[]
   allergens: string[]

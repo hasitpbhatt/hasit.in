@@ -12,19 +12,12 @@ import { NotificationBell } from './notifications/NotificationBell'
 import { NotificationPopup } from './notifications/NotificationPopup'
 import { NotificationProvider } from './notifications/NotificationProvider'
 import { ThemeToggle } from './ThemeToggle'
+import { MAIN_NAV_ITEMS } from './nav/navItems'
 import { useLocale } from '../i18n'
 import type { TranslationKey } from '../i18n/en'
 
-const navItems = [
-  { to: '/dashboard', labelKey: 'nav.dashboard' },
-  { to: '/coach', labelKey: 'nav.coach' },
-  { to: '/log', labelKey: 'nav.log' },
-  { to: '/foods', labelKey: 'nav.foods' },
-  { to: '/meal-plan', labelKey: 'nav.mealPlan' },
-  { to: '/measurements', labelKey: 'nav.measurements' },
-  { to: '/achievements', labelKey: 'nav.achievements' },
-  { to: '/leaderboard', labelKey: 'nav.leaderboard' },
-]
+// Shared with the mobile menu (see nav/navItems.ts) so the lists cannot drift.
+const navItems = MAIN_NAV_ITEMS
 
 export default function AppShell() {
   return (

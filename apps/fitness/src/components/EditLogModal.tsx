@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { addDays } from '../lib/timezone'
 import { useModalFocus } from '../lib/useModalFocus'
@@ -36,8 +36,30 @@ export function EditLogModal({ log, today, onClose, onSaved }: Props) {
   const [carbs, setCarbs] = useState(toInput(log.carbs_g))
   const [fat, setFat] = useState(toInput(log.fat_g))
   const [hours, setHours] = useState(toInput(log.hours ?? (log.type === 'sleep' ? log.duration_min : null)))
+  const [strengthSets, setStrengthSets] = useState(toInput(log.sets))
+  const [strengthReps, setStrengthReps] = useState(toInput(log.reps))
+  const [strengthWeight, setStrengthWeight] = useState(toInput(log.weight))
   const [note, setNote] = useState(log.note ?? '')
   const [date, setDate] = useState(log.recorded_at)
+  // Duration/sets/reps/weight on a workout anchor are rollups of any built
+  // workout sessions for that day; when sessions exist those fields are
+  // read-only here (editing them would desync anchor totals from sessions).
+  const [hasBuiltSessions, setHasBuiltSessions] = useState(false)
+  useEffect(() => {
+    if (log.type !== 'workout') return
+    let cancelled = false
+    api
+      .get<{ sessions: unknown[] }>(`/fitness/workouts?date=${log.recorded_at}`)
+      .then((data) => {
+        if (!cancelled) setHasBuiltSessions(data.sessions.length > 0)
+      })
+      .catch(() => {
+        // Unknown: leave fields editable as before.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [log.id, log.type, log.recorded_at])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -60,8 +82,13 @@ export function EditLogModal({ log, today, onClose, onSaved }: Props) {
         recorded_at: date,
       }
       if (log.type === 'workout') {
-        payload.duration_min = numberOrNull(duration)
         payload.calories = numberOrNull(calories)
+        if (!hasBuiltSessions) {
+          payload.duration_min = numberOrNull(duration)
+          payload.sets = numberOrNull(strengthSets)
+          payload.reps = numberOrNull(strengthReps)
+          payload.weight = numberOrNull(strengthWeight)
+        }
       } else if (log.type === 'nutrition') {
         payload.calories = numberOrNull(calories)
         payload.protein_g = numberOrNull(protein)
@@ -140,6 +167,7 @@ export function EditLogModal({ log, today, onClose, onSaved }: Props) {
                 <Input
                   id="edit-duration"
                   type="number"
+                  disabled={hasBuiltSessions}
                   min={0}
                   className="mt-1"
                   value={duration}
@@ -160,6 +188,57 @@ export function EditLogModal({ log, today, onClose, onSaved }: Props) {
                 />
               </div>
             </div>
+          )}
+
+          {log.type === 'workout' && (
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label htmlFor="edit-sets" className="block text-[12px] font-medium">
+                  {t('log.sets')}
+                </label>
+                <Input
+                  id="edit-sets"
+                  type="number"
+                  disabled={hasBuiltSessions}
+                  min={0}
+                  className="mt-1"
+                  value={strengthSets}
+                  onChange={(event) => setStrengthSets(event.target.value)}
+                />
+              </div>
+              <div>
+                <label htmlFor="edit-reps" className="block text-[12px] font-medium">
+                  {t('log.reps')}
+                </label>
+                <Input
+                  id="edit-reps"
+                  type="number"
+                  disabled={hasBuiltSessions}
+                  min={0}
+                  className="mt-1"
+                  value={strengthReps}
+                  onChange={(event) => setStrengthReps(event.target.value)}
+                />
+              </div>
+              <div>
+                <label htmlFor="edit-weight" className="block text-[12px] font-medium">
+                  {t('log.weightKg')}
+                </label>
+                <Input
+                  id="edit-weight"
+                  type="number"
+                  disabled={hasBuiltSessions}
+                  min={0}
+                  className="mt-1"
+                  value={strengthWeight}
+                  onChange={(event) => setStrengthWeight(event.target.value)}
+                />
+              </div>
+            </div>
+          )}
+
+          {log.type === 'workout' && hasBuiltSessions && (
+            <p className="text-[12px] text-muted">{t('log.builtTotalsHint')}</p>
           )}
 
           {log.type === 'nutrition' && (

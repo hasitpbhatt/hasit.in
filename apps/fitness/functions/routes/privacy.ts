@@ -13,6 +13,70 @@ import type { Bindings } from '../lib/types'
 const app = new Hono<{ Bindings: Bindings }>()
 const DELETE_CONFIRMATION = 'DELETE MY FITNESS DATA'
 
+const WORKOUT_TABLES = [
+  'fitness_workout_sets', 'fitness_workout_exercises', 'fitness_workout_sessions',
+  'fitness_routine_items', 'fitness_routines', 'fitness_exercises',
+] as const
+
+/**
+ * Deletion statements for the exercise tables (children first), each fenced
+ * to the owned deletion attempt. Tables absent before migration 023 are
+ * skipped so account deletion still works on pre-exercise databases.
+ */
+async function workoutDeletionStatements(
+  db: D1Database,
+  userId: string,
+  deletionId: string,
+) {
+  const rows = await db
+    .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (${WORKOUT_TABLES.map(() => '?').join(', ')})`)
+    .bind(...WORKOUT_TABLES)
+    .all<{ name: string }>()
+  const present = new Set(rows.results.map((r) => r.name))
+  const fence = `EXISTS (
+    SELECT 1 FROM fitness_session_fences
+    WHERE user_id = ? AND deleting = 1 AND deletion_id = ?
+  )`
+  const statements: D1PreparedStatement[] = []
+  const bySession = (table: string) =>
+    db.prepare(
+      `DELETE FROM ${table} WHERE session_id IN (
+         SELECT id FROM fitness_workout_sessions WHERE user_id = ?
+       ) AND ${fence}`,
+    ).bind(userId, userId, deletionId)
+
+  if (present.has('fitness_workout_sets') && present.has('fitness_workout_sessions')) {
+    statements.push(bySession('fitness_workout_sets'))
+  }
+  if (present.has('fitness_workout_exercises') && present.has('fitness_workout_sessions')) {
+    statements.push(bySession('fitness_workout_exercises'))
+  }
+  if (present.has('fitness_routine_items') && present.has('fitness_routines')) {
+    statements.push(
+      db.prepare(
+        `DELETE FROM fitness_routine_items WHERE routine_id IN (
+           SELECT id FROM fitness_routines WHERE user_id = ?
+         ) AND ${fence}`,
+      ).bind(userId, userId, deletionId),
+    )
+  }
+  for (const table of ['fitness_workout_sessions', 'fitness_routines', 'fitness_exercises'] as const) {
+    if (present.has(table)) statements.push(deleteUserRowsForOwnedDeletion(db, table, userId, deletionId))
+  }
+  return statements
+}
+
+/** Export query for the exercise tables; empty when migration 023 hasn't run yet. */
+async function optionalExportRows<T>(db: D1Database, sql: string, userId: string): Promise<T[]> {
+  try {
+    const result = await db.prepare(sql).bind(userId).all<T>()
+    return result.results
+  } catch (err) {
+    if (/no such table/i.test(String(err))) return []
+    throw err
+  }
+}
+
 function deleteUserRowsForOwnedDeletion(
   db: D1Database,
   table: string,
@@ -71,6 +135,26 @@ app.get('/api/fitness/data/export', async (c) => {
     c.env.DB.prepare('SELECT * FROM fitness_reward_ledger WHERE user_id = ? ORDER BY created_at').bind(userId).all(),
   ])
 
+  const [workoutExercises, workoutSessions, workoutSets, routines, routineItems] = await Promise.all([
+    optionalExportRows(c.env.DB, 'SELECT * FROM fitness_exercises WHERE user_id = ? ORDER BY name', userId),
+    optionalExportRows(c.env.DB, 'SELECT * FROM fitness_workout_sessions WHERE user_id = ? ORDER BY recorded_at, created_at', userId),
+    optionalExportRows(
+      c.env.DB,
+      `SELECT st.* FROM fitness_workout_sets st
+       JOIN fitness_workout_sessions s ON s.id = st.session_id
+       WHERE s.user_id = ? ORDER BY st.created_at`,
+      userId,
+    ),
+    optionalExportRows(c.env.DB, 'SELECT * FROM fitness_routines WHERE user_id = ? ORDER BY name', userId),
+    optionalExportRows(
+      c.env.DB,
+      `SELECT ri.* FROM fitness_routine_items ri
+       JOIN fitness_routines r ON r.id = ri.routine_id
+       WHERE r.user_id = ? ORDER BY ri.routine_id, ri.position`,
+      userId,
+    ),
+  ])
+
   return c.json(
     {
       exportedAt: new Date().toISOString(),
@@ -98,6 +182,11 @@ app.get('/api/fitness/data/export', async (c) => {
         leaderboardPreference: leaderboardPreference.results,
         rewardBalances: rewardBalances.results,
         rewardLedger: rewardLedger.results,
+        customExercises: workoutExercises,
+        workoutSessions,
+        workoutSets,
+        routines,
+        routineItems,
       },
     },
     200,
@@ -151,6 +240,10 @@ app.post('/api/fitness/data/delete', async (c) => {
         `DELETE FROM freellm_api_tokens WHERE user_id = ? AND label = 'fitness'
          AND EXISTS (SELECT 1 FROM fitness_session_fences WHERE user_id = ? AND deleting = 1 AND deletion_id = ?)`,
       ).bind(userId, userId, deletionId),
+      // Workout detail first: sets/exercises reference sessions, and routine
+      // items reference routines. Guarded by table existence below so a
+      // pre-migration-023 database still deletes cleanly.
+      ...(await workoutDeletionStatements(c.env.DB, userId, deletionId)),
       ...[
         'fitness_notification_views', 'fitness_notifications', 'fitness_reward_ledger',
         'fitness_reward_balances', 'fitness_foods', 'fitness_events',

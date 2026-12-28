@@ -2,21 +2,14 @@ import { useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { Icon, type IconName } from '../icons'
 import { useModalFocus } from '../../lib/useModalFocus'
+import { MAIN_NAV_ITEMS } from './navItems'
 import { LOCALES, useLocale } from '../../i18n'
 import type { TranslationKey } from '../../i18n/en'
 
 type MenuItem = { to: string; labelKey: TranslationKey; icon: IconName }
 
-const memberItems: MenuItem[] = [
-  { to: '/dashboard', labelKey: 'nav.dashboard', icon: 'home' },
-  { to: '/coach', labelKey: 'nav.coach', icon: 'chat' },
-  { to: '/log', labelKey: 'nav.log', icon: 'plus-circle' },
-  { to: '/foods', labelKey: 'nav.foods', icon: 'utensils' },
-  { to: '/meal-plan', labelKey: 'nav.mealPlan', icon: 'book' },
-  { to: '/measurements', labelKey: 'nav.measurements', icon: 'scale' },
-  { to: '/achievements', labelKey: 'nav.achievements', icon: 'trophy' },
-  { to: '/leaderboard', labelKey: 'nav.leaderboard', icon: 'bar-chart' },
-]
+// Shared with the desktop header (see navItems.ts) so the lists cannot drift.
+const memberItems: MenuItem[] = MAIN_NAV_ITEMS
 
 const adminItems: MenuItem[] = [
   { to: '/admin/members', labelKey: 'nav.members', icon: 'user' },
