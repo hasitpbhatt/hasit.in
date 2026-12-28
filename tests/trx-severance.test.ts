@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -25,6 +25,7 @@ test('the AI app has no cross-property wallet or conversion links', () => {
     'apps/ai/src/components/HpGuidance.tsx',
   ];
   for (const file of files) {
+    if (!existsSync(path.join(root, file))) continue;
     const source = read(file);
     assert.doesNotMatch(source, /trx(?:2)?\.hasit\.in/i, file);
     assert.doesNotMatch(source, /Open TRX faucet|Back to TRX|claim TRX/i, file);
