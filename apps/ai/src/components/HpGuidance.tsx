@@ -16,7 +16,7 @@ export default function HpGuidance() {
         <details className="rounded-lg border border-line bg-surface-2 p-3">
           <summary className="cursor-pointer font-medium text-content">HP FAQ</summary>
           <div className="mt-2 flex flex-col gap-2 text-muted">
-            <p><strong className="text-content">Do I need an account to claim TRX?</strong><br />No. Claims and HP earning stay anonymous.</p>
+            <p><strong className="text-content">Do I need an account to earn HP?</strong><br />No. Claims and HP earning stay anonymous.</p>
             <p><strong className="text-content">Can I recover HP on another device?</strong><br />Yes. Link the current wallet after verified sign-in, then select it from the recovery wallet menu.</p>
             <p><strong className="text-content">Where can I spend converted credits?</strong><br />Use the existing AI chat; the conversion receipt links directly there.</p>
           </div>
