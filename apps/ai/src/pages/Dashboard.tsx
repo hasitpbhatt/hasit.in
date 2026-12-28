@@ -94,7 +94,7 @@ export default function Dashboard() {
   const checklist = [
     { done: earn?.verified ?? false, label: 'Google-verified email', detail: 'Required to earn', to: '/earn' },
     { done: hasCheckedIn, label: 'Check in today', detail: 'Up to +50,000 cr', to: '/earn#today-section' },
-    { done: hasBalance, label: 'Earn your first credits', detail: 'Check-in, tasks, referrals', to: '/earn#arcade-section' },
+    { done: hasBalance, label: 'Earn your first tokens', detail: 'Check-in, tasks, referrals', to: '/earn#arcade-section' },
     { done: (earn?.referral.qualified ?? 0) > 0, label: 'Invite a friend', detail: 'Up to +500,000 cr across milestones', to: '/earn#referral-section' },
   ]
   const completed = checklist.filter((item) => {
@@ -123,7 +123,7 @@ export default function Dashboard() {
       {/* Quick actions */}
       <div className="flex flex-wrap gap-2">
         <Link to="/chat" className="btn-primary btn-sm">Start chat</Link>
-        <Link to="/earn#arcade-section" className="btn-secondary btn-sm">Earn more credits</Link>
+        <Link to="/earn#arcade-section" className="btn-secondary btn-sm">Earn more tokens</Link>
         <Link to="/models" className="btn-ghost btn-sm">Browse models</Link>
       </div>
       <div className="grid gap-4 sm:grid-cols-3">
@@ -131,7 +131,7 @@ export default function Dashboard() {
         <Card className="p-4">
           <p className="text-xs uppercase tracking-wide text-muted">Balance</p>
           <p className="num mt-1 text-2xl font-semibold">{user.balance_credits.toLocaleString('en-US')}</p>
-          <p className="text-xs text-muted">credits · 1 credit = 1 token on any model</p>
+          <p className="text-xs text-muted">tokens · 1 credit = 1 token on any model</p>
           <Link to="/usage" className="mt-2 inline-block text-sm text-accent hover:underline">Usage →</Link>
         </Card>
 

@@ -86,7 +86,7 @@ export default function ArcadePanel({ onSessionStats }: ArcadePanelProps) {
     setClaiming(true)
     try {
       const data = await api.post<{ reward: number; balance: number }>('/games/clear/claim')
-      setMessage({ kind: 'ok', text: `Arcade cleared — +${data.reward} cr. Balance ${data.balance.toLocaleString('en-US')} cr.` })
+      setMessage({ kind: 'ok', text: `Challenges cleared — +${data.reward} tokens. Balance ${data.balance.toLocaleString('en-US')} tokens.` })
       window.dispatchEvent(new CustomEvent('earn-reward', { detail: { kind: 'game' } }))
       await Promise.all([load(), refresh()])
     } catch (err) {
@@ -100,7 +100,7 @@ export default function ArcadePanel({ onSessionStats }: ArcadePanelProps) {
     setClaimingLevel(true)
     try {
       const data = await api.post<{ level: number; reward: number; balance: number }>('/games/level/claim', { level: lv })
-      setMessage({ kind: 'ok', text: `Level ${data.level} reached — +${data.reward} cr. Balance ${data.balance.toLocaleString('en-US')} cr.` })
+      setMessage({ kind: 'ok', text: `Level ${data.level} reached — +${data.reward} tokens. Balance ${data.balance.toLocaleString('en-US')} tokens.` })
       window.dispatchEvent(new CustomEvent('earn-reward', { detail: { kind: 'level' } }))
       await Promise.all([load(), refresh()])
     } catch (err) {
@@ -118,7 +118,7 @@ export default function ArcadePanel({ onSessionStats }: ArcadePanelProps) {
           <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center p-4">
             <p className="text-sm text-gain">Level {level.pending.level} earned — claim it.</p>
             <Button disabled={claimingLevel} onClick={() => void claimLevel(level.pending!.level)} className="w-full sm:w-auto">
-              {claimingLevel ? 'Claiming…' : `Claim +${level.pending.reward} cr`}
+              {claimingLevel ? 'Claiming…' : `Claim +${level.pending.reward} tokens`}
             </Button>
           </div>
         </Card>
@@ -130,7 +130,7 @@ export default function ArcadePanel({ onSessionStats }: ArcadePanelProps) {
           <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center p-4">
             <p className="text-sm text-gain">You played both games today — claim the clear bonus.</p>
             <Button disabled={claiming} onClick={() => void claimClear()} className="w-full sm:w-auto">
-              {claiming ? 'Claiming…' : `Claim +${clear.reward} cr`}
+              {claiming ? 'Claiming…' : `Claim +${clear.reward} tokens`}
             </Button>
           </div>
         </Card>

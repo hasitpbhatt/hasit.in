@@ -132,7 +132,7 @@ export default function WeeklyQuests() {
                 <span className="text-xs text-muted">
                   {quest.current.toLocaleString()} / {quest.target.toLocaleString()}
                 </span>
-                <span className="num text-xs font-bold text-gain">+{(quest.reward / 1000).toFixed(0)}k cr</span>
+                <span className="num text-xs font-bold text-gain">+{(quest.reward / 1000).toFixed(0)}k tokens</span>
               </div>
             </div>
 
@@ -142,7 +142,7 @@ export default function WeeklyQuests() {
                 onClick={() => handleClaim(quest)}
                 disabled={claiming === quest.id}
                 className="flex min-h-[44px] min-w-[100px] shrink-0 items-center justify-center rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-fg hover:opacity-90 disabled:opacity-50"
-                aria-label={`Claim ${quest.reward.toLocaleString()} credits for ${quest.title}`}
+                aria-label={`Claim ${quest.reward.toLocaleString()} tokens for ${quest.title}`}
               >
                 {claiming === quest.id ? 'Claiming…' : 'Claim'}
               </button>
@@ -152,7 +152,7 @@ export default function WeeklyQuests() {
       </div>
 
       <p className="text-center text-xs text-muted">
-        Quests rotate every Monday 00:00 UTC. Complete them during the week to earn bonus credits!
+        Quests rotate every Monday 00:00 UTC. Complete them during the week to earn bonus tokens (expire in 7 days).
       </p>
     </Card>
   )
