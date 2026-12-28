@@ -3,7 +3,7 @@ import { centralAuthMiddleware, getCentralUser } from '../lib/middleware'
 import { redeemHpForAiCredits } from '../lib/hp-conversion'
 import { getHpActivity } from '../lib/hp-activity'
 import { getLinkedHpWallet, hpWalletOwner, linkHpWallet, listLinkedHpWallets } from '../lib/hp-links'
-import { aiCreditsForHp, findHpWallet, hpAiCreditsPerHp } from '../../../../src/lib/hp.ts'
+import { aiCreditsForHp, findHpWallet, hpAiCreditsPerHp, HP_WALLET_COOKIE } from '../../../../src/lib/hp.ts'
 import type { Bindings, Variables } from '../lib/types'
 
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
@@ -66,8 +66,12 @@ app.post('/api/hp/wallet/link', centralAuthMiddleware, async (c) => {
     return error(c, 403, 'verification_required', 'Verify your Google email before linking an HP wallet.')
   }
   try {
-    const wallet = await findHpWallet(c.env.DB, c.req.header('cookie') ?? null)
+    const cookieHeader = c.req.header('cookie') ?? ''
+    const wallet = await findHpWallet(c.env.DB, cookieHeader || null)
     if (!wallet) {
+      if (!cookieHeader.includes(HP_WALLET_COOKIE + '=')) {
+        return error(c, 400, 'wallet_required', 'Provide an HP wallet cookie to link.')
+      }
       return error(c, 410, 'legacy_wallet_unavailable', 'Cross-property wallet linking is no longer offered.')
     }
     const result = await linkHpWallet(c.env.DB, wallet.id, user.id)
