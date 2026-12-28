@@ -6,7 +6,7 @@ This document provides guidance for AI agents working on the hasit.in codebase.
 
 hasit.in uses a unified Cloudflare Worker for application subdomains, with the static blog
 maintained in this repository and deployed separately to Cloudflare Pages:
-- **trx.hasit.in** / **trx2.hasit.in** - TRX Faucet (crypto faucet with claims, admin, user pages)
+- Frozen TRX legacy app - isolated on its own subdomain (crypto rewards, admin, user pages); it is not part of the hasit.in brand surface
 - **ai.hasit.in** - Hasit AI (AI chat interface with shared model pool, models, providers; `freellm.hasit.in` is a 308 alias)
 - **fitness.hasit.in** - Fitness tracker mounted directly in the unified Worker
 - **quizify.hasit.in** - Quizify study notebook (SPA + `/api/chat`, `/api/fetch`, `/api/book-summary`; `quiz.hasit.in` is a 308 alias)
@@ -32,7 +32,7 @@ maintained in this repository and deployed separately to Cloudflare Pages:
 - `wrangler.toml` - Cloudflare Worker configuration (routes, bindings, vars)
 
 ### Apps (src/apps/)
-- `trx/` - TRX Faucet routes (claim, admin, api, user pages)
+- `trx/` - isolated TRX legacy routes (claim, admin, api, user pages)
 - `ai/` - Hasit AI chat, model pool, and API
 - `fitness/` - Fitness tracker (SPA + Worker API)
 - `quizify/` - Quizify (SPA + chat/fetch/book-summary API)
@@ -51,7 +51,7 @@ maintained in this repository and deployed separately to Cloudflare Pages:
 
 ### Database (src/lib/db/)
 - `queries.ts` - Type-safe query helpers (non-TRX domains)
-- `trx-queries.ts` - TRX faucet query helpers
+- `trx-queries.ts` - isolated TRX legacy query helpers
 
 ## Build & Deploy
 

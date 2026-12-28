@@ -67,13 +67,16 @@ export function renderAdsenseLoader(config: SiteConfig): string {
   </script>`;
 }
 
+/** Reserve space before a responsive creative fills to prevent layout shift. */
+const AD_SLOT_RESERVED_HEIGHT_PX = 250;
+
 /**
  * A single ad slot. Returns an empty string when ads are disabled so we do
  * not ship empty reserved space for ads that cannot render.
  */
 export function renderAdSlot(config: SiteConfig, slot: string): string {
   if (!config.adsenseClient) return '';
-  return `<div class="ad-slot ${slot}">
+  return `<div class="ad-slot ${slot}" style="min-height:${AD_SLOT_RESERVED_HEIGHT_PX}px">
     <ins class="adsbygoogle" style="display:block" data-ad-client="${config.adsenseClient}" data-ad-format="auto" data-full-width-responsive="true"></ins>
   </div>
   <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>`;

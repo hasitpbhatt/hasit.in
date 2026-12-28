@@ -13,7 +13,7 @@ function noStore(c: { header(name: string, value: string): void }): void {
 }
 
 type HpContext = Context<{ Bindings: Bindings; Variables: Variables }>
-type ErrorStatus = 400 | 403 | 409 | 429 | 500 | 503
+type ErrorStatus = 400 | 403 | 409 | 410 | 429 | 500 | 503
 
 /** Per-user and global daily HP → AI conversion ceilings (UTC day). */
 export const HP_DAILY_USER_CONVERSION_CAP = 1_000
@@ -68,7 +68,7 @@ app.post('/api/hp/wallet/link', centralAuthMiddleware, async (c) => {
   try {
     const wallet = await findHpWallet(c.env.DB, c.req.header('cookie') ?? null)
     if (!wallet) {
-      return error(c, 400, 'wallet_required', 'Open the TRX faucet to create the wallet you want to link.')
+      return error(c, 410, 'legacy_wallet_unavailable', 'Cross-property wallet linking is no longer offered.')
     }
     const result = await linkHpWallet(c.env.DB, wallet.id, user.id)
     if (result.status === 'conflict') {
@@ -190,7 +190,7 @@ app.post('/api/hp/convert', centralAuthMiddleware, async (c) => {
         } else if (linkedWallets.length > 1) {
           return error(c, 400, 'wallet_selection_required', 'Select which linked wallet to convert from.')
         } else {
-          return error(c, 400, 'wallet_required', 'Open the TRX faucet once to create your anonymous HP wallet, then return here.')
+          return error(c, 410, 'legacy_wallet_unavailable', 'Cross-property wallet conversion is no longer offered.')
         }
       }
     }

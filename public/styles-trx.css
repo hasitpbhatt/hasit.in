@@ -546,7 +546,9 @@ a:hover, a:focus { color: var(--accent-hover); }
 }
 
 /* Ad slots */
-.ad-slot { margin: 20px 0; min-height: 90px; contain: layout style; box-sizing: border-box; }
+/* Reserved height lives in renderAdSlot (src/lib/site-config.ts) so the
+   portfolio and the TRX pages cannot drift apart. */
+.ad-slot { margin: 20px 0; contain: layout style; box-sizing: border-box; }
 .ad-header { margin-top: 0; margin-bottom: 24px; }
 .ad-post-game { margin: 24px 0; }
 .ad-in-content { margin: 24px 0; }

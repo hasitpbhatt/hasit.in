@@ -73,7 +73,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
                 // Keep the referral link in sync with the typed address.
                 if (referralLinkInput && tronRegex.test(val)) {
-                    const link = 'https://trx.hasit.in/?r=' + encodeURIComponent(val);
+                    const link = window.location.origin + '/?r=' + encodeURIComponent(val);
                     referralLinkInput.value = link;
                     if (copyReferralBtn) copyReferralBtn.setAttribute('data-copy', link);
                 }

@@ -122,7 +122,7 @@
     state.matched = 0;
     state.done = false;
     state.lockBoard = false;
-    updateStatus('Flip and match all emoji pairs to unlock the faucet claim.');
+    updateStatus('Flip and match all emoji pairs to unlock your claim.');
   }
 
   function updateStatus(msg, isSuccess) {

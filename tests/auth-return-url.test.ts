@@ -54,7 +54,7 @@ test('Study origin is not authorized to use another app auth endpoint', () => {
   assert.equal(isAppOrigin('https://study.hasit.in', 'trx'), false);
   assert.equal(isAppOrigin('https://study.hasit.in', 'freellm'), false);
   assert.equal(isAppOrigin('https://freellm.hasit.in', 'freellm'), true);
-  assert.equal(isAppOrigin('https://trx2.hasit.in', 'trx'), true);
+  assert.equal(isValidApp('trx'), false);
   assert.equal(isAppOrigin(undefined, 'study'), true);
   assert.equal(isAppOrigin(undefined, 'unregistered-app'), false);
 });
