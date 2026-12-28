@@ -13,7 +13,11 @@ function noStore(c: { header(name: string, value: string): void }): void {
 }
 
 type HpContext = Context<{ Bindings: Bindings; Variables: Variables }>
-type ErrorStatus = 400 | 403 | 409 | 500 | 503
+type ErrorStatus = 400 | 403 | 409 | 429 | 500 | 503
+
+/** Per-user and global daily HP → AI conversion ceilings (UTC day). */
+export const HP_DAILY_USER_CONVERSION_CAP = 1_000
+export const HP_DAILY_GLOBAL_CONVERSION_CAP = 50_000
 
 function error(c: HpContext, status: ErrorStatus, code: string, message: string) {
   noStore(c)
@@ -188,6 +192,42 @@ app.post('/api/hp/convert', centralAuthMiddleware, async (c) => {
         } else {
           return error(c, 400, 'wallet_required', 'Open the TRX faucet once to create your anonymous HP wallet, then return here.')
         }
+      }
+    }
+    const existingRedemption = await c.env.DB.prepare(
+      `SELECT id FROM hasit_hp_redemptions
+        WHERE wallet_id = ? AND idempotency_key = ?
+        LIMIT 1`,
+    ).bind(walletId, idempotencyKey).first<{ id: string }>()
+    if (!existingRedemption) {
+      const dayStart = Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`)
+      const [userDaily, globalDaily] = await Promise.all([
+        c.env.DB.prepare(
+          `SELECT COALESCE(SUM(hp_amount), 0) AS total
+             FROM hasit_hp_redemptions
+            WHERE ai_user_id = ? AND created_at >= ?`,
+        ).bind(user.id, dayStart).first<{ total: number }>(),
+        c.env.DB.prepare(
+          `SELECT COALESCE(SUM(hp_amount), 0) AS total
+             FROM hasit_hp_redemptions
+            WHERE created_at >= ?`,
+        ).bind(dayStart).first<{ total: number }>(),
+      ])
+      if (Number(userDaily?.total ?? 0) + hpAmount > HP_DAILY_USER_CONVERSION_CAP) {
+        return error(
+          c,
+          429,
+          'daily_conversion_cap_exceeded',
+          `Daily conversion limit is ${HP_DAILY_USER_CONVERSION_CAP.toLocaleString('en-US')} HP per account. Try again after UTC midnight.`,
+        )
+      }
+      if (Number(globalDaily?.total ?? 0) + hpAmount > HP_DAILY_GLOBAL_CONVERSION_CAP) {
+        return error(
+          c,
+          429,
+          'global_conversion_cap_exceeded',
+          'Daily HP conversion pool is full. Try again after UTC midnight.',
+        )
       }
     }
     const result = await redeemHpForAiCredits(c.env.DB, {

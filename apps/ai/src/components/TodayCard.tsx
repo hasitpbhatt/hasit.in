@@ -221,10 +221,10 @@ export default function TodayCard({
             </p>
             <span className="text-2xs uppercase tracking-wide text-muted">Arcade earned today</span>
             <div className="flex items-baseline gap-1">
-              <span className="num text-xl font-bold text-gain today-card__earned" aria-label={`Arcade earned today: ${earnedToday.toLocaleString()} credits`}>
+              <span className="num text-xl font-bold text-gain today-card__earned" aria-label={`Challenges earned today: ${earnedToday.toLocaleString()} tokens`}>
                 {earnedDisplay}
               </span>
-              <span className="text-xs text-muted">cr</span>
+              <span className="text-xs text-muted">tokens</span>
             </div>
           </div>
         </div>

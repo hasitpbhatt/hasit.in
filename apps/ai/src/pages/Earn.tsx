@@ -343,12 +343,12 @@ export default function Earn() {
         <div className="space-y-2 text-xs text-muted">
           <p>You both earn milestone rewards as your friend progresses:</p>
           <ul className="space-y-1">
-            <li>Verified signup: <strong>+50,000 cr</strong></li>
-            <li>Friend&apos;s first check-in: <strong>+25,000 cr</strong></li>
-            <li>7 days after signup: <strong>+200,000 cr</strong></li>
-            <li>200,000 Pool tokens used: <strong>+225,000 cr</strong></li>
+            <li>Verified signup: <strong>+50,000 tokens</strong></li>
+            <li>Friend&apos;s first check-in: <strong>+25,000 tokens</strong></li>
+            <li>7 days after signup: <strong>+200,000 tokens</strong></li>
+            <li>200,000 Pool tokens used: <strong>+225,000 tokens</strong></li>
           </ul>
-          <p className="text-accent">Share your link above → up to 500,000 cr each across the four milestones.</p>
+          <p className="text-accent">Share your link above → up to 500,000 tokens each across the four milestones.</p>
         </div>
       ) : (
         <div className="flex flex-col gap-2 max-h-60 overflow-auto">
@@ -493,14 +493,24 @@ export default function Earn() {
       )}
 
       <div className="flex flex-col gap-4">
-        <div>
-          <h1 className="text-xl font-semibold">Earn credits</h1>
-          <p className="mt-1 text-sm text-muted">
-            Credits spend 1:1 on tokens in The Pool.
-          </p>
-      <p className="mt-1 text-xs text-accent">
-        {creditsToMessages(state?.checkin.today_reward ?? 50_000)} today · base reward may be capped by the shared daily pool
-      </p>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-xl font-semibold">Earn tokens</h1>
+            <p className="mt-1 text-sm text-muted">
+              1 credit = 1 token for chat and OpenAI-compatible API calls. Bonus tokens expire in 7 days.
+            </p>
+            <p className="mt-1 text-xs text-accent">
+              {creditsToMessages(state?.checkin.today_reward ?? 50_000)} today · base reward may be capped by the shared daily pool
+            </p>
+          </div>
+          <div className="rounded-lg border border-border bg-surface-2 px-4 py-2 text-right">
+            <div className="text-2xs font-medium uppercase tracking-wide text-muted">Balance</div>
+            <div className="num text-lg font-semibold text-content">{user.balance_credits.toLocaleString()} tokens</div>
+            <div className="text-2xs text-muted">≈{Math.round(user.balance_credits / 2000).toLocaleString()} chats</div>
+            <div className="mt-1 text-2xs text-muted">
+              Need more? <a href="mailto:help@hasit.in?subject=Buy%20Hasit%20AI%20tokens" className="text-accent hover:underline">help@hasit.in</a>
+            </div>
+          </div>
         </div>
 
         <HpConversion
@@ -586,37 +596,35 @@ export default function Earn() {
                           <AdSlot format="horizontal" className="mx-auto max-w-4xl" />
             </div>
 
-      {/* Inline promo redemption — shows when balance is low */}
-      {state && gamesStatus && !state.checkin.checked_in_today && user.balance_credits < 50000 && (
-        <Card className="border-cyan/40 bg-cyan/5 p-4" id="promo-inline">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-            <div className="flex-1">
-              <h3 className="font-semibold text-cyan">Redeem a promo code</h3>
-              <p className="text-sm text-muted">Boost your balance before checking in — codes from admins or friends.</p>
-            </div>
-            <form className="flex flex-col gap-2 sm:flex-row sm:items-end w-full sm:w-auto" onSubmit={redeem}>
-              <label className="flex flex-1 flex-col gap-1.5">
-                <span className="text-xs font-medium uppercase tracking-wide text-muted">Code — letters and dashes</span>
-                <input
-                  className="input num"
-                  value={code}
-                  onChange={(e) => setCode(e.target.value.toUpperCase())}
-                  placeholder="e.g. WELCOME-500K"
-                  required
-                />
-              </label>
-              <Button type="submit" disabled={busyAction !== null || code.trim() === ''} className="shrink-0">
-                {busyAction === 'redeem' ? 'Redeeming…' : 'Redeem'}
-              </Button>
-            </form>
-            {redeemStatus && (
-              <p role={redeemStatus.kind === 'err' ? 'alert' : 'status'} className={`text-sm ${redeemStatus.kind === 'ok' ? 'text-gain' : 'text-loss'}`}>
-                {redeemStatus.message}
-              </p>
-            )}
+      {/* Inline promo redemption — always visible for launch codes like TASTE25 */}
+      <Card className="border-cyan/40 bg-cyan/5 p-4" id="promo-inline">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="flex-1">
+            <h3 className="font-semibold text-cyan">Redeem a promo code</h3>
+            <p className="text-sm text-muted">Have a launch code? Redeem it here for instant tokens (expiry shown per code).</p>
           </div>
-        </Card>
-      )}
+          <form className="flex flex-col gap-2 sm:flex-row sm:items-end w-full sm:w-auto" onSubmit={redeem}>
+            <label className="flex flex-1 flex-col gap-1.5">
+              <span className="text-xs font-medium uppercase tracking-wide text-muted">Code — letters and dashes</span>
+              <input
+                className="input num"
+                value={code}
+                onChange={(e) => setCode(e.target.value.toUpperCase())}
+                placeholder="e.g. TASTE25"
+                required
+              />
+            </label>
+            <Button type="submit" disabled={busyAction !== null || code.trim() === ''} className="shrink-0">
+              {busyAction === 'redeem' ? 'Redeeming…' : 'Redeem'}
+            </Button>
+          </form>
+          {redeemStatus && (
+            <p role={redeemStatus.kind === 'err' ? 'alert' : 'status'} className={`text-sm ${redeemStatus.kind === 'ok' ? 'text-gain' : 'text-loss'}`}>
+              {redeemStatus.message}
+            </p>
+          )}
+        </div>
+      </Card>
 
       {/* TILE GRID — responsive, wraps instead of overflowing */}
       <div className="grid gap-3 earn-tile-grid sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-4">
@@ -644,7 +652,7 @@ export default function Earn() {
           title="Invite Friends"
           subtitle={`${state?.referral.qualified ?? 0} paid · ${state?.referral.pending ?? 0} pending`}
           status={referralStatus}
-          reward={`up to ${state?.referral.reward.toLocaleString() ?? '500,000'} cr each`}
+          reward={`up to ${state?.referral.reward.toLocaleString() ?? '500,000'} tokens each`}
           actionLabel="View"
           icon="👥"
           onAction={() => {
@@ -663,7 +671,7 @@ export default function Earn() {
           title="Tasks"
           subtitle={`${state?.tasks.filter(t => !t.completed).length ?? 0} open · ${state?.tasks.filter(t => t.completed).length ?? 0} done`}
           status={tasksStatus}
-          reward={state?.tasks.reduce((sum, t) => sum + (t.completed ? 0 : t.reward), 0).toLocaleString() ? `+${state.tasks.reduce((sum, t) => sum + (t.completed ? 0 : t.reward), 0).toLocaleString()} cr available` : 'No tasks'}
+          reward={state?.tasks.reduce((sum, t) => sum + (t.completed ? 0 : t.reward), 0).toLocaleString() ? `+${state.tasks.reduce((sum, t) => sum + (t.completed ? 0 : t.reward), 0).toLocaleString()} tokens available` : 'No tasks'}
           actionLabel="View"
           icon="📋"
           onAction={() => {

@@ -572,7 +572,7 @@ export default function Chat() {
               setBanner({
                 kind: 'err',
                 text: result.shortfall != null
-                  ? `Not enough credits — short by about ${result.shortfall.toLocaleString('en-US')} cr.`
+                  ? `Not enough tokens — short by about ${result.shortfall.toLocaleString('en-US')} tokens.`
                   : result.error ?? 'Chat failed.',
                 action: { label: 'Earn more', to: '/earn' },
               })
@@ -947,7 +947,7 @@ export default function Chat() {
           <span className="hidden sm:inline">New chat</span>
         </button>
         <p className="hidden text-xs text-muted lg:block">
-          Uses credits (1 credit = 1 token). Earn more on Earn.
+          Uses tokens (1 credit = 1 token). Earn more on Earn.
         </p>
       </header>
 

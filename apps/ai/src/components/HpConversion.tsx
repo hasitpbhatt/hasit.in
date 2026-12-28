@@ -264,6 +264,11 @@ export default function HpConversion({ user, onConverted }: Props) {
     }
   }
 
+  // Keep ai.hasit.in free of TRX/crypto jargon for users without an HP wallet.
+  if (!loadError && !recoveryError && activePreview && !activePreview.wallet) {
+    return null
+  }
+
   return (
     <>
       <Card className="p-4" id="hp-conversion">

@@ -13,7 +13,7 @@
 import { Hono } from 'hono'
 import { centralAuthMiddleware, getCentralUser } from '../lib/middleware'
 import { newId } from '../lib/crypto'
-import { bonusBucketForCheckinStatement } from '../lib/bonus-buckets'
+import { bonusBucketForCheckinStatement, bonusCreditStatements } from '../lib/bonus-buckets'
 import { appPath } from '../lib/app-path'
 import { parseUsageSurface } from '../lib/usage-attribution'
 import { ensureLeaderboardFresh, refreshLeaderboards, weekBounds } from '../lib/leaderboards'
@@ -36,12 +36,19 @@ export const CHECKIN_BASE_REWARD = 50_000
  * spend you can afford.
  */
 export const CHECKIN_GLOBAL_DAILY_BUDGET = 5_000_000
+/** Global ceiling on streak-milestone bonus credits per UTC day across ALL users. */
+export const MILESTONE_GLOBAL_DAILY_BUDGET = 2_000_000
+/** Global ceiling on weekly quest reward credits per UTC day across ALL users. */
+export const WEEKLY_QUEST_GLOBAL_DAILY_BUDGET = 2_000_000
 
 /** Base check-in reward after the global daily budget is applied. */
 export function capCheckinBase(base: number, spentToday: number, budget: number): number {
   const remaining = Math.max(0, budget - Math.max(0, spentToday))
   return Math.min(Math.max(0, base), remaining)
 }
+
+/** Alias used by milestone and weekly quest daily-budget guards. */
+export const capRewardByDailyBudget = capCheckinBase
 
 export const CHECKIN_MILESTONES = [
   { day: 7, bonus: 500_000 },
@@ -399,6 +406,7 @@ app.post('/api/checkin', centralAuthMiddleware, async (c) => {
 
   const milestone = CHECKIN_MILESTONES.find((m) => m.day === streak)
   const milestoneBonus = milestone?.bonus ?? 0
+  const dayStart = Date.parse(`${today}T00:00:00Z`)
 
   const timestamp = now()
   try {
@@ -411,7 +419,12 @@ app.post('/api/checkin', centralAuthMiddleware, async (c) => {
              SELECT SUM(CAST(json_extract(meta, '$.day_reward') AS INTEGER))
                FROM freellm_credit_ledger
               WHERE reason = 'daily_checkin' AND created_at >= ?
-           ), 0))) + ?,
+           ), 0))) +
+           MIN(?, MAX(0, ? - COALESCE((
+             SELECT SUM(CAST(json_extract(meta, '$.milestone_bonus') AS INTEGER))
+               FROM freellm_credit_ledger
+              WHERE reason = 'daily_checkin' AND created_at >= ?
+           ), 0))),
            ?
          )`,
       ).bind(
@@ -420,28 +433,39 @@ app.post('/api/checkin', centralAuthMiddleware, async (c) => {
         streak,
         CHECKIN_BASE_REWARD,
         CHECKIN_GLOBAL_DAILY_BUDGET,
-        Date.parse(`${today}T00:00:00Z`),
+        dayStart,
         milestoneBonus,
+        MILESTONE_GLOBAL_DAILY_BUDGET,
+        dayStart,
         timestamp,
       ),
       c.env.DB.prepare(
         `INSERT INTO freellm_credit_ledger (id, user_id, delta, reason, meta, created_at)
-         SELECT ?, ?, reward, 'daily_checkin',
+         WITH capped AS (
+           SELECT MIN(?, MAX(0, ? - COALESCE((
+             SELECT SUM(CAST(json_extract(meta, '$.milestone_bonus') AS INTEGER))
+               FROM freellm_credit_ledger
+              WHERE reason = 'daily_checkin' AND created_at >= ?
+           ), 0))) AS milestone_bonus
+         )
+         SELECT ?, ?, c.reward, 'daily_checkin',
                 json_object(
                   'streak', ?,
-                  'day_reward', reward - ?,
-                  'budget_capped', (reward - ?) < ?,
-                  'milestone_bonus', ?,
+                  'day_reward', MAX(0, c.reward - capped.milestone_bonus),
+                  'budget_capped', (c.reward - capped.milestone_bonus) < ? OR capped.milestone_bonus < ?,
+                  'milestone_bonus', capped.milestone_bonus,
                   'freeze_used', ?
                 ), ?
-           FROM freellm_checkins
-          WHERE user_id = ? AND checkin_date = ? AND created_at = ?`,
+           FROM freellm_checkins c
+           CROSS JOIN capped
+          WHERE c.user_id = ? AND c.checkin_date = ? AND c.created_at = ?`,
       ).bind(
+        milestoneBonus,
+        MILESTONE_GLOBAL_DAILY_BUDGET,
+        dayStart,
         newId(),
         user.id,
         streak,
-        milestoneBonus,
-        milestoneBonus,
         CHECKIN_BASE_REWARD,
         milestoneBonus,
         usedFreeze ? 1 : 0,
@@ -1047,14 +1071,26 @@ app.post('/api/weekly-quests/:id/claim', centralAuthMiddleware, async (c) => {
   }
 
   const timestamp = now()
+  const dayStart = Date.parse(`${utcDate(timestamp)}T00:00:00Z`)
+  const questSpentRow = await c.env.DB.prepare(
+    `SELECT COALESCE(SUM(delta), 0) AS total
+       FROM freellm_credit_ledger
+      WHERE reason = 'weekly_quest' AND created_at >= ?`,
+  ).bind(dayStart).first<{ total: number }>()
+  const reward = capRewardByDailyBudget(quest.reward, Number(questSpentRow?.total ?? 0), WEEKLY_QUEST_GLOBAL_DAILY_BUDGET)
   try {
+    const claimUpdate = await c.env.DB.prepare(
+      'UPDATE freellm_weekly_quest_progress SET claimed_at = ? WHERE user_id = ? AND quest_id = ? AND claimed_at IS NULL',
+    ).bind(timestamp, user.id, questId).run()
+    if ((claimUpdate.meta?.changes ?? 0) === 0) {
+      return c.json({ error: 'already_claimed', message: 'Already claimed.' }, 409)
+    }
     await c.env.DB.batch([
-      c.env.DB.prepare('UPDATE freellm_weekly_quest_progress SET claimed_at = ? WHERE user_id = ? AND quest_id = ?').bind(timestamp, user.id, questId),
       c.env.DB.prepare(
         `INSERT INTO freellm_credit_ledger (id, user_id, delta, reason, meta, created_at)
          VALUES (?, ?, ?, 'weekly_quest', ?, ?)`
-      ).bind(newId(), user.id, quest.reward, JSON.stringify({ quest_id: questId, slug: quest.slug }), timestamp),
-      c.env.DB.prepare('UPDATE freellm_users SET balance_credits = balance_credits + ?, updated_at = ? WHERE id = ?').bind(quest.reward, timestamp, user.id),
+      ).bind(newId(), user.id, reward, JSON.stringify({ quest_id: questId, slug: quest.slug, budget_capped: reward < quest.reward }), timestamp),
+      ...bonusCreditStatements(c.env.DB, { userId: user.id, credits: reward, source: 'weekly_quest', timestamp }),
     ])
   } catch (err) {
     if (err instanceof Error && err.message.includes('UNIQUE constraint failed')) {
@@ -1063,7 +1099,7 @@ app.post('/api/weekly-quests/:id/claim', centralAuthMiddleware, async (c) => {
     throw err
   }
 
-  return c.json({ ok: true, reward: quest.reward, balance: user.balance_credits + quest.reward })
+  return c.json({ ok: true, reward, budget_capped: reward < quest.reward, balance: user.balance_credits + reward })
 })
 
 // =====================================================================
