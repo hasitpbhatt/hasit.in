@@ -43,6 +43,7 @@ test('ads load and ad slots come from the configured client id', () => {
   assert.match(renderAdsenseLoader(config), /ca-pub-7046934020222763/);
   assert.match(renderAdSlot(config, 'ad-header'), /data-ad-client="ca-pub-7046934020222763"/);
   assert.match(renderAdSlot(config, 'ad-header'), /class="ad-slot ad-header"/);
+  assert.match(renderAdSlot(config, 'ad-header'), /style="min-height:250px"/);
 });
 
 test('no ads are emitted when AdSense is unset', () => {

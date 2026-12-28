@@ -5,7 +5,6 @@ import path from 'node:path';
 
 import {
   appNavItems,
-  renderAppMenuItems,
   renderAppSwitcher,
 } from '../src/lib/app-nav.ts';
 import { resolveAppKey } from '../src/lib/host-routing.ts';
@@ -45,7 +44,7 @@ test('every switcher entry points at a host the router actually serves', () => {
 test('the switcher covers every app and Validate destination in order', () => {
   const items = appNavItems();
   const keys = items.map(({ href }) => resolveAppKey(new URL(href).hostname));
-  assert.deepEqual(keys, ['ai', 'fitness', 'quizify', 'ai', 'interview', 'trx']);
+  assert.deepEqual(keys, ['ai', 'fitness', 'quizify', 'ai', 'interview']);
   assert.equal(items[3].href, 'https://ai.hasit.in/validate');
   assert.equal(new Set(items.map(({ href }) => href)).size, items.length, 'a destination is listed twice');
 });
@@ -57,19 +56,13 @@ test('labels are unique, short and free of the site-name prefix', () => {
   for (const label of labels) {
     assert.ok(label.length > 0 && label.length <= 20, `"${label}" will not fit the menu`);
   }
-  // The old portfolio copy said "Hasit Fitness" where the faucet said "Fitness";
-  // the trigger already says whose apps these are, so the prefix is noise.
+  // The trigger already says whose apps these are, so the site-name prefix is noise.
   assert.ok(!labels.includes('Hasit Fitness'));
 });
 
-test('the renderer uses the trx origin it is given, escaped', () => {
-  const own = renderAppMenuItems('https://trx2.hasit.in');
-  assert.match(own, /href="https:\/\/trx2\.hasit\.in"/);
-
-  // The origin comes from a request header, so it is untrusted at this boundary.
-  const nasty = renderAppMenuItems('https://trx.hasit.in"/><script>x</script>');
-  assert.ok(!nasty.includes('<script>'), 'host header value was not escaped');
-  assert.ok(nasty.includes('&quot;'));
+test('the shared renderer does not emit the frozen legacy property', () => {
+  const html = renderAppSwitcher('Apps');
+  assert.doesNotMatch(html, /trx(?:2)?\.hasit\.in/);
 });
 
 test('the dropdown items are decorative-icon links, not an ARIA menu', () => {
@@ -77,7 +70,7 @@ test('the dropdown items are decorative-icon links, not an ARIA menu', () => {
   assert.match(html, /aria-expanded="false"/);
   assert.match(html, /aria-haspopup="true"/);
   assert.ok(!html.includes('role="menuitem"'), 'a list of links is not role=menu');
-  assert.equal((html.match(/aria-hidden="true"/g) ?? []).length, 6, 'each icon should be hidden');
+  assert.equal((html.match(/aria-hidden="true"/g) ?? []).length, 5, 'each icon should be hidden');
 });
 
 test('both documents render the switcher from the shared module', () => {
@@ -127,7 +120,7 @@ test('clickable cards are links, not divs with an onclick', () => {
   const cards = portfolio.match(/class="project-card"/g) ?? [];
   const anchors = portfolio.match(/<a\b[^>]*class="project-card"/g) ?? [];
   assert.equal(cards.length, anchors.length, 'some project-card is not an <a>');
-  assert.ok(anchors.length >= 7, `expected at least 7 cards, found ${anchors.length}`);
+  assert.ok(anchors.length >= 6, `expected at least 6 cards, found ${anchors.length}`);
 });
 
 test('no external link opens a new tab without rel', () => {

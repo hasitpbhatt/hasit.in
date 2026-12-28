@@ -310,9 +310,6 @@ A deploy must never be able to mutate the D1 schema, so a normal push to `main` 
 
 ### Post-Deployment Checks
 
-- [ ] `https://trx.hasit.in` loads the faucet page
-- [ ] `https://trx.hasit.in/admin` shows the login page
-- [ ] `https://trx2.hasit.in/` redirects to `https://trx.hasit.in/`
 - [ ] `https://auth.hasit.in/health` returns OK
 - [ ] Claim flow works end-to-end
 - [ ] Admin login works
@@ -327,8 +324,6 @@ A deploy must never be able to mutate the D1 schema, so a normal push to `main` 
 |------|-------------------|
 | `hasit.in` | Portfolio HTML |
 | `www.hasit.in` | Portfolio HTML |
-| `trx.hasit.in` | HTML faucet page |
-| `trx2.hasit.in` | 308 redirect to `trx.hasit.in` |
 | `ai.hasit.in` | Hasit AI SPA; `/api/*` and `/v1/*` use mounted Worker handlers (`freellm.hasit.in` is a 308 alias) |
 | `blog.hasit.in` | Static blog served by the separate Cloudflare Pages project (`apps/blog`) |
 | `quiz.hasit.in` | 308 redirect to `quizify.hasit.in` |

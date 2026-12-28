@@ -51,7 +51,7 @@ This document outlines the strategic direction for the Hasit.in ecosystem — a 
 | SEO | Preserve existing URLs and search history |
 | Analytics | Returning users, claim completion, referral conversions |
 
-**Resolved:** `trx.hasit.in` and `trx2.hasit.in` are both Worker custom domains; `trx2` 308-redirects to `trx`, and `wrangler.toml` documents why the faucet hosts must stay custom domains (a zone route would delete the DNS record). **Do not interrupt established service during infrastructure consolidation.** Maintain, measure, gradually improve — no unnecessary rewrite.
+**Resolved:** The TRX legacy app remains isolated on its own Worker custom domains; the alias redirects to the canonical host. It is not part of the hasit.in brand surface. **Do not interrupt established service while its balance is spent down.**
 
 ---
 
@@ -180,7 +180,7 @@ Build public record around four evidence pillars:
 ## Immediate Next Steps
 
 ### Week 1-2: Foundation
-- [ ] Audit TRX Faucet routes (`trx.hasit.in` vs `trx2.hasit.in`) — ensure zero downtime
+- [ ] Retire the isolated TRX legacy routes after the balance is spent down
 - [ ] Extract & document Canvas Learning historical implementation (pre-rewrite)
 - [ ] Extract & document Fitness source code & Gujarati food data
 - [ ] Set up research collaboration outreach (education faculty)

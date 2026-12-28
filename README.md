@@ -17,8 +17,6 @@ per-app table prefixes.
 │  Host router (src/lib/host-routing.ts) resolves the app from  │
 │  the request hostname:                                        │
 │    hasit.in, www.hasit.in  → portfolio (server-rendered)      │
-│    trx.hasit.in            → TRX faucet (server-rendered)     │
-│    trx2.hasit.in           → 308 to trx.hasit.in              │
 │    ai.hasit.in             → Hasit AI (SPA + Worker API)       │
 │    freellm.hasit.in        → 308 to ai.hasit.in               │
 │    validate-llm.hasit.in   → 308 to ai.hasit.in/validate      │
@@ -114,8 +112,6 @@ hasit.in/
 | Hostname | App | Served by |
 |----------|-----|-----------|
 | `hasit.in`, `www.hasit.in` | Portfolio | Worker (server-rendered) |
-| `trx.hasit.in` | TRX Faucet | Worker (server-rendered) |
-| `trx2.hasit.in` | Temporary alias | Worker redirects with `308` to `trx.hasit.in` |
 | `ai.hasit.in` | Hasit AI | Worker API + SPA in `public/_spa/ai/` |
 | `freellm.hasit.in` | Legacy alias | Worker redirects with `308` to `ai.hasit.in` |
 | `fitness.hasit.in` | Fitness | Fitness app mounted directly in the unified Worker |
@@ -138,11 +134,11 @@ working when a hostname moves:
 ```ts
 import { resolveTrxHost, resolveTrxOrigin } from './lib/trx-host';
 
-const host = resolveTrxHost(request);    // allowlisted, falls back to trx.hasit.in
+const host = resolveTrxHost(request);    // allowlisted, falls back to the canonical TRX host
 const origin = resolveTrxOrigin(request); // `https://${host}`
 ```
 
-`TRX_PUBLIC_ORIGIN` is the single accepted literal, used only by the static portfolio page.
+The portfolio does not link to the frozen TRX property; its host resolver is used only by the TRX app.
 `tests/trx-host.test.ts` covers the allowlist, port stripping, and spoofed `X-Hasit-Host`.
 
 ## Static Assets and the Shared Theme

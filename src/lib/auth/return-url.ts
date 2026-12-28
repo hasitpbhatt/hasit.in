@@ -1,4 +1,4 @@
-export const VALID_APPS = ['freellm', 'fitness', 'blog', 'trx', 'quizify', 'study', 'interview'] as const;
+export const VALID_APPS = ['freellm', 'fitness', 'blog', 'quizify', 'study', 'interview'] as const;
 
 export type ValidApp = typeof VALID_APPS[number];
 
@@ -11,7 +11,6 @@ const APP_ORIGINS: Record<ValidApp, readonly string[]> = {
   freellm: [AI_ORIGIN, FREELLM_ORIGIN],
   fitness: ['https://fitness.hasit.in'],
   blog: ['https://blog.hasit.in'],
-  trx: ['https://trx.hasit.in', 'https://trx2.hasit.in'],
   quizify: ['https://quizify.hasit.in'],
   study: [STUDY_ORIGIN],
   interview: ['https://interview.hasit.in'],
@@ -34,7 +33,6 @@ export const ALLOWED_ORIGINS = new Set([
   'https://auth.hasit.in',
   AI_ORIGIN,
   STUDY_ORIGIN,
-  'https://trx2.hasit.in',
   ...VALID_APPS.map((app) => `https://${app}.hasit.in`),
 ]);
 

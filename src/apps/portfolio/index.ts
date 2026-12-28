@@ -9,7 +9,6 @@ import {
 } from '../../lib/site-config';
 import { THEME_HEAD, THEME_RUNTIME, renderThemeToggle } from '../../lib/theme';
 import { renderAppSwitcher } from '../../lib/app-nav';
-import { TRX_PUBLIC_ORIGIN } from '../../lib/trx-host';
 
 export const portfolioApp = new Hono<{ Bindings: Env }>();
 
@@ -240,12 +239,6 @@ portfolioApp.get('/', (c) => {
             <span class="project-link">Try Quizify →</span>
           </a>
 
-          <a href="${TRX_PUBLIC_ORIGIN}" class="project-card">
-            <div class="project-icon" aria-hidden="true">💰</div>
-            <h3>Hasit TRX Faucet</h3>
-            <p>Free TRX faucet with instant FaucetPay payouts. Memory game verification, referral program, and daily claims.</p>
-            <span class="project-link">Claim TRX →</span>
-          </a>
         </div>
       </div>
     </section>
